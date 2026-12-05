@@ -46,7 +46,7 @@ Windows 的 Win 键组合大多被系统占用，默认值不用 Win 键。
 | title | 文本 | 单行摘要，最长 280 字符 |
 | plainText | 文本? | 完整纯文本；图片与文件为空 |
 | ocrText | 文本? | 图片识别文字 |
-| contentHash | 文本 | 全部表示的 SHA-256 十六进制，去重键 |
+| contentHash | 文本 | SHA-256 十六进制，去重键。macOS 对全部表示求值；Windows 按语义求值（文本、文件路径或图片像素），因为 Windows 同一内容的表示集合随来源程序变化。hash 只在本机库内比较，两端不互相比较 |
 | sourceAppID / sourceAppName | 文本? | macOS 存 Bundle ID；Windows 存进程 exe 名（小写，如 `code.exe`） |
 | createdAt / lastUsedAt | 时间 | 同 hash 再次复制时刷新 createdAt |
 | useCount | 整数 | |
