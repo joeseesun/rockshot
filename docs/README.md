@@ -22,6 +22,8 @@ Flow-first entrypoint for humans and agents working in Rockshot. Docs are separa
 | [`LOCALIZATION.md`](LOCALIZATION.md) | Localization architecture, catalog ownership, verification |
 | [`CONFIGURATION.md`](CONFIGURATION.md) | TOML export/import schema, sync, security boundaries |
 | [`CLI.md`](CLI.md) | `rockshot` command line tool: commands, JSON output, exit codes, approval, socket, packaging |
+| [`spec/CROSS_PLATFORM.md`](spec/CROSS_PLATFORM.md) | macOS ⇄ Windows contracts: paths, shortcuts, clip data model, naming, config.toml, clipboard privacy |
+| [`spec/WINDOWS_PARITY.md`](spec/WINDOWS_PARITY.md) | Feature-by-feature Windows port status (v0.1 / v0.2 / later / not planned) |
 
 ## Capture & Recording
 

@@ -1,0 +1,101 @@
+# Windows 版功能对照表
+
+> 父级: [docs/spec/CROSS_PLATFORM.md](CROSS_PLATFORM.md)
+> Windows 仓库: github.com/joeseesun/rockshot-windows
+
+Windows 版是重写，不共用 Swift 代码。两边只共用 CROSS_PLATFORM.md 里的约定。
+本表逐项写明 macOS 功能在 Windows 上的实现、降级方案或不支持的原因。
+macOS 新增或改动核心功能时，同步更新本表。
+
+技术栈: .NET 10 + WPF + Win32 互操作。核心逻辑放在跨平台库 `Rockshot.Core`，可在 macOS 上跑单测。
+
+## 阶段
+
+- **v0.1**: 截图与剪贴板合一的完整日常闭环。第一个可安装版本。
+- **v0.2**: 录屏、GIF、滚动截图、翻译、CLI。
+- **以后**: 视频编辑器、AI、云上传、自动化。
+- **不做**: 平台没有对应能力，或对 Windows 用户没有意义。
+
+## 截图
+
+| macOS 功能 | 默认快捷键 (mac → win) | Windows 实现 | 阶段 |
+| --- | --- | --- | --- |
+| 全屏截图（每个显示器一张） | ⇧⌘3 → Ctrl+Shift+3 | GDI BitBlt 虚拟屏，按显示器切图，Per-Monitor DPI v2 | v0.1 |
+| 区域截图（冻结画面选区） | ⇧⌘4 → Ctrl+Shift+4 | 先冻结全部显示器，再在置顶无边框窗口上框选 | v0.1 |
+| 选区放大镜、尺寸提示、十字线 | — | 选区覆盖层内绘制 | v0.1 |
+| 选区吸附窗口（悬停高亮窗口） | — | EnumWindows + DwmGetWindowAttribute(EXTENDED_FRAME_BOUNDS) | v0.1 |
+| 重复上次区域 | ⌃⇧⌘4 → Ctrl+Alt+Shift+4 | 记住上次物理像素矩形 | v0.1 |
+| 当前窗口 | ⇧⌘9 → Ctrl+Shift+9 | 前台窗口的 DWM 边界，从冻结画面裁切 | v0.1 |
+| 延时截图 | 未绑定 | 倒计时浮窗后进入区域截图 | v0.1 |
+| 识别文字（OCR → 剪贴板） | ⇧⌘2 → Ctrl+Shift+2 | Windows.Media.Ocr（系统自带，离线）；二维码用 ZXing.Net | v0.1 |
+| 取色器 | 未绑定 | 冻结画面放大镜，点击复制 HEX | v0.1 |
+| 选区后直接标注 | ⇧⌘7 | v0.1 用「区域截图 + 自动打开标注」代替 | v0.2 |
+| 滚动截图 | ⇧⌘6 | SendInput 滚轮 + 帧拼接 | v0.2 |
+| 截图翻译 | ⌥⇧2 | 自定义 OpenAI 兼容端点 | v0.2 |
+| 抠图（去背景） | ⇧⌘1 | Windows 没有系统级前景分割；需要 ONNX 模型 | 以后 |
+| 智能元素（AX 元素截图） | ⌥⇧4 | UI Automation ElementFromPoint | 以后 |
+| 屏幕标尺 | ⌥⇧M | 测量算法在 Core，界面待做 | 以后 |
+
+## 截图之后
+
+| macOS 功能 | Windows 实现 | 阶段 |
+| --- | --- | --- |
+| 保存 / 复制 / 快速访问 / 自动打开标注 四项开关 | 同名开关，同样默认值（保存开、快速访问开、复制开、标注关） | v0.1 |
+| 命名模板与全部令牌 | 与 macOS 同一套令牌，见 CROSS_PLATFORM.md | v0.1 |
+| PNG / JPEG / WebP | WPF 编码器 PNG、JPEG；WebP 用 SkiaSharp | v0.1 |
+| HEIC / AVIF | Windows 编码器依赖系统扩展，不保证可用 | 不做 |
+| 快速访问卡片（复制、保存、编辑、钉图、删除、关闭、拖出、自动消失） | 屏幕角落的置顶卡片栈 | v0.1 |
+| 卡片收到屏幕边缘 | — | 以后 |
+| 钉图（置顶浮窗，可缩放、调透明度） | 无边框置顶窗口 | v0.1 |
+| 云上传 | — | 以后 |
+
+## 标注编辑器
+
+| macOS 功能 | Windows 实现 | 阶段 |
+| --- | --- | --- |
+| 选择、矩形、实心矩形、椭圆、箭头、直线、画笔、荧光笔、文字、序号、马赛克/模糊、聚光灯、裁剪 | WPF 画布，矢量对象模型，导出时栅格化 | v0.1 |
+| 撤销 / 重做，单字母工具键 | 同一套键位（V R F O A L P H T N B S C） | v0.1 |
+| 颜色、线宽、复制、保存、另存为、拖出 | 同 | v0.1 |
+| 背景（渐变补边、圆角、阴影） | 渲染器在 Core 外的 WPF 层，参数与 macOS 同名 | v0.1 |
+| 水印、放大镜、印章、测量、裁切条带、旋转对象 | — | v0.2 |
+| Mockup、图像调整、自动打码、拼图、AI 提示 | — | 以后 |
+
+## 剪贴板资料库（核心：截图是一种 Clip）
+
+| macOS 功能 | Windows 实现 | 阶段 |
+| --- | --- | --- |
+| 剪贴板监听 | AddClipboardFormatListener（事件驱动，不轮询） | v0.1 |
+| 七类分类（文本、富文本、链接、代码、颜色、图片、文件） | 同一分类器，规则逐条移植，Core 单测覆盖 | v0.1 |
+| 文件细分（视频、音频、PDF、文档、表格、演示、网页、压缩包） | 同一扩展名表 | v0.1 |
+| SHA-256 去重并刷新时间 | 同 | v0.1 |
+| 截图并入同一条 feed，可收藏 | 同 | v0.1 |
+| 面板（Ctrl+Shift+V，不抢焦点，回车粘贴回原窗口） | WS_EX_NOACTIVATE 面板；粘贴 = 写剪贴板 + SendInput Ctrl+V | v0.1 |
+| 侧栏分组：资料库 / 内容 / 媒体 / 文件 / 标签 | 同 | v0.1 |
+| 搜索语法 `#tag type: from: is:fav` | 同一解析器 | v0.1 |
+| 收藏、标签、删除、多选 | 同 | v0.1 |
+| ⌘1…⌘9 快速复制 | Ctrl+1…Ctrl+9 | v0.1 |
+| 图片 OCR 索引 | Windows.Media.Ocr 后台串行识别 | v0.1 |
+| 排除名单（密码管理器） | 进程名单 + 尊重 `ExcludeClipboardContentFromMonitorProcessing` 与 `CanIncludeInClipboardHistory=0` 格式 | v0.1 |
+| 12 种文本变换 | 同一实现 | v0.1 |
+| 暂停监听 / 忽略下一次 | 托盘菜单 | v0.1 |
+| macOS 15.4 剪贴板授权 | Windows 没有这项授权 | 不做 |
+| 灯箱、按住修饰键循环选中 | — | v0.2 |
+
+## 应用外壳
+
+| macOS 功能 | Windows 实现 | 阶段 |
+| --- | --- | --- |
+| 菜单栏图标与菜单 | 系统托盘图标与菜单 | v0.1 |
+| 全局快捷键（可改） | RegisterHotKey；冲突时设置页提示 | v0.1 |
+| 设置窗口 | WPF 卡片式设置页 | v0.1 |
+| 开机启动 | HKCU\...\Run | v0.1 |
+| config.toml 导入导出 | 同一 schema，路径见 CROSS_PLATFORM.md | v0.1 |
+| 截图历史与保留天数 | 并入资料库 feed，保留策略同 macOS | v0.1 |
+| 中英双语界面 | .resx，文案取自 xcstrings 的 en 与 zh-Hans | v0.1 |
+| Sparkle 自动更新 | Velopack + GitHub Releases | v0.1 |
+| 签名与公证 | Authenticode（Azure Trusted Signing）；未签名时 SmartScreen 会拦截 | v0.1 未签名，签名待证书 |
+| `rockshot://` URL scheme | HKCU\Software\Classes\rockshot | v0.2 |
+| CLI `rockshot` | 同一命令与 JSON 输出；IPC 改用命名管道 | v0.2 |
+| 新手引导 | 首次启动一页说明快捷键 | v0.1 |
+| 录屏 / GIF | Windows.Graphics.Capture + Media Foundation；系统声音用 WASAPI loopback | v0.2 |
+| 视频编辑器、AI、自动化、云上传 | — | 以后 |

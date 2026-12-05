@@ -21,7 +21,7 @@ Rockshot/Resources/ - Info.plist、Localization/*.xcstrings 与 manifest.json
 RockshotTests/ - XCTest，目录镜像 Rockshot/
 RockshotCLI/ + Packages/RockshotCLIKit/ - 命令行工具 rockshot
 scripts/ - 构建、运行、发布脚本
-docs/ - 设计与研究文档
+docs/ - 设计与研究文档；docs/spec/ 是与 Windows 版（joeseesun/rockshot-windows）共用的跨平台约定与功能对照表
 </directory>
 
 <config>
