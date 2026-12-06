@@ -28,6 +28,7 @@ macOS 新增或改动核心功能时，同步更新本表。
 | 当前窗口 | ⇧⌘9 → Ctrl+Shift+9 | 前台窗口的 DWM 边界，从冻结画面裁切 | v0.1 |
 | 延时截图 | 未绑定 | 倒计时浮窗后进入区域截图 | v0.1 |
 | 识别文字（OCR → 剪贴板） | ⇧⌘2 → Ctrl+Shift+2 | Windows.Media.Ocr（系统自带，离线）；二维码用 ZXing.Net | v0.1 |
+| 结构化识别：表格（TSV + HTML，可复制 Markdown）、代码（去行号、还原缩进） | — | 规则逐条移植 OCRTableExtractor、OCRCodeExtractor、OCRStructuredAnalyzer；用 Windows OCR 的单词框；表格写 CF_HTML | v0.2 |
 | 取色器 | 未绑定 | 冻结画面放大镜，点击复制 HEX | v0.1 |
 | 选区后直接标注 | ⇧⌘7 | v0.1 用「区域截图 + 自动打开标注」代替 | v0.2 |
 | 滚动截图 | ⇧⌘6 | SendInput 滚轮 + 帧拼接 | v0.2 |
@@ -58,7 +59,8 @@ macOS 新增或改动核心功能时，同步更新本表。
 | 颜色、线宽、复制、保存、另存为、拖出 | 同 | v0.1 |
 | 背景（渐变补边、圆角、阴影） | 渲染器在 Core 外的 WPF 层，参数与 macOS 同名 | v0.1 |
 | 水印、放大镜、印章、测量、裁切条带、旋转对象 | — | v0.2 |
-| Mockup、图像调整、自动打码、拼图、AI 提示 | — | 以后 |
+| 自动打码（敏感信息、人脸，一步撤销） | 规则逐条移植 AnnotateSensitiveDataDetector；人脸用 Windows.Media.FaceAnalysis；人物轮廓与聊天头像、昵称暂不支持 | v0.2 |
+| Mockup、图像调整、拼图、AI 提示 | — | 以后 |
 
 ## 剪贴板资料库（核心：截图是一种 Clip）
 
