@@ -14,6 +14,7 @@ macOS 新增或改动核心功能时，同步更新本表。
 - **v0.1**: 截图与剪贴板合一的完整日常闭环。第一个可安装版本。
 - **v0.2**: 结构化识别（表格、代码）、自动打码。
 - **v0.3**: 滚动截图、录屏与 GIF、截图翻译、`rockshot://` 与命令行、标注第二批工具（水印、放大镜、印章、测量）、拼图工作室（拼接、前后对比、Bento、长图切片）、Mockup、图片调整。
+- **v0.4**: 连续粘贴栈、斜杠智能搜索、复制给 AI 与 Markdown、剪贴板准入守卫与存储瘦身、超级钉图、录屏防翻车护栏、高对比选框。
 - **以后**: 视频编辑器、AI、云上传、自动化。
 - **不做**: 平台没有对应能力，或对 Windows 用户没有意义。
 
@@ -23,7 +24,7 @@ macOS 新增或改动核心功能时，同步更新本表。
 | --- | --- | --- | --- |
 | 全屏截图（每个显示器一张） | ⇧⌘3 → Ctrl+Shift+3 | GDI BitBlt 虚拟屏，按显示器切图，Per-Monitor DPI v2 | v0.1 |
 | 区域截图（冻结画面选区） | ⇧⌘4 → Ctrl+Shift+4 | 先冻结全部显示器，再在置顶无边框窗口上框选 | v0.1 |
-| 选区放大镜、尺寸提示、十字线 | — | 选区覆盖层内绘制 | v0.1 |
+| 选区放大镜、尺寸提示、十字线 | — | 选区覆盖层内绘制；v0.4 起十字线为黑白双层高对比（纯白背景也看得清），放大镜带像素网格与色块 | v0.1，v0.4 高对比 |
 | 选区吸附窗口（悬停高亮窗口） | — | EnumWindows + DwmGetWindowAttribute(EXTENDED_FRAME_BOUNDS) | v0.1 |
 | 重复上次区域 | ⌃⇧⌘4 → Ctrl+Alt+Shift+4 | 记住上次物理像素矩形 | v0.1 |
 | 当前窗口 | ⇧⌘9 → Ctrl+Shift+9 | 前台窗口的 DWM 边界，从冻结画面裁切 | v0.1 |
@@ -49,6 +50,7 @@ macOS 新增或改动核心功能时，同步更新本表。
 | 快速访问卡片（复制、保存、编辑、钉图、删除、关闭、拖出、自动消失） | 屏幕角落的置顶卡片栈 | v0.1 |
 | 卡片收到屏幕边缘 | — | 以后 |
 | 钉图（置顶浮窗，可缩放、调透明度） | 无边框置顶窗口 | v0.1 |
+| 超级钉图：≥300% 像素网格、T 穿透临摹（解锁药丸 / 按住修饰键）、[ ] 透明度、E 或拖到屏幕边缘折叠成细条、O 识别文字复制 | 数值照抄 QuickAccessSuperPinModels（Core PinRules）；穿透用 WS_EX_TRANSPARENT，按住 Alt 代替 ⌥；窗口顶到工作区 90% 后改为窗口内放大，中键平移 | v0.4 |
 | 云上传 | — | 以后 |
 
 ## 标注编辑器
@@ -83,11 +85,14 @@ macOS 新增或改动核心功能时，同步更新本表。
 | ⌘1…⌘9 快速复制 | Ctrl+1…Ctrl+9 | v0.1 |
 | 图片 OCR 索引 | Windows.Media.Ocr 后台串行识别 | v0.1 |
 | 排除名单（密码管理器） | 进程名单 + 尊重 `ExcludeClipboardContentFromMonitorProcessing` 与 `CanIncludeInClipboardHistory=0` 格式 | v0.1 |
-| 准入守卫与存储瘦身（收录模式、内容三开关、体积/像素门槛、总配额、应用级仅屏蔽图片、伴生位图剥离、就地拉黑与清理图片） | 同一规则与 `config.toml` `[clipboard]` 键，Core 单测覆盖 | v0.2 |
+| 准入守卫与存储瘦身（收录模式、内容三开关、体积/像素门槛、总配额、应用级仅屏蔽图片、伴生位图剥离、就地拉黑与清理图片） | 同一规则与 `config.toml` `[clipboard]` 键，Core 单测覆盖 | v0.4 |
+| 连续粘贴栈（FIFO / LIFO、连续收集、手按粘贴即消费下一项） | 状态机照抄 PasteQueueManager；低级键盘钩子只认用户手按的 Ctrl+V；屏幕底部胶囊不抢焦点；顺序存 `[clipboard] paste_queue_order` | v0.4 |
+| 斜杠智能搜索（/shot /code /today…、app:、>1000、wide/tall）与补全建议 | 照抄 ClipSmartQueryParser，套在原搜索语法外 | v0.4 |
+| 复制给 AI（长边 ≤ 1568 px）、复制为 Markdown | 照抄 ClipAIExport；面板右键菜单 | v0.4 |
 | 12 种文本变换 | 同一实现 | v0.1 |
 | 暂停监听（含 30 分钟定时暂停） / 忽略下一次 | 托盘菜单与面板工具栏 | v0.2 |
 | macOS 15.4 剪贴板授权 | Windows 没有这项授权 | 不做 |
-| 灯箱、按住修饰键循环选中 | — | v0.2 |
+| 灯箱、按住修饰键循环选中 | — | 以后 |
 
 ## 应用外壳
 
@@ -106,4 +111,5 @@ macOS 新增或改动核心功能时，同步更新本表。
 | CLI `rockshot` | `Rockshot.exe capture area`、`open combine --file`、`version` 等动词映射到同一张路由表，经命名管道交给运行中的实例；JSON 输出与 MCP 暂不支持 | v0.3（子集） |
 | 新手引导 | 首次启动一页说明快捷键 | v0.1 |
 | 录屏 / GIF | Ctrl+Shift+5：GDI 逐帧抓取 + MediaTranscoder 编 H.264/AAC；系统声音 WASAPI loopback 与麦克风混音；GIF 为 Core 流式编码器；`[recording]` 键与 mac 同名 | v0.3 |
+| 录屏防翻车：录前麦克风电平、开录 5 秒静音提醒、可关倒数、一键重录与删除（长片段两次确认）、录制时隐藏桌面图标 | 阈值照抄 RecordingMicLevelMath、RecordingMutedMicGuard、RecordingInlineDiscardGuard；桌面图标隐藏 SysListView32；重录暂无快捷键；摄像头叠加、点击与按键高亮未做 | v0.4 |
 | 视频编辑器、AI、自动化、云上传 | — | 以后 |
