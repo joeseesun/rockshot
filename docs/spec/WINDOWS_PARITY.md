@@ -12,7 +12,8 @@ macOS 新增或改动核心功能时，同步更新本表。
 ## 阶段
 
 - **v0.1**: 截图与剪贴板合一的完整日常闭环。第一个可安装版本。
-- **v0.2**: 录屏、GIF、滚动截图、翻译、CLI。
+- **v0.2**: 结构化识别（表格、代码）、自动打码。
+- **v0.3**: 滚动截图、录屏与 GIF、截图翻译、`rockshot://` 与命令行、标注第二批工具（水印、放大镜、印章、测量）、拼图工作室（拼接、前后对比、Bento、长图切片）、Mockup、图片调整。
 - **以后**: 视频编辑器、AI、云上传、自动化。
 - **不做**: 平台没有对应能力，或对 Windows 用户没有意义。
 
@@ -31,11 +32,11 @@ macOS 新增或改动核心功能时，同步更新本表。
 | 结构化识别：表格（TSV + HTML，可复制 Markdown）、代码（去行号、还原缩进） | — | 规则逐条移植 OCRTableExtractor、OCRCodeExtractor、OCRStructuredAnalyzer；用 Windows OCR 的单词框；表格写 CF_HTML | v0.2 |
 | 取色器 | 未绑定 | 冻结画面放大镜，点击复制 HEX | v0.1 |
 | 选区后直接标注 | ⇧⌘7 | v0.1 用「区域截图 + 自动打开标注」代替 | v0.2 |
-| 滚动截图 | ⇧⌘6 | SendInput 滚轮 + 帧拼接 | v0.2 |
-| 截图翻译 | ⌥⇧2 | 自定义 OpenAI 兼容端点 | v0.2 |
+| 滚动截图 | ⇧⌘6 → Ctrl+Shift+6 | SendInput 滚轮 + 行签名找位移、原像素复核；吸顶栏与底栏只留一份 | v0.3 |
+| 截图翻译 | ⌥⇧2 → Alt+Shift+2 | 同一提示词；免费 Google（失败走 elon.qiaomu.ai 中转）、Bilibili Index、自定义 OpenAI 兼容端点（密钥存凭据管理器）；`[capture.translate]` 键与 mac 同名 | v0.3 |
 | 抠图（去背景） | ⇧⌘1 | Windows 没有系统级前景分割；需要 ONNX 模型 | 以后 |
 | 智能元素（AX 元素截图） | ⌥⇧4 | UI Automation ElementFromPoint | 以后 |
-| 屏幕标尺 | ⌥⇧M | 测量算法在 Core，界面待做 | 以后 |
+| 屏幕标尺 | ⌥⇧M | `rockshot://tools/measure`：截下鼠标所在显示器，直接进入标注编辑器的测量工具 | v0.3 |
 
 ## 截图之后
 
@@ -58,9 +59,13 @@ macOS 新增或改动核心功能时，同步更新本表。
 | 撤销 / 重做，单字母工具键 | 同一套键位（V R F O A L P H T N B S C） | v0.1 |
 | 颜色、线宽、复制、保存、另存为、拖出 | 同 | v0.1 |
 | 背景（渐变补边、圆角、阴影） | 渲染器在 Core 外的 WPF 层，参数与 macOS 同名 | v0.1 |
-| 水印、放大镜、印章、测量、裁切条带、旋转对象 | — | v0.2 |
+| 水印（平铺、斜向、右下角）、放大镜（光锥，镜片内马赛克仍是马赛克）、印章（贴纸表与 mac 同色同字）、测量（自动吸附水平竖直） | 键位 M 放大镜、U 测量；印章与水印在工具栏面板 | v0.3 |
+| 裁切条带、旋转对象 | — | 以后 |
 | 自动打码（敏感信息、人脸，一步撤销） | 规则逐条移植 AnnotateSensitiveDataDetector；人脸用 Windows.Media.FaceAnalysis；人物轮廓与聊天头像、昵称暂不支持 | v0.2 |
-| Mockup、图像调整、拼图、AI 提示 | — | 以后 |
+| Mockup（八个预设与 mac 同值） | 离屏 Viewport3D 渲染 3D 倾斜卡片，渐变背景 + 投影 | v0.3 |
+| 图像调整 | 亮度、对比度、饱和度、色温、暗角与九个滤镜（mac 预设的子集），进撤销栈 | v0.3 |
+| 拼图工作室：拼接、前后对比、Bento、步骤流程、长图切片 | 布局与切片算法照抄 CombineImagesLayout、BentoComposerEngine、SmartImageSlicerService；`rockshot://open/combine|bento|slicer` | v0.3 |
+| AI 提示 | — | 以后 |
 
 ## 剪贴板资料库（核心：截图是一种 Clip）
 
@@ -96,8 +101,8 @@ macOS 新增或改动核心功能时，同步更新本表。
 | 中英双语界面 | .resx，文案取自 xcstrings 的 en 与 zh-Hans | v0.1 |
 | Sparkle 自动更新 | Velopack + GitHub Releases | v0.1 |
 | 签名与公证 | Authenticode（Azure Trusted Signing）；未签名时 SmartScreen 会拦截 | v0.1 未签名，签名待证书 |
-| `rockshot://` URL scheme | HKCU\Software\Classes\rockshot | v0.2 |
-| CLI `rockshot` | 同一命令与 JSON 输出；IPC 改用命名管道 | v0.2 |
+| `rockshot://` URL scheme | HKCU\Software\Classes\rockshot，路由与别名照抄 RockshotDeepLinkHandler；Windows 没有的功能提示不支持；卸载时注销 | v0.3 |
+| CLI `rockshot` | `Rockshot.exe capture area`、`open combine --file`、`version` 等动词映射到同一张路由表，经命名管道交给运行中的实例；JSON 输出与 MCP 暂不支持 | v0.3（子集） |
 | 新手引导 | 首次启动一页说明快捷键 | v0.1 |
-| 录屏 / GIF | Windows.Graphics.Capture + Media Foundation；系统声音用 WASAPI loopback | v0.2 |
+| 录屏 / GIF | Ctrl+Shift+5：GDI 逐帧抓取 + MediaTranscoder 编 H.264/AAC；系统声音 WASAPI loopback 与麦克风混音；GIF 为 Core 流式编码器；`[recording]` 键与 mac 同名 | v0.3 |
 | 视频编辑器、AI、自动化、云上传 | — | 以后 |
