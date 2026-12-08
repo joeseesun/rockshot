@@ -224,4 +224,118 @@ final class ClipboardScrollPerfBenchmarkTests: XCTestCase {
     XCTAssertLessThan(scrollStats.median / 30.0, 4.0)
     XCTAssertLessThan(focusStats.median / 30.0, 5.0)
   }
+
+  /// 网格卡片是更重的渲染路径（缩略图 GeometryReader、逐卡几何汇报），单独设门禁。
+  func testGridScrollBenchmark500Items() async throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("RockshotPerfBenchGrid-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    Self.retainedTempDirs.append(tempDir)
+
+    let dbManager = try DatabaseManager.openDatabase(at: tempDir.appendingPathComponent("bench.db"))
+    let payloads = ClipPayloadStore(rootURL: tempDir.appendingPathComponent("payloads", isDirectory: true))
+    let suiteName = "RockshotPerfBenchGrid-\(UUID().uuidString)"
+    let isolatedDefaults = UserDefaults(suiteName: suiteName)!
+    defer { isolatedDefaults.removePersistentDomain(forName: suiteName) }
+    ClipboardLibraryPreferences.registerDefaults(isolatedDefaults)
+    isolatedDefaults.set(2000, forKey: PreferencesKeys.clipboardLibraryMaxCount)
+    isolatedDefaults.set(false, forKey: PreferencesKeys.clipboardLibraryIncludeCaptures)
+
+    let store = ClipLibraryStore(dbPool: dbManager.dbPool, payloads: payloads, defaults: isolatedDefaults)
+    let captures = CaptureHistoryStore(databasePoolProvider: { [pool = dbManager.dbPool] in pool })
+    captures.userDefaults = isolatedDefaults
+    Self.retainedStores.append(store)
+    Self.retainedCaptureStores.append(captures)
+
+    let baseNow = Date()
+    for i in 0..<500 {
+      let text: String
+      switch i % 4 {
+      case 0:
+        text = "网格模式压测文本条目 \(i)\n第二行明细备注 \(i)"
+      case 1:
+        text = "func gridLayout_\(i)(columns: Int) -> [GridItem] { Array(repeating: GridItem(.flexible()), count: columns) }"
+      case 2:
+        text = "https://blog.qiaomu.ai/posts/grid-perf-\(i)?utm_source=test"
+      default:
+        text = "日常网格卡片剪贴记录 \(i) · 滚动帧率压测专用"
+      }
+      let snap = ClipboardSnapshot(
+        items: [[ClipRepresentation(type: NSPasteboard.PasteboardType.string.rawValue, data: Data(text.utf8))]],
+        plainText: text,
+        fileURLs: [],
+        hasImageData: false,
+        hasRichText: false,
+        imageSize: nil,
+        sourceAppBundleID: "com.apple.Safari",
+        sourceAppName: "Safari"
+      )
+      _ = store.ingest(snap, now: baseNow.addingTimeInterval(Double(i) * 0.1))
+    }
+
+    let vm = ClipboardPanelViewModel(store: store, captures: captures, monitor: .shared)
+    vm.layout = .grid
+    Self.retainedViewModels.append(vm)
+
+    for _ in 0..<40 where vm.flatItems.count < 500 {
+      try? await Task.sleep(nanoseconds: 20_000_000)
+    }
+    XCTAssertEqual(vm.flatItems.count, 500)
+
+    let panel = NSPanel(
+      contentRect: NSRect(x: 0, y: 0, width: 880, height: 600),
+      styleMask: [.borderless, .nonactivatingPanel],
+      backing: .buffered,
+      defer: false
+    )
+    let host = NSHostingView(rootView: ClipboardPanelView(viewModel: vm))
+    host.frame = NSRect(x: 0, y: 0, width: 880, height: 600)
+    panel.contentView = host
+    host.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.015))
+    host.layoutSubtreeIfNeeded()
+    defer {
+      panel.contentView = nil
+      panel.orderOut(nil)
+      panel.close()
+    }
+
+    let treeStats = countViewTree(host)
+    let scrollViews = findScrollViews(in: host)
+    let contentScrollView = try XCTUnwrap(
+      scrollViews.max(by: { $0.frame.width < $1.frame.width }),
+      "Expected content NSScrollView inside ClipboardPanelView"
+    )
+    let docHeight = contentScrollView.documentView?.frame.height ?? 0
+    XCTAssertGreaterThan(docHeight, 1200, "Grid content must have scrollable document height")
+
+    var scrollSweepSamplesMs: [Double] = []
+    for _ in 0..<7 {
+      contentScrollView.contentView.scroll(to: .zero)
+      contentScrollView.reflectScrolledClipView(contentScrollView.contentView)
+      host.layoutSubtreeIfNeeded()
+
+      let t0 = CFAbsoluteTimeGetCurrent()
+      for step in 1...30 {
+        let targetY = min(CGFloat(step) * 80.0, max(0, (contentScrollView.documentView?.frame.height ?? 2400) - 500))
+        contentScrollView.contentView.scroll(to: NSPoint(x: 0, y: targetY))
+        contentScrollView.reflectScrolledClipView(contentScrollView.contentView)
+        host.layoutSubtreeIfNeeded()
+        simulateUpdateTrackingAreasRecursively(contentScrollView)
+      }
+      let elapsedMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+      scrollSweepSamplesMs.append(elapsedMs)
+    }
+    let scrollStats = medianAndRange(scrollSweepSamplesMs)
+
+    print("""
+    ================ CLIPBOARD PERF BENCHMARK (500 ITEMS, GRID MODE) ================
+    [ViewTree] NSViews: \(treeStats.views), NSTrackingAreas: \(treeStats.trackingAreas), DocHeight: \(Int(docHeight))pt
+    [Scroll 30 frames, 7 runs] p50 = \(String(format: "%.2f", scrollStats.median)) ms total / \(String(format: "%.2f", scrollStats.median / 30.0)) ms/frame (range \(String(format: "%.2f", scrollStats.min))...\(String(format: "%.2f", scrollStats.max)) ms)
+    ===============================================================================
+    """)
+
+    XCTAssertLessThan(treeStats.views, 200)
+    XCTAssertLessThan(scrollStats.median / 30.0, 4.0)
+  }
 }

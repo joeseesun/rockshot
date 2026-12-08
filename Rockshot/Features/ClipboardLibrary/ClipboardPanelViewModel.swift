@@ -6,7 +6,7 @@
 //           ClipSmartQuery（斜杠 / app: / 尺寸令牌，内含 ClipSearchQuery）、ClipFeedCategory.memberships、
 //           ClipPanelPointerTracker / ClipItemActionSink、ClipboardLibraryPreferences、ClipPasteService、FileRevealer
 //  [OUTPUT]: ClipboardPanelViewModel
-//  [POS]: 剪贴板面板的状态中心。把两张表合成一条 Feed（过滤已删除或磁盘失效文件，提供 reconcileDeletedFiles 同步清理），
+//  [POS]: 剪贴板面板的状态中心。把两张表合成一条 Feed（过滤已删除或磁盘失效文件，提供 reconcileDeletedFiles 后台磁盘扫描清理），
 //         按分类、标签、来源与搜索过滤、按天分组，预计算 O(1) 渲染元数据（displayMetaByID / shortcutIndices）与焦点索引，
 //         持有单窗口级悬停协调器（pointerTracker）、共享动作汇点（actionSink）、仅键盘触发的滚动流（scrollRequests）、
 //         多选模式（isSelectionMode / selectedIDs）、快捷键循环状态（isHotkeyCycling）、确认弹框与预览/大图状态；
@@ -201,11 +201,43 @@ final class ClipboardPanelViewModel: ObservableObject {
     return urls.contains { FileManager.default.fileExists(atPath: $0.path) }
   }
 
+  /// 磁盘存在性扫描放到后台：全表 stat 在主线程上会让 ⌘⇧V 随历史变长而越来越慢。
+  /// 只有真扫到缺失才回主线程删条目并重建 feed；一切正常时零磁盘 I/O、不清可用性缓存。
   func reconcileDeletedFiles() {
-    indexCache.invalidateFileAvailability()
+    let captureSnapshots: [(id: UUID, path: String)] = captures.records
+      .filter { !$0.isDeleted }
+      .map { (id: $0.id, path: $0.filePath) }
+    let clipSnapshots: [(id: UUID, paths: [String])] = store.records.compactMap { record in
+      guard record.kind == .file else { return nil }
+      let paths = record.fileURLs.map(\.path)
+      guard !paths.isEmpty, !paths.contains(where: { $0.hasPrefix("/Volumes/") }) else { return nil }
+      return (id: record.id, paths: paths)
+    }
+    Task.detached(priority: .utility) { [weak self] in
+      let missingCaptureIDs = captureSnapshots
+        .filter { !FileManager.default.fileExists(atPath: $0.path) }
+        .map(\.id)
+      let missingClipIDs = clipSnapshots
+        .filter { !$0.paths.contains(where: { FileManager.default.fileExists(atPath: $0) }) }
+        .map(\.id)
+      guard !missingCaptureIDs.isEmpty || !missingClipIDs.isEmpty else { return }
+      await MainActor.run {
+        self?.applyReconciledDeletions(captureIDs: Set(missingCaptureIDs), clipIDs: Set(missingClipIDs))
+      }
+    }
+  }
+
+  private func applyReconciledDeletions(captureIDs: Set<UUID>, clipIDs: Set<UUID>) {
+    // 后台扫描期间文件可能已恢复，落删除前只对疑似缺失的小集合复核。
     let missingCaptureIDs = captures.records
-      .filter { !$0.isDeleted && !$0.fileExists }
+      .filter { captureIDs.contains($0.id) && !$0.isDeleted && !$0.fileExists }
       .map(\.id)
+    let missingClipIDs = store.records
+      .filter { clipIDs.contains($0.id) && !Self.isAvailableClip($0) }
+      .map(\.id)
+    guard !missingCaptureIDs.isEmpty || !missingClipIDs.isEmpty else { return }
+
+    indexCache.invalidateFileAvailability()
     if !missingCaptureIDs.isEmpty {
       captures.remove(ids: missingCaptureIDs)
       for id in missingCaptureIDs {
@@ -213,15 +245,9 @@ final class ClipboardPanelViewModel: ObservableObject {
         store.clearCaptureText(for: id)
       }
     }
-
-    let missingClipIDs = store.records
-      .filter { !Self.isAvailableClip($0) }
-      .map(\.id)
     if !missingClipIDs.isEmpty {
       store.delete(ids: missingClipIDs)
     }
-
-    guard !missingCaptureIDs.isEmpty || !missingClipIDs.isEmpty else { return }
     rebuildFeed(
       clips: store.records,
       captureRecords: captures.records,

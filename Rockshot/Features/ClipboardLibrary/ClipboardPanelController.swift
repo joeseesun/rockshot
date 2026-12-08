@@ -478,7 +478,8 @@ final class ClipboardPanel: NSPanel {
     backgroundColor = .clear
     hasShadow = true
     acceptsMouseMovedEvents = true
-    // 只有顶栏能拖动窗口（透明标题栏 + ClipboardPanelDragArea）。整窗背景可拖会让卡片拖出、滚动都变成移窗。
+    // 系统级整窗背景拖动会让卡片拖出、滚动都变成移窗，所以关掉；
+    // 改为在各非交互区（顶栏柔性空白、底栏、侧栏与列表空白）铺 ClipboardPanelDragArea 精确移窗。
     isMovableByWindowBackground = false
     minSize = ClipboardPanelGeometry.minimumSize
     collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]

@@ -3377,25 +3377,25 @@
       }
     },
     "clipboard-library.search.placeholder-smart": {
-      "comment": "Search field placeholder with smart tokens",
+      "comment": "Search field placeholder",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Search · try /shot /code app:Safari >1000"
+            "value": "Search text, images, files…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "搜索 · 试试 /shot /code app:Safari >1000"
+            "value": "搜索文字、图片、文件…"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "搜尋 · 試試 /shot /code app:Safari >1000"
+            "value": "搜尋文字、圖片、檔案…"
           }
         }
       }

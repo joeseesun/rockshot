@@ -6,15 +6,16 @@
 //           ClipPanelPointerTracker；AppKit 光标与 NSTrackingArea
 //  [OUTPUT]: ClipboardPanelResizeHandles.container(wrapping:pointerTracker:)、ClipPanelTrackingContainerView
 //  [POS]: 剪贴板面板的缩放与窗口级鼠标追踪容器层。无边框窗口的系统热区只有内侧几个像素，透明圆角还会点穿，
-//         所以四边各铺 6pt、四角各铺 16pt 的抓手，自己算新窗口尺寸。只服务 ClipboardPanelController。
+//         所以四边各铺 8pt、四角各铺 20pt 的抓手（右下角带常驻可见手柄），自己算新窗口尺寸。只服务 ClipboardPanelController。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
 import AppKit
 
 enum ClipboardPanelResizeHandles {
-  static let edgeThickness: CGFloat = 6
-  static let cornerSize: CGFloat = 16
+  /// 6pt 热区在 Retina 上只有一两个光标的容错，拖到边却缩不动是主要抱怨；8/20 与系统窗口手感对齐。
+  static let edgeThickness: CGFloat = 8
+  static let cornerSize: CGFloat = 24
 
   /// 内容视图 = 单窗口级追踪容器 + SwiftUI 宿主视图铺满 + 八个抓手叠在最上层。
   static func container(wrapping content: NSView, pointerTracker: ClipPanelPointerTracker? = nil) -> NSView {
@@ -97,6 +98,22 @@ enum ClipboardPanelResizeHandles {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    /// 右下角画一个常驻缩放手柄：无边框窗口没有任何「可以缩放」的视觉提示。
+    override func draw(_ dirtyRect: NSRect) {
+      super.draw(dirtyRect)
+      guard edges == [.bottom, .right] else { return }
+      NSColor.labelColor.withAlphaComponent(0.22).setStroke()
+      let path = NSBezierPath()
+      path.lineWidth = 1
+      path.lineCapStyle = .round
+      for i in 0..<3 {
+        let offset = CGFloat(i) * 5 + 6
+        path.move(to: CGPoint(x: bounds.maxX - offset, y: bounds.minY + 4))
+        path.line(to: CGPoint(x: bounds.maxX - 4, y: bounds.minY + offset))
+      }
+      path.stroke()
+    }
 
     override func resetCursorRects() {
       addCursorRect(bounds, cursor: cursor)

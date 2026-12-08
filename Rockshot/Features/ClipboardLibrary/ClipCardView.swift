@@ -5,7 +5,7 @@
 //  [INPUT]: ClipFeedItem、ClipDisplayMeta、ClipPanelPointerTracker、ClipItemActionSink；
 //           ClipVisualStyle 与 ClipThumbnailCache（纯内存读取与后台解码）；ClipCardAccessoriesView；
 //           NativeFileDragSourceView（AppKit 原生文件/文本拖拽桥与行热区注册）；ClipboardPanelController
-//  [OUTPUT]: ClipCardView（Equatable 网格卡片，含 Paste 4 风格顶部语义轻染色与同心圆角）、
+//  [OUTPUT]: ClipCardView（Equatable 网格卡片，中性实底 + 描边悬停反馈 + 同心圆角）、
 //            ClipContentPreview（含全宽大色块双行色卡）、ClipImageThumbnail
 //  [POS]: 剪贴板面板网格卡片与内容缩略图预览层；共享徽章与悬停按钮拆在 ClipCardAccessoriesView.swift，
 //         样式缓存拆在 ClipVisualStyle.swift，列表行拆在 ClipRowView.swift。
@@ -387,7 +387,7 @@ struct ClipCardView: View, Equatable {
   }
 
   private var cardSurface: some View {
-    VStack(alignment: .leading, spacing: 7) {
+    VStack(alignment: .leading, spacing: 8) {
       header
 
       ClipContentPreview(item: item, meta: meta)
@@ -410,16 +410,6 @@ struct ClipCardView: View, Equatable {
     .background(
       RoundedRectangle(cornerRadius: 12, style: .continuous)
         .fill(backgroundColor)
-        .overlay(alignment: .top) {
-          LinearGradient(
-            colors: [meta.badgeTint.opacity(isSelected || isFocused ? 0.06 : 0.13), .clear],
-            startPoint: .top,
-            endPoint: .bottom
-          )
-          .frame(height: 36)
-          .allowsHitTesting(false)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     )
     .overlay(
       RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -427,16 +417,18 @@ struct ClipCardView: View, Equatable {
     )
   }
 
+  // 卡片一律中性实底：半透明叠加在内容井上会发灰，按类染色渐变带是主要颜色噪音。
+  // 悬停反馈只走描边，选中/焦点才用强调色。
   private var backgroundColor: Color {
-    if isSelected { return Color.accentColor.opacity(0.18) }
-    if isFocused { return Color.accentColor.opacity(0.11) }
-    return Color(nsColor: .controlBackgroundColor).opacity(hovered ? 0.88 : 0.64)
+    if isSelected { return Color.accentColor.opacity(0.16) }
+    if isFocused { return Color.accentColor.opacity(0.10) }
+    return Color(nsColor: .controlBackgroundColor)
   }
 
   private var borderColor: Color {
     if isJustCopied { return Color.green.opacity(0.85) }
     if isFocused || isSelected { return Color.accentColor.opacity(0.88) }
-    return Color.primary.opacity(hovered ? 0.17 : 0.085)
+    return Color.primary.opacity(hovered ? 0.18 : 0.10)
   }
 
   private var mediaActionButton: some View {

@@ -40,5 +40,5 @@ extension L10n.ClipboardLibrary {
   }
   static let aiMarkdownCopied = L10n.string("clipboard-library.ai.markdown-copied", defaultValue: "Markdown copied", comment: "Toast")
   static let aiCopyFailed = L10n.string("clipboard-library.ai.copy-failed", defaultValue: "Couldn’t copy this item", comment: "Toast")
-  static let searchPlaceholderSmart = L10n.string("clipboard-library.search.placeholder-smart", defaultValue: "Search · try /shot /code app:Safari >1000", comment: "Search field placeholder with smart tokens")
+  static let searchPlaceholderSmart = L10n.string("clipboard-library.search.placeholder-smart", defaultValue: "Search text, images, files…", comment: "Search field placeholder")
 }

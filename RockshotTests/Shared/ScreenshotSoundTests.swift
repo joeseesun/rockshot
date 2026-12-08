@@ -101,7 +101,7 @@ final class ClipboardPanelResizeTests: XCTestCase {
 
   func testHandleFramesSitOnEdges() {
     let bounds = CGRect(x: 0, y: 0, width: 800, height: 600)
-    XCTAssertEqual(ClipboardPanelResizeHandles.frame(for: [.top, .right], in: bounds), CGRect(x: 784, y: 584, width: 16, height: 16))
-    XCTAssertEqual(ClipboardPanelResizeHandles.frame(for: .left, in: bounds), CGRect(x: 0, y: 16, width: 6, height: 568))
+    XCTAssertEqual(ClipboardPanelResizeHandles.frame(for: [.top, .right], in: bounds), CGRect(x: 776, y: 576, width: 24, height: 24))
+    XCTAssertEqual(ClipboardPanelResizeHandles.frame(for: .left, in: bounds), CGRect(x: 0, y: 24, width: 8, height: 552))
   }
 }

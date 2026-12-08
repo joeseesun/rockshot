@@ -4,13 +4,14 @@
 //
 //  [INPUT]: ClipDaySection / ClipFacet；ClipboardPanelViewModel；ClipboardLibraryPreferences；
 //           ClipThumbnailCache；ClipPressStyle；L10n.ClipboardLibrary；
-//           AppKit 的 NSView / NSEvent（顶栏拖动与双击复位）
+//           AppKit 的 NSView / NSEvent（窗口拖动与双击复位）
 //  [OUTPUT]: ClipSectionHeader、ClipToolbarIconButton、ClipLayoutSegmentButton、ClipFilterChip、
 //            ClipSidebarRowButton、ClipPanelSidebarContainerView、ClipPanelSidebarView、
 //            ClipHotkeyCyclingBar、ClipConfirmDialog、ClipboardPanelDragArea、
 //            ClipPanelSourceMenuView、ClipPanelGearMenuView
 //  [POS]: 从 ClipboardPanelView.swift 拆出的面板外壳与辅助控件（固定高度零抖动置顶日期头、顶栏工具按钮、Equatable 隔离菜单、
-//         侧栏分类行、快捷键循环提示胶囊、自定义高浮层确认弹窗、顶栏 AppKit 窗口拖动区）。
+//         侧栏分类行（行间隙与底部空白兼作窗口拖动区）、快捷键循环提示胶囊、自定义高浮层确认弹窗、
+//         顶栏/底栏/侧栏空白共用的 AppKit 窗口拖动区）。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -291,7 +292,7 @@ struct ClipConfirmDialog: View {
 
 /// 顶栏背后的 AppKit 拖动区。面板关掉了整窗背景拖动，只有这里能移窗。
 struct ClipboardPanelDragArea: NSViewRepresentable {
-  let onDoubleClick: () -> Void
+  var onDoubleClick: (() -> Void)? = nil
 
   func makeNSView(context: Context) -> DragView {
     let view = DragView()
@@ -559,6 +560,9 @@ struct ClipPanelSidebarView: View, Equatable {
       }
       .padding(.horizontal, 8)
       .padding(.vertical, 10)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      // 行间隙与底部空白处可拖动窗口；行按钮在上层仍先命中。
+      .background(ClipboardPanelDragArea())
     }
     .frame(width: 188)
     .background(Color.primary.opacity(0.02))

@@ -453,8 +453,11 @@ final class ClipboardPanelViewModelTests: XCTestCase {
     try FileManager.default.removeItem(at: missingShotURL)
     try FileManager.default.removeItem(at: missingFileURL)
 
+    // 磁盘扫描在后台执行，等删除落回主线程
     viewModel.reconcileDeletedFiles()
-    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    for _ in 0..<40 where viewModel.flatItems.count != 3 {
+      try? await Task.sleep(nanoseconds: 25_000_000)
+    }
 
     XCTAssertEqual(viewModel.categoryCounts[.all], 3)
     XCTAssertEqual(viewModel.categoryCounts[.captures], 1)

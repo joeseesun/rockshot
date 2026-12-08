@@ -7,10 +7,10 @@
 //           ClipTagEditorView / ClipItemContextMenu / ClipSmartTokenBar / ClipboardPanelChromeViews；
 //           PasteQueueManager（连续收集开关态）；ClipboardLibraryPreferences；AppToastManager；
 //           PreferencesWindowController（打开设置）；ClipboardMonitor.readAccess + ClipboardAccess（授权横幅）
-//  [OUTPUT]: ClipboardPanelView（双层材质对比度面板根视图）、ClipPanelFeedListView（真视口虚拟化列表/网格）
+//  [OUTPUT]: ClipboardPanelView（双层材质对比度面板根视图）、ClipPanelFeedListView（真视口虚拟化列表/网格，卡片间隙与留白兼作窗口拖动区）
 //  [POS]: 剪贴板面板的布局层：双层表面架构（外框顶栏与左侧栏保持通透毛玻璃，右侧主内容井采用高可读对比底衬）、
-//         光学分组顶栏、Equatable 隔离侧栏、列表模式可折叠 Raycast 式分栏预览（≥ 520pt 自动展开）、
-//         常驻 28pt 底部状态与自适应键帽栏（焦点隔离订阅）、底部多选/快捷键循环浮层及预览/灯箱/标签编辑/确认弹窗。
+//         光学分组顶栏（搜索框限宽 420，中间柔性拖动区把按钮组顶到右侧）、Equatable 隔离侧栏、列表模式可折叠 Raycast 式分栏预览（≥ 520pt 自动展开）、
+//         常驻 28pt 底部状态与自适应键帽栏（焦点隔离订阅，同时兼作窗口拖动区）、底部多选/快捷键循环浮层及预览/灯箱/标签编辑/确认弹窗。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -142,6 +142,8 @@ struct ClipboardPanelView: View {
       }
       .padding(.horizontal, 12)
       .frame(height: 28)
+      // 底部状态栏同时是窗口拖动区：整窗只有顶栏可拖时，大手触摸板很难一次够到。
+      .background(ClipboardPanelDragArea())
     }
   }
 
@@ -219,6 +221,10 @@ struct ClipboardPanelView: View {
           .background(Color.orange.opacity(0.2), in: Capsule())
           .foregroundStyle(.orange)
       }
+
+      // Finder 工具栏式柔性拖动区：把右侧按钮组顶到右边，中间整段空白都可移窗。
+      ClipboardPanelDragArea(onDoubleClick: { ClipboardPanelController.shared.resetFrame() })
+        .frame(minWidth: 8, maxWidth: .infinity)
 
       HStack(spacing: 4) {
         toolbarButton(
@@ -351,6 +357,7 @@ struct ClipboardPanelView: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(ClipboardPanelDragArea())
   }
 
   // ============================================================
@@ -384,7 +391,8 @@ struct ClipboardPanelView: View {
     }
     .padding(.horizontal, 11)
     .frame(height: 32)
-    .frame(minWidth: 200, maxWidth: .infinity)
+    // 限宽给顶栏腾出拖动区：搜索框占满整行时，窗口只剩按钮缝隙可拖。
+    .frame(minWidth: 200, maxWidth: 420)
     .background(
       RoundedRectangle(cornerRadius: 9, style: .continuous)
         .fill(Color(nsColor: .controlBackgroundColor).opacity(0.55))
@@ -647,6 +655,8 @@ struct ClipPanelFeedListView: View {
       .padding(.top, 12)
       .padding(.horizontal, 12)
       .padding(.bottom, (isSelectionActive || viewModel.isHotkeyCycling) ? 56 : 12)
+      // 卡片/行间隙与四周留白都是移窗把手；条目本身的点击与拖出走上层交互 overlay，互不冲突。
+      .background(ClipboardPanelDragArea(onDoubleClick: { ClipboardPanelController.shared.resetFrame() }))
       .coordinateSpace(name: ClipPanelCoordinateSpace.feedDocument)
     }
     .overlay {

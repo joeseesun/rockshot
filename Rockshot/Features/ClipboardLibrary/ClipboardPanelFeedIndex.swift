@@ -367,7 +367,7 @@ final class ClipFeedIndexCache {
     let checkedAtUptime: TimeInterval
   }
 
-  /// 文件存在性缓存有效期（秒）；面板唤出时 reconcileDeletedFiles 会显式清空强制重验。
+  /// 文件存在性缓存有效期（秒）；reconcileDeletedFiles 后台扫描真发现缺失并删除条目时才显式清空强制重验。
   private static let availabilityTTL: TimeInterval = 6.0
 
   private var cache: [UUID: CachedRecord] = [:]
