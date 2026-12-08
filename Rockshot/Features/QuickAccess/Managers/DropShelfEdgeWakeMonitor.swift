@@ -164,6 +164,7 @@ final class DropShelfEdgeWakeMonitor {
   private var globalKeyMonitor: Any?
   private var idlePollTimer: Timer?
   private var activePollTimer: Timer?
+  private var pendingRetractWorkItem: DispatchWorkItem?
 
   private var idleDragChangeCount: Int = 0
   private var checkedDragChangeCount: Int?
@@ -328,6 +329,8 @@ final class DropShelfEdgeWakeMonitor {
   }
 
   private func beginActiveDragSession() {
+    pendingRetractWorkItem?.cancel()
+    pendingRetractWorkItem = nil
     isTrackingExternalDrag = true
     shakeDetector.reset()
     installSpaceWakeMonitorsIfNeeded()
@@ -420,6 +423,7 @@ final class DropShelfEdgeWakeMonitor {
                 ) {
         shelf.activateEdgeDragReceptor(at: mouseLocation, playHaptic: false, expandExistingDrawer: true)
       }
+      shelf.updateExternalDragPointer(at: mouseLocation)
     } else if isEdgeWakeEnabled {
       if Self.isNearExposedRightEdge(
         mouseLocation: mouseLocation,
@@ -432,6 +436,7 @@ final class DropShelfEdgeWakeMonitor {
                 mouseLocation.x < activeScreen.frame.maxX - Self.rightEdgeRetractDistance {
         shelf.endEdgeDragReceptorIfEmpty()
       }
+      shelf.updateExternalDragPointer(at: mouseLocation)
     }
   }
 
@@ -447,12 +452,20 @@ final class DropShelfEdgeWakeMonitor {
     cachedCanAcceptDrag = false
 
     guard retractUI || wasTracking else { return }
-    QuickAccessPinShelfController.shared.endEdgeDragReceptorIfEmpty()
-    // 稍作 120ms 宽限，确保 AppKit performDragOperation 先于鼠标松手回收完成落点处理
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-      DropShelfFloatingIslandController.shared.handleExternalDragEnded()
-      DropShelfMenuBarDropzoneController.shared.handleExternalDragEnded()
+    // 关键：必须给 AppKit/CoreDrag 留足 250ms 宽限，等待 performDragOperation 先完成落点收录；
+    // 若在 leftMouseUp 同步调用 endEdgeDragReceptorIfEmpty() 会直接 close 窗口导致右侧中转栏放不进任何文件。
+    pendingRetractWorkItem?.cancel()
+    let retractWork = DispatchWorkItem { [weak self] in
+      MainActor.assumeIsolated {
+        self?.pendingRetractWorkItem = nil
+        guard self?.isTrackingExternalDrag != true else { return }
+        QuickAccessPinShelfController.shared.endEdgeDragReceptorIfEmpty()
+        DropShelfFloatingIslandController.shared.handleExternalDragEnded()
+        DropShelfMenuBarDropzoneController.shared.handleExternalDragEnded()
+      }
     }
+    pendingRetractWorkItem = retractWork
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: retractWork)
   }
 
   // MARK: - 拖动时按空格瞬唤

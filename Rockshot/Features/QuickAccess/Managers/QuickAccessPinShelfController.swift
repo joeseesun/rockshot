@@ -72,6 +72,8 @@ private final class QuickAccessPinShelfHostingView<Content: View>: NSHostingView
 
   override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
 
+  override func wantsPeriodicDraggingUpdates() -> Bool { true }
+
   override func hitTest(_ point: NSPoint) -> NSView? {
     if let rect = visibleWindowHitRect?(), !rect.contains(point) { return nil }
     return super.hitTest(point)
@@ -79,7 +81,7 @@ private final class QuickAccessPinShelfHostingView<Content: View>: NSHostingView
 
   private func isWindowPointInDropZone(_ windowPoint: NSPoint) -> Bool {
     guard let rect = visibleWindowHitRect?() else { return bounds.contains(convert(windowPoint, from: nil)) }
-    return rect.insetBy(dx: -10, dy: -10).contains(windowPoint)
+    return rect.insetBy(dx: -20, dy: -20).contains(windowPoint)
   }
 
   private func isPasteboardAcceptable(_ pasteboard: NSPasteboard) -> Bool {
@@ -354,6 +356,23 @@ final class QuickAccessPinShelfController {
     } else if managesWindow {
       ensurePanelVisible()
       if expandExistingDrawer && !store.isExpanded { expandDrawer() }
+    }
+  }
+
+  /// 40Hz 外部拖拽期间同步右侧中转栏悬停高亮，避免透明包络边缘拖入时视觉反馈滞后。
+  func updateExternalDragPointer(at mouseLocation: NSPoint) {
+    guard managesWindow, panel != nil, !store.isDraggingOut else { return }
+    guard store.isEdgeWakePreviewing || !store.isEmpty else { return }
+    let hitRect = visibleShelfRect(isExpanded: store.isExpanded).insetBy(dx: -12, dy: -12)
+    let inside = hitRect.contains(mouseLocation)
+    if store.isDropTargetHighlighted != inside {
+      store.isDropTargetHighlighted = inside
+      if inside {
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+      }
+    }
+    if inside && !store.isEmpty && !store.isExpanded {
+      expandDrawer()
     }
   }
 
