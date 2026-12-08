@@ -62,7 +62,7 @@ final class DropShelfIngestor {
 
   func ingest(from pasteboard: NSPasteboard, groupAsStack: Bool = false, isLocked: Bool) -> [QuickAccessPinShelfItem] {
     let rawFileURLs = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-    let validFileURLs = deduplicatedExistingURLs(rawFileURLs)
+    let validFileURLs = Self.sortFileURLsLikeFinder(deduplicatedExistingURLs(rawFileURLs))
     if !validFileURLs.isEmpty { return ingestFileURLs(validFileURLs, groupAsStack: groupAsStack, isLocked: isLocked) }
     if let imageItem = ingestRawImageFromPasteboard(pasteboard, isLocked: isLocked) { return [imageItem] }
     let textCandidate = pasteboard.string(forType: .string)
@@ -324,6 +324,19 @@ final class DropShelfIngestor {
     let dir = rootDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     return dir
+  }
+
+  /// 按 macOS Finder 标准自然排序（`localizedStandardCompare`，如 `2.png` 在 `10.png` 之前），
+  /// 抵消 Finder 拖拽剪贴板按抓起位置/选择顺序乱序写入的问题。
+  nonisolated static func sortFileURLsLikeFinder(_ urls: [URL]) -> [URL] {
+    guard urls.count > 1 else { return urls }
+    return urls.sorted { lhs, rhs in
+      let nameOrder = lhs.lastPathComponent.localizedStandardCompare(rhs.lastPathComponent)
+      if nameOrder != .orderedSame {
+        return nameOrder == .orderedAscending
+      }
+      return lhs.standardizedFileURL.path.localizedStandardCompare(rhs.standardizedFileURL.path) == .orderedAscending
+    }
   }
 
   private func deduplicatedExistingURLs(_ urls: [URL]) -> [URL] {

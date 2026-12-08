@@ -317,8 +317,9 @@ final class DropShelfFloatingIslandController {
     guard !added.isEmpty else { return false }
 
     let existing = Set(store.itemIDs)
-    for item in added where !existing.contains(item.id) {
-      store.itemIDs.insert(item.id, at: 0)
+    let newIDs = added.map(\.id).filter { !existing.contains($0) }
+    if !newIDs.isEmpty {
+      store.itemIDs.insert(contentsOf: newIDs, at: 0)
     }
     store.phase = .stashed
     store.isDropHovering = false

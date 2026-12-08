@@ -527,6 +527,36 @@ final class DropShelfTests: XCTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: zipItem.primaryURL.path))
   }
 
+  func testPasteboardMultiFileIngestMatchesFinderNaturalOrder() throws {
+    let dir = tempRoot.appendingPathComponent("FinderOrder", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let names = ["shot_10.png", "shot_2.png", "shot_1.png", "shot_3.png"]
+    let pngBytes = try makePNGData(width: 24, height: 24, color: .systemBlue)
+    let urls = try names.map { name -> URL in
+      let url = dir.appendingPathComponent(name)
+      try pngBytes.write(to: url)
+      return url
+    }
+
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    board.clearContents()
+    XCTAssertTrue(board.writeObjects(urls as [NSURL]))
+
+    let count = shelfController.stashFromPasteboard(board, groupAsStack: false)
+    XCTAssertEqual(count, 4)
+    XCTAssertEqual(
+      shelfStore.items.map(\.title),
+      ["shot_1.png", "shot_2.png", "shot_3.png", "shot_10.png"],
+      "拖入多个文件后中转站内应按 Finder 自然排序展示，而非拖拽剪贴板的乱序"
+    )
+    XCTAssertEqual(
+      shelfStore.actionTargetItems.map(\.title),
+      ["shot_1.png", "shot_2.png", "shot_3.png", "shot_10.png"],
+      "自动编号与批量拖出顺序应与中转站顺序完全一致"
+    )
+  }
+
   // ==========================================================================
   // MARK: - Helpers
   // ==========================================================================
