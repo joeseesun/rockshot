@@ -2,9 +2,9 @@
 //  ClipboardLibraryTests.swift
 //  RockshotTests
 //
-//  [INPUT]: Rockshot 的 ClipboardLibrary 服务（分类、搜索、变换、存储、存盘、图片安全物化、监听采集）
-//  [OUTPUT]: ClipClassifierTests / ClipSearchQueryTests / ClipTextTransformTests / ClipLibraryStoreTests / ClipboardLibraryTests / ClipboardMonitorCaptureTests
-//  [POS]: 剪贴板历史的单元与集成测试。存储测试使用独立的临时数据库和目录，不碰用户数据。
+//  [INPUT]: Rockshot 的 ClipboardLibrary 服务（存储、保留时长档位与实时淘汰、去重累计次数、存盘、图片安全物化、监听采集）
+//  [OUTPUT]: ClipLibraryStoreTests / ClipboardMonitorCaptureTests / ClipboardLibraryTests
+//  [POS]: 剪贴板历史的存储、保留策略、物化与监听集成测试；纯函数分类/检索拆在 ClipClassifierAndSearchTests.swift。存储测试使用独立临时数据库和目录，不碰用户数据。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -44,219 +44,39 @@ private func snapshot(
 }
 
 // ============================================================
-// MARK: - Classifier
-// ============================================================
-
-@MainActor
-final class ClipClassifierTests: XCTestCase {
-  func testColors() {
-    XCTAssertEqual(ClipClassifier.classify(snapshot(text: "#7B5CFF")), .color)
-    XCTAssertEqual(ClipClassifier.classify(snapshot(text: "rgb(12, 34, 56)")), .color)
-    XCTAssertEqual(ClipClassifier.classify(snapshot(text: "hsl(210, 50%, 40%)")), .color)
-    XCTAssertEqual(ClipClassifier.classify(snapshot(text: "#fff")), .color)
-  }
-
-  func testDigitsAreNotColors() {
-    XCTAssertNil(ClipColorParser.parse("123456"))
-    XCTAssertNil(ClipColorParser.parse("fff"))
-    XCTAssertNotNil(ClipColorParser.parse("7B5CFF"))
-  }
-
-  func testLinks() {
-    XCTAssertEqual(ClipClassifier.classify(snapshot(text: "https://designnotes.blog/morning-light")), .link)
-    XCTAssertEqual(ClipClassifier.classify(snapshot(text: "www.apple.com")), .link)
-    XCTAssertEqual(ClipClassifier.classify(snapshot(text: "obsidian://open?vault=a")), .link)
-    XCTAssertNotEqual(ClipClassifier.classify(snapshot(text: "see https://a.com today")), .link)
-  }
-
-  func testCode() {
-    let swift = """
-    func fetchUser(id: UUID) async throws -> User {
-        let request = Request.get("/users/\\(id)")
-        return try await api.send(request)
-    }
-    """
-    XCTAssertEqual(ClipClassifier.classify(snapshot(text: swift)), .code)
-    XCTAssertEqual(ClipClassifier.classify(snapshot(text: "brew install ffmpeg", source: "com.apple.Terminal")), .code)
-  }
-
-  func testProseIsText() {
-    let prose = "Hey Tom — following up on the proposal. The deck is attached and the numbers are final, let me know what you think."
-    XCTAssertEqual(ClipClassifier.classify(snapshot(text: prose)), .text)
-  }
-
-  func testRichText() {
-    let rtf = ClipRepresentation(type: NSPasteboard.PasteboardType.rtf.rawValue, data: Data("{\\rtf1 hi}".utf8))
-    XCTAssertEqual(ClipClassifier.classify(snapshot(text: "hi there", extraTypes: [rtf])), .richText)
-  }
-
-  func testFiles() {
-    let pdf = URL(fileURLWithPath: "/tmp/Invoice_2026-0184.pdf")
-    let png = URL(fileURLWithPath: "/tmp/highlands.png")
-    XCTAssertEqual(ClipClassifier.classify(snapshot(files: [pdf])), .file)
-    XCTAssertEqual(ClipClassifier.classify(snapshot(files: [png])), .image)
-    XCTAssertEqual(ClipTitleBuilder.title(for: snapshot(files: [pdf, png]), kind: .file), "Invoice_2026-0184.pdf +1")
-  }
-}
-
-// ============================================================
-// MARK: - Search
-// ============================================================
-
-@MainActor
-final class ClipSearchQueryTests: XCTestCase {
-  private func record(_ text: String, kind: ClipKind, tags: [String] = [], favorite: Bool = false, app: String? = nil) -> ClipFeedItem {
-    .clip(ClipRecord(
-      id: UUID(), kind: kind, title: text, plainText: text, ocrText: nil, contentHash: UUID().uuidString,
-      sourceAppBundleID: app.map { "com.example.\($0.lowercased())" }, sourceAppName: app,
-      createdAt: Date(), lastUsedAt: Date(), useCount: 0, isFavorite: favorite,
-      tagsStorage: ClipRecord.encodeTags(tags), byteSize: 0, imageWidth: nil, imageHeight: nil, filePaths: nil
-    ))
-  }
-
-  func testParsesTokens() {
-    let query = ClipSearchQuery("#Design type:png from:Safari is:fav Sunset")
-    XCTAssertEqual(query.tokens, [.tag("design"), .type("png"), .from("safari"), .favorite, .word("sunset")])
-  }
-
-  func testMatching() {
-    let item = record("Café menu", kind: .text, tags: ["design"], favorite: true, app: "Notes")
-    XCTAssertTrue(ClipSearchQuery("#design").matches(item))
-    XCTAssertTrue(ClipSearchQuery("cafe").matches(item), "diacritic-insensitive")
-    XCTAssertTrue(ClipSearchQuery("type:text from:notes is:fav").matches(item))
-    XCTAssertFalse(ClipSearchQuery("#code").matches(item))
-    XCTAssertFalse(ClipSearchQuery("type:link").matches(item))
-    XCTAssertFalse(ClipSearchQuery("menu dinner").matches(item), "every word must match")
-  }
-
-  func testCategories() {
-    let link = record("https://a.com", kind: .link)
-    XCTAssertTrue(ClipFeedCategory.link.contains(link))
-    XCTAssertFalse(ClipFeedCategory.captures.contains(link))
-    XCTAssertTrue(ClipFeedCategory.text.contains(record("x", kind: .richText)))
-  }
-
-  func testTagNormalization() {
-    XCTAssertEqual(ClipRecord.encodeTags(["#Design", "design", " my tag ", ""]), ",design,my-tag,")
-  }
-
-  private func fileRecord(_ paths: [String]) -> ClipFeedItem {
-    .clip(ClipRecord(
-      id: UUID(), kind: .file, title: paths[0], plainText: nil, ocrText: nil, contentHash: UUID().uuidString,
-      sourceAppBundleID: nil, sourceAppName: nil, createdAt: Date(), lastUsedAt: Date(), useCount: 0,
-      isFavorite: false, tagsStorage: "", byteSize: 0, imageWidth: nil, imageHeight: nil,
-      filePaths: paths.joined(separator: "\n")
-    ))
-  }
-
-  func testFileFamilies() {
-    XCTAssertEqual(ClipFileFamily.of(URL(fileURLWithPath: "/a/report.PDF")), .pdf)
-    XCTAssertEqual(ClipFileFamily.of(URL(fileURLWithPath: "/a/plan.docx")), .document)
-    XCTAssertEqual(ClipFileFamily.of(URL(fileURLWithPath: "/a/budget.xlsx")), .spreadsheet)
-    XCTAssertEqual(ClipFileFamily.of(URL(fileURLWithPath: "/a/deck.key")), .presentation)
-    XCTAssertEqual(ClipFileFamily.of(URL(fileURLWithPath: "/a/index.html")), .webpage)
-    XCTAssertEqual(ClipFileFamily.of(URL(fileURLWithPath: "/a/clip.mp4")), .video)
-    XCTAssertEqual(ClipFileFamily.of(URL(fileURLWithPath: "/a/song.mp3")), .audio)
-    XCTAssertEqual(ClipFileFamily.of(URL(fileURLWithPath: "/a/src.zip")), .archive)
-    XCTAssertEqual(ClipFileFamily.of([URL(fileURLWithPath: "/a.pdf"), URL(fileURLWithPath: "/b.mp4")]), .other)
-  }
-
-  func testFileCategories() {
-    let video = fileRecord(["/a/clip.mov"])
-    XCTAssertTrue(ClipFeedCategory.video.contains(video))
-    XCTAssertFalse(ClipFeedCategory.file.contains(video), "media is not counted as a file")
-
-    let pdf = fileRecord(["/a/report.pdf"])
-    XCTAssertTrue(ClipFeedCategory.file.contains(pdf))
-    XCTAssertTrue(ClipFeedCategory.pdf.contains(pdf))
-    XCTAssertFalse(ClipFeedCategory.document.contains(pdf))
-    XCTAssertTrue(ClipSearchQuery("type:excel").matches(fileRecord(["/a/b.xlsx"])))
-  }
-
-  func testCaptureCategoriesIncludeImageAndVideo() {
-    let screenshot = ClipFeedItem.capture(
-      CaptureHistoryRecord(
-        id: UUID(), filePath: "/tmp/shot.png", fileName: "shot.png",
-        captureType: .screenshot, fileSize: 100, capturedAt: Date(),
-        width: 100, height: 100, duration: nil, thumbnailPath: nil, isDeleted: false
-      ),
-      recognizedText: nil,
-      isFavorite: true
-    )
-    XCTAssertEqual(
-      ClipFeedCategory.memberships(of: screenshot),
-      [.all, .captures, .image, .favorites]
-    )
-
-    let gif = ClipFeedItem.capture(
-      CaptureHistoryRecord(
-        id: UUID(), filePath: "/tmp/anim.gif", fileName: "anim.gif",
-        captureType: .gif, fileSize: 100, capturedAt: Date(),
-        width: 100, height: 100, duration: nil, thumbnailPath: nil, isDeleted: false
-      ),
-      recognizedText: nil,
-      isFavorite: false
-    )
-    XCTAssertEqual(ClipFeedCategory.memberships(of: gif), [.all, .captures, .image])
-
-    let video = ClipFeedItem.capture(
-      CaptureHistoryRecord(
-        id: UUID(), filePath: "/tmp/rec.mov", fileName: "rec.mov",
-        captureType: .video, fileSize: 100, capturedAt: Date(),
-        width: 100, height: 100, duration: 2, thumbnailPath: nil, isDeleted: false
-      ),
-      recognizedText: nil,
-      isFavorite: false
-    )
-    XCTAssertEqual(ClipFeedCategory.memberships(of: video), [.all, .captures, .video])
-  }
-}
-
-// ============================================================
-// MARK: - Transforms
-// ============================================================
-
-final class ClipTextTransformTests: XCTestCase {
-  func testCaseTransforms() {
-    XCTAssertEqual(ClipTextTransform.snakeCase.apply("fetchUser ID value"), "fetch_user_id_value")
-    XCTAssertEqual(ClipTextTransform.camelCase.apply("hello world_again"), "helloWorldAgain")
-    XCTAssertEqual(ClipTextTransform.noWhitespace.apply(" a b\tc\n"), "abc")
-  }
-
-  func testBase64RoundTrip() {
-    let encoded = ClipTextTransform.base64Encode.apply("hello world")
-    XCTAssertEqual(encoded, "aGVsbG8gd29ybGQ=")
-    XCTAssertEqual(ClipTextTransform.base64Decode.apply("aGVsbG8gd29ybGQ"), "hello world")
-    XCTAssertNil(ClipTextTransform.base64Decode.apply("%%%"))
-  }
-
-  func testJSON() {
-    XCTAssertEqual(ClipTextTransform.prettyJSON.apply("{\"b\":1,\"a\":[1,2]}"), "{\n  \"a\" : [\n    1,\n    2\n  ],\n  \"b\" : 1\n}")
-    XCTAssertNil(ClipTextTransform.prettyJSON.apply("not json"))
-  }
-}
-
-// ============================================================
 // MARK: - Store
 // ============================================================
 
 @MainActor
 final class ClipLibraryStoreTests: XCTestCase {
+  private static var retainedStores: [ClipLibraryStore] = []
   private var directory: URL!
   private var store: ClipLibraryStore!
+  private var suiteName: String!
+  private var testDefaults: UserDefaults!
 
   override func setUpWithError() throws {
     directory = FileManager.default.temporaryDirectory
       .appendingPathComponent("RockshotTests_ClipLibrary_\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    suiteName = "RockshotTests.ClipLibraryStore.\(UUID().uuidString)"
+    testDefaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    ClipboardLibraryPreferences.registerDefaults(testDefaults)
     let manager = try DatabaseManager.openDatabase(at: directory.appendingPathComponent("test.db"))
     store = ClipLibraryStore(
       dbPool: manager.dbPool,
-      payloads: ClipPayloadStore(rootURL: directory.appendingPathComponent("payloads", isDirectory: true))
+      payloads: ClipPayloadStore(rootURL: directory.appendingPathComponent("payloads", isDirectory: true)),
+      defaults: testDefaults
     )
+    Self.retainedStores.append(store)
   }
 
   override func tearDownWithError() throws {
+    if let suiteName {
+      testDefaults?.removePersistentDomain(forName: suiteName)
+    }
+    testDefaults = nil
+    suiteName = nil
     store = nil
     try? FileManager.default.removeItem(at: directory)
   }
@@ -276,6 +96,8 @@ final class ClipLibraryStoreTests: XCTestCase {
     let records = try store.fetchRecords()
     XCTAssertEqual(records.count, 1)
     XCTAssertEqual(records.first?.createdAt, Date(timeIntervalSince1970: 200))
+    XCTAssertEqual(records.first?.lastUsedAt, Date(timeIntervalSince1970: 200))
+    XCTAssertEqual(records.first?.useCount, 1)
   }
 
   func testClearKeepsFavoritesAndRemovesPayloads() throws {
@@ -555,20 +377,31 @@ final class ClipboardLibraryTests: XCTestCase {
   private static var retainedStores: [ClipLibraryStore] = []
   private var directory: URL!
   private var store: ClipLibraryStore!
+  private var suiteName: String!
+  private var testDefaults: UserDefaults!
 
   override func setUpWithError() throws {
     directory = FileManager.default.temporaryDirectory
       .appendingPathComponent("RockshotTests_ClipMaterialize_\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    suiteName = "RockshotTests.ClipboardLibrary.\(UUID().uuidString)"
+    testDefaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    ClipboardLibraryPreferences.registerDefaults(testDefaults)
     let manager = try DatabaseManager.openDatabase(at: directory.appendingPathComponent("test.db"))
     store = ClipLibraryStore(
       dbPool: manager.dbPool,
-      payloads: ClipPayloadStore(rootURL: directory.appendingPathComponent("payloads", isDirectory: true))
+      payloads: ClipPayloadStore(rootURL: directory.appendingPathComponent("payloads", isDirectory: true)),
+      defaults: testDefaults
     )
     Self.retainedStores.append(store)
   }
 
   override func tearDownWithError() throws {
+    if let suiteName {
+      testDefaults?.removePersistentDomain(forName: suiteName)
+    }
+    testDefaults = nil
+    suiteName = nil
     try? FileManager.default.removeItem(at: directory)
   }
 
@@ -711,5 +544,142 @@ final class ClipboardLibraryTests: XCTestCase {
       fallbackFileURL: localJPG
     ))
     XCTAssertEqual(directURL.standardizedFileURL, localJPG.standardizedFileURL)
+  }
+
+  func testDuplicateIngestIncrementsReuseCountRefreshesTimestampsAndPreservesFavoriteAndTags() throws {
+    let t0 = Date(timeIntervalSince1970: 1_000)
+    let t1 = Date(timeIntervalSince1970: 2_000)
+    let t2 = Date(timeIntervalSince1970: 3_500)
+
+    let initial = try XCTUnwrap(store.ingest(snapshot(text: "reusable snippet"), now: t0))
+    XCTAssertEqual(initial.useCount, 0)
+    XCTAssertEqual(initial.createdAt, t0)
+    XCTAssertEqual(initial.lastUsedAt, t0)
+
+    store.toggleFavorite(id: initial.id)
+    store.setTags(["#Swift", "core"], for: initial.id)
+    _ = try XCTUnwrap(store.ingest(snapshot(text: "intervening clip"), now: t0.addingTimeInterval(50)))
+    XCTAssertEqual(store.records.first?.plainText, "intervening clip")
+
+    let secondCopy = try XCTUnwrap(store.ingest(snapshot(text: "reusable snippet"), now: t1))
+    XCTAssertEqual(secondCopy.id, initial.id)
+    XCTAssertEqual(secondCopy.useCount, 1)
+    XCTAssertEqual(secondCopy.createdAt, t1)
+    XCTAssertEqual(secondCopy.lastUsedAt, t1)
+    XCTAssertTrue(secondCopy.isFavorite)
+    XCTAssertEqual(secondCopy.tags, ["swift", "core"])
+    XCTAssertEqual(store.records.count, 2)
+    XCTAssertEqual(store.records.first?.id, initial.id)
+
+    let thirdCopy = try XCTUnwrap(store.ingest(snapshot(text: "reusable snippet"), now: t2))
+    XCTAssertEqual(thirdCopy.id, initial.id)
+    XCTAssertEqual(thirdCopy.useCount, 2)
+    XCTAssertEqual(thirdCopy.createdAt, t2)
+    XCTAssertEqual(thirdCopy.lastUsedAt, t2)
+    XCTAssertTrue(thirdCopy.isFavorite)
+    XCTAssertEqual(thirdCopy.tags, ["swift", "core"])
+
+    let persisted = try store.fetchRecords()
+    XCTAssertEqual(persisted.count, 2)
+    XCTAssertEqual(persisted.first?.id, initial.id)
+    XCTAssertEqual(persisted.first?.useCount, 2)
+    XCTAssertEqual(persisted.first?.lastUsedAt, t2)
+    XCTAssertTrue(persisted.first?.isFavorite == true)
+    XCTAssertEqual(persisted.first?.tags, ["swift", "core"])
+  }
+
+  func testMarkUsedUpdatesInMemoryRecordAndSQLiteWithoutReordering() throws {
+    let t0 = Date(timeIntervalSince1970: 1_000)
+    let older = try XCTUnwrap(store.ingest(snapshot(text: "older"), now: t0))
+    let newer = try XCTUnwrap(store.ingest(snapshot(text: "newer"), now: t0.addingTimeInterval(60)))
+    XCTAssertEqual(store.records.map(\.id), [newer.id, older.id])
+
+    let usedAt = t0.addingTimeInterval(300)
+    store.markUsed(id: older.id, now: usedAt)
+
+    XCTAssertEqual(store.records.map(\.id), [newer.id, older.id])
+    let memoryOlder = try XCTUnwrap(store.records.first { $0.id == older.id })
+    XCTAssertEqual(memoryOlder.useCount, 1)
+    XCTAssertEqual(memoryOlder.lastUsedAt, usedAt)
+
+    let dbOlder = try XCTUnwrap(try store.fetchRecords().first { $0.id == older.id })
+    XCTAssertEqual(dbOlder.useCount, 1)
+    XCTAssertEqual(dbOlder.lastUsedAt, usedAt)
+  }
+
+  func testRetentionTiersAndPreferencesRoundTrip() {
+    XCTAssertEqual(ClipboardRetentionTier.allCases, [.oneDay, .oneWeek, .oneMonth, .unlimited])
+    XCTAssertEqual(ClipboardLibraryPreferences.retentionTier(for: 1), .oneDay)
+    XCTAssertEqual(ClipboardLibraryPreferences.retentionTier(for: 7), .oneWeek)
+    XCTAssertEqual(ClipboardLibraryPreferences.retentionTier(for: 30), .oneMonth)
+    XCTAssertEqual(ClipboardLibraryPreferences.retentionTier(for: 0), .unlimited)
+    XCTAssertNil(ClipboardLibraryPreferences.retentionTier(for: 90))
+    XCTAssertNil(ClipboardLibraryPreferences.retentionTier(for: 365))
+
+    for tier in ClipboardRetentionTier.allCases {
+      ClipboardLibraryPreferences.setRetentionDays(tier.rawValue, defaults: testDefaults)
+      XCTAssertEqual(ClipboardLibraryPreferences.retentionDays(testDefaults), tier.rawValue)
+      XCTAssertEqual(ClipboardLibraryPreferences.retentionTier(for: ClipboardLibraryPreferences.retentionDays(testDefaults)), tier)
+    }
+
+    ClipboardLibraryPreferences.setRetentionDays(90, defaults: testDefaults)
+    XCTAssertEqual(ClipboardLibraryPreferences.retentionDays(testDefaults), 90)
+  }
+
+  func testEnforceRetentionDaysAcrossTiersDeletesExpiredPayloadsAndPreservesFavorites() throws {
+    let now = Date(timeIntervalSince1970: 100_000_000)
+    ClipboardLibraryPreferences.setRetentionDays(ClipboardRetentionTier.unlimited.rawValue, defaults: testDefaults)
+
+    let ancientNonFav = try XCTUnwrap(store.ingest(snapshot(text: "400d non-fav"), now: now.addingTimeInterval(-400 * 86_400)))
+    let ancientFav = try XCTUnwrap(store.ingest(snapshot(text: "400d fav"), now: now.addingTimeInterval(-399 * 86_400)))
+    store.toggleFavorite(id: ancientFav.id)
+    let overMonth = try XCTUnwrap(store.ingest(snapshot(text: "31d non-fav"), now: now.addingTimeInterval(-31 * 86_400)))
+    let withinMonth = try XCTUnwrap(store.ingest(snapshot(text: "15d non-fav"), now: now.addingTimeInterval(-15 * 86_400)))
+    let withinWeek = try XCTUnwrap(store.ingest(snapshot(text: "3d non-fav"), now: now.addingTimeInterval(-3 * 86_400)))
+    let twoDayFav = try XCTUnwrap(store.ingest(snapshot(text: "2d fav"), now: now.addingTimeInterval(-2 * 86_400)))
+    store.toggleFavorite(id: twoDayFav.id)
+    let withinDay = try XCTUnwrap(store.ingest(snapshot(text: "6h non-fav"), now: now.addingTimeInterval(-6 * 3_600)))
+
+    XCTAssertEqual(store.enforceRetentionDays(now: now), 0)
+    XCTAssertEqual(store.records.count, 7)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: store.payloads.directory(for: ancientNonFav.id).path))
+
+    ClipboardLibraryPreferences.setRetentionDays(ClipboardRetentionTier.oneMonth.rawValue, defaults: testDefaults)
+    XCTAssertEqual(store.enforceRetentionDays(now: now), 2)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: store.payloads.directory(for: ancientNonFav.id).path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: store.payloads.directory(for: overMonth.id).path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: store.payloads.directory(for: ancientFav.id).path))
+    XCTAssertEqual(Set(store.records.map(\.id)), [withinDay.id, twoDayFav.id, withinWeek.id, withinMonth.id, ancientFav.id])
+    XCTAssertEqual(store.enforceRetentionDays(now: now), 0)
+
+    ClipboardLibraryPreferences.setRetentionDays(ClipboardRetentionTier.oneWeek.rawValue, defaults: testDefaults)
+    XCTAssertEqual(store.enforceRetentionDays(now: now), 1)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: store.payloads.directory(for: withinMonth.id).path))
+    XCTAssertEqual(Set(store.records.map(\.id)), [withinDay.id, twoDayFav.id, withinWeek.id, ancientFav.id])
+
+    ClipboardLibraryPreferences.setRetentionDays(ClipboardRetentionTier.oneDay.rawValue, defaults: testDefaults)
+    XCTAssertEqual(store.enforceRetentionDays(now: now), 1)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: store.payloads.directory(for: withinWeek.id).path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: store.payloads.directory(for: withinDay.id).path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: store.payloads.directory(for: twoDayFav.id).path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: store.payloads.directory(for: ancientFav.id).path))
+    XCTAssertEqual(Set(try store.fetchRecords().map(\.id)), [withinDay.id, twoDayFav.id, ancientFav.id])
+  }
+
+  func testLiveIngestAutoEvictsExpiredClipsAcrossSleepGap() throws {
+    let beforeSleep = Date(timeIntervalSince1970: 50_000_000)
+    ClipboardLibraryPreferences.setRetentionDays(ClipboardRetentionTier.oneDay.rawValue, defaults: testDefaults)
+
+    let stale = try XCTUnwrap(store.ingest(snapshot(text: "copied yesterday morning"), now: beforeSleep))
+    let starred = try XCTUnwrap(store.ingest(snapshot(text: "starred yesterday"), now: beforeSleep.addingTimeInterval(60)))
+    store.toggleFavorite(id: starred.id)
+
+    let afterWake = beforeSleep.addingTimeInterval(26 * 3_600)
+    let fresh = try XCTUnwrap(store.ingest(snapshot(text: "copied after wake"), now: afterWake))
+
+    XCTAssertEqual(Set(store.records.map(\.id)), [fresh.id, starred.id])
+    XCTAssertFalse(FileManager.default.fileExists(atPath: store.payloads.directory(for: stale.id).path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: store.payloads.directory(for: starred.id).path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: store.payloads.directory(for: fresh.id).path))
   }
 }

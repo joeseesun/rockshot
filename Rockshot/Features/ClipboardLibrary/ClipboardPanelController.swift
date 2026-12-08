@@ -9,7 +9,7 @@
 //  [POS]: 剪贴板面板的窗口层。窗口层级设为最高可用浮层（.popUpMenu - 2 / 置顶 -1），始终盖住截图标注编辑窗、
 //         钉图窗与各类状态浮窗，并在唤出时通知选区行内标注让出 .screenSaver 层级，同时保持右键菜单与工具提示在最上层。
 //         外部拖拽期间通过 beginExternalDrag 将面板淡出并设为鼠标穿透（不 orderOut 销毁拖拽源视图），彻底避让微信/访达等落点窗口。
-//         支持类 Maccy 的按住/连按/方向键循环选定并松开修饰键即复制；每次 show() 触发 reconcileDeletedFiles 清理磁盘已删条目。
+//         支持类 Maccy 的按住/连按/方向键循环选定并松开修饰键即复制；每次 show() 触发 enforceRetentionDays 与 reconcileDeletedFiles 清理过期与磁盘已删条目。
 //         键盘路由分三态：确认框（Esc 取消 / 回车确认 / 其余吞掉）、灯箱（左右换图）、主视图（多选态下 Esc 退出多选、空搜索词时单按 Delete 删除）；
 //         ⌘ 组合键在 performKeyEquivalent 里先过路由，否则 ⌘A 被主菜单的「全选」吃掉；⌘R 在访达中显示。
 //         粘贴栈与 AI 复制快捷键：⌘⇧S 入栈、⌘⇧L 连续收集、⌘⇧C AI 优化图、⌘⇧M Markdown。
@@ -170,6 +170,7 @@ final class ClipboardPanelController {
     panel.makeKeyAndOrderFront(nil)
     NotificationCenter.default.post(name: .clipboardPanelDidShow, object: panel)
     Task { @MainActor [weak self] in
+      self?.viewModel.store.enforceRetentionDays()
       self?.viewModel.reconcileDeletedFiles()
     }
     DiagnosticLogger.shared.log(.debug, .clipboard, "Clipboard panel shown")

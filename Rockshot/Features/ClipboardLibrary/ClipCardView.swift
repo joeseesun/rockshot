@@ -5,8 +5,8 @@
 //  [INPUT]: ClipFeedItem；ClipVisualStyle 与 ClipThumbnailCache（视觉样式与缩略图缓存）；
 //           NativeFileDragSourceView（AppKit 原生文件/文本拖拽桥）；ClipboardPanelController（拖出避让）
 //  [OUTPUT]: ClipCardView（网格卡片）、ClipCardActions、ClipKindBadge、ClipImageThumbnail、
-//            ClipSelectionCheckbox（可点击多选框）、ClipHoverButton、ClipShortcutHint、ClipCopiedBadge、
-//            ClipPressStyle
+//            ClipSelectionCheckbox（可点击多选框）、ClipHoverButton、ClipShortcutHint、ClipReuseCountBadge、
+//            ClipCopiedBadge、ClipPressStyle
 //  [POS]: 剪贴板面板网格卡片与共享视觉零件；样式缓存已拆至 ClipVisualStyle.swift，列表行已拆至 ClipRowView.swift。
 //         卡片头部为来源 App + 类型 + 时间，悬停时时间让位给复制、收藏、删除。
 //         卡片主体（NativeFileDragSourceView 单击/双击/原生拖出）与右上角动作按钮、左上角复选框、右下角放大按钮
@@ -467,6 +467,9 @@ struct ClipCardView: View {
           .font(.system(size: 10.5))
           .foregroundStyle(.yellow)
       }
+      if case .clip(let record) = item, record.useCount > 0 {
+        ClipReuseCountBadge(totalCount: record.useCount + 1)
+      }
       if ClipSmartIntentEngine.hasHighRiskSecret(item) {
         Image(systemName: "eye.slash.fill")
           .font(.system(size: 10))
@@ -596,6 +599,21 @@ struct ClipShortcutHint: View {
       .padding(.horizontal, 4)
       .frame(height: 15)
       .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(0.06)))
+  }
+}
+
+/// 去重/再次使用的累计次数微徽章（如 ×2）。常驻固定尺寸，悬停不改宽高，零抖动。
+struct ClipReuseCountBadge: View {
+  let totalCount: Int
+
+  var body: some View {
+    Text(L10n.ClipboardLibrary.compactUseCount(totalCount))
+      .font(.system(size: 10.5, weight: .medium, design: .rounded).monospacedDigit())
+      .foregroundStyle(.tertiary)
+      .padding(.horizontal, 4.5)
+      .frame(height: 15)
+      .background(Capsule(style: .continuous).fill(Color.primary.opacity(0.055)))
+      .fixedSize()
   }
 }
 

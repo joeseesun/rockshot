@@ -2,8 +2,8 @@
 //  ClipboardCaptureGuardStrings.swift
 //  Rockshot
 //
-//  [INPUT]: L10n.string / L10n.format；Resources/Localization/Features/ClipboardLibrary.xcstrings 的 guard.* 键
-//  [OUTPUT]: L10n.ClipboardLibrary 的收录模式、类型开关、体积/配额门槛、应用图片过滤、定时暂停与清理图片文案扩展
+//  [INPUT]: L10n.string / L10n.format；ClipboardRetentionTier；Resources/Localization/Features/ClipboardLibrary.xcstrings 的 guard.* / retention.* / reuse.* 键
+//  [OUTPUT]: L10n.ClipboardLibrary 的收录模式、保留时长档位、去重累计次数、类型开关、体积/配额门槛、应用图片过滤、定时暂停与清理图片文案扩展
 //  [POS]: 剪贴板准入守卫与存储瘦身的文案入口。
 //         以 extension 追加到 L10n.ClipboardLibrary，采用计算属性支持实时切语言，不触碰共享 L10n 文件以避免并行分支冲突。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -147,5 +147,65 @@ extension L10n.ClipboardLibrary {
   }
   static var guardClearImagesConfirm: String {
     L10n.string("clipboard-library.guard.clear-images.confirm", defaultValue: "Clear Images", comment: "Confirm button")
+  }
+
+  // MARK: - Retention Tiers & Reuse Count
+  static var retentionMenuTitle: String {
+    L10n.string("clipboard-library.retention.menu.title", defaultValue: "History Retention", comment: "Panel gear submenu title")
+  }
+  static var retentionPrefsSubtitle: String {
+    L10n.string(
+      "clipboard-library.retention.prefs.subtitle",
+      defaultValue: "Expired clips and image payloads are cleaned up automatically. Starred favorites are kept forever.",
+      comment: "Preferences retention row subtitle"
+    )
+  }
+  static func retentionSegmentLabel(for tier: ClipboardRetentionTier) -> String {
+    switch tier {
+    case .oneDay:
+      return L10n.string("clipboard-library.retention.tier.1d.short", defaultValue: "1 Day", comment: "Segmented retention tier: 1 day")
+    case .oneWeek:
+      return L10n.string("clipboard-library.retention.tier.7d.short", defaultValue: "7 Days", comment: "Segmented retention tier: 7 days")
+    case .oneMonth:
+      return L10n.string("clipboard-library.retention.tier.30d.short", defaultValue: "30 Days", comment: "Segmented retention tier: 30 days")
+    case .unlimited:
+      return L10n.string("clipboard-library.retention.tier.unlimited", defaultValue: "Unlimited", comment: "Retention tier: unlimited")
+    }
+  }
+  static func retentionMenuLabel(for tier: ClipboardRetentionTier) -> String {
+    switch tier {
+    case .oneDay:
+      return L10n.string("clipboard-library.retention.tier.1d.menu", defaultValue: "1 Day (24 Hours)", comment: "Gear menu retention tier: 1 day")
+    case .oneWeek:
+      return L10n.string("clipboard-library.retention.tier.7d.menu", defaultValue: "1 Week (7 Days)", comment: "Gear menu retention tier: 7 days")
+    case .oneMonth:
+      return L10n.string("clipboard-library.retention.tier.30d.menu", defaultValue: "1 Month (30 Days)", comment: "Gear menu retention tier: 30 days")
+    case .unlimited:
+      return L10n.string("clipboard-library.retention.tier.unlimited", defaultValue: "Unlimited", comment: "Retention tier: unlimited")
+    }
+  }
+  static func retentionUpdatedToast(for tier: ClipboardRetentionTier) -> String {
+    L10n.format(
+      "clipboard-library.retention.toast.updated",
+      defaultValue: "Retention set to %@ · favorites always kept",
+      comment: "Toast shown when changing retention tier from clipboard panel",
+      retentionSegmentLabel(for: tier)
+    )
+  }
+  static func cumulativeUseCount(_ count: Int) -> String {
+    L10n.format(
+      "clipboard-library.reuse.cumulative",
+      defaultValue: "Used %d×",
+      comment: "Cumulative deduplicated copy/paste count in preview metadata",
+      count
+    )
+  }
+  static func compactUseCount(_ count: Int) -> String {
+    L10n.format(
+      "clipboard-library.reuse.compact",
+      defaultValue: "×%d",
+      comment: "Compact reuse count badge on clipboard card and row",
+      count
+    )
   }
 }

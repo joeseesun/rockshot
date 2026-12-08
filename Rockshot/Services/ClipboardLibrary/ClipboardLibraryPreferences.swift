@@ -3,7 +3,7 @@
 //  Rockshot
 //
 //  [INPUT]: PreferencesKeys 中的 clipboardLibrary.* 键；ClipboardCapturePolicy 枚举与规则结构；UserDefaults
-//  [OUTPUT]: ClipboardLibraryPreferences（默认值注册、准入规则聚合与类型化读写）、ClipPanelLayout
+//  [OUTPUT]: ClipboardLibraryPreferences（默认值注册、准入规则聚合与类型化读写）、ClipboardRetentionTier、ClipPanelLayout
 //  [POS]: ClipboardLibrary 服务的设置入口。监听器、存储、面板和偏好页都只经由它读设置，
 //         不直接拼 UserDefaults 键。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -14,6 +14,15 @@ import Foundation
 enum ClipPanelLayout: String, CaseIterable {
   case grid
   case list
+}
+
+nonisolated enum ClipboardRetentionTier: Int, CaseIterable, Identifiable, Sendable {
+  case oneDay = 1
+  case oneWeek = 7
+  case oneMonth = 30
+  case unlimited = 0
+
+  var id: Int { rawValue }
 }
 
 enum ClipboardLibraryPreferences {
@@ -134,6 +143,15 @@ enum ClipboardLibraryPreferences {
 
   static func retentionDays(_ defaults: UserDefaults = .standard) -> Int {
     int(forKey: PreferencesKeys.clipboardLibraryRetentionDays, default: defaultRetentionDays, in: defaults)
+  }
+
+  static func setRetentionDays(_ days: Int, defaults: UserDefaults = .standard) {
+    defaults.set(max(0, days), forKey: PreferencesKeys.clipboardLibraryRetentionDays)
+  }
+
+  nonisolated static func retentionTier(for days: Int) -> ClipboardRetentionTier? {
+    guard days >= 0 else { return nil }
+    return ClipboardRetentionTier(rawValue: days)
   }
 
   static func pasteOnSelect(_ defaults: UserDefaults = .standard) -> Bool {

@@ -2,8 +2,8 @@
 //  PreferencesClipboardSettingsView.swift
 //  Rockshot
 //
-//  [INPUT]: PreferencesKeys.clipboardLibrary*（@AppStorage）；ClipboardLibraryPreferences；
-//           ClipLibraryStore（占用统计、清理图片与全部历史）；ClipboardMonitor.readAccess + ClipboardAccess（读取授权）；
+//  [INPUT]: PreferencesKeys.clipboardLibrary*（@AppStorage）；ClipboardLibraryPreferences / ClipboardRetentionTier；
+//           ClipLibraryStore（占用统计、实时过期淘汰、清理图片与全部历史）；ClipboardMonitor.readAccess + ClipboardAccess（读取授权）；
 //           PreferencesClipboardAppFilterSection；SettingRow
 //  [OUTPUT]: ClipboardSettingsView（偏好设置 ▸ 剪贴板）
 //  [POS]: 剪贴板历史的设置页，与 HistorySettingsView 并列；路由见 PreferencesView。
@@ -42,9 +42,19 @@ struct ClipboardSettingsView: View {
   @ObservedObject private var monitor = ClipboardMonitor.shared
 
   private static let countOptions = [200, 500, 1000, 2000, 5000, 0]
-  private static let dayOptions = [7, 30, 90, 365, 0]
   private static let maxItemMBOptions = [2, 5, 10, 15, 25, 50, 0]
   private static let maxStorageMBOptions = [100, 250, 500, 1024, 2048, 0]
+
+  private var normalizedRetentionDays: Int {
+    max(0, retentionDays)
+  }
+
+  private var retentionSelectionBinding: Binding<Int> {
+    Binding(
+      get: { normalizedRetentionDays },
+      set: { retentionDays = max(0, $0) }
+    )
+  }
 
   private var captureMode: ClipboardCaptureMode {
     ClipboardCaptureMode(rawValue: captureModeRaw) ?? .all
@@ -166,14 +176,23 @@ struct ClipboardSettingsView: View {
           .pickerStyle(.menu)
           .fixedSize()
         }
-        SettingRow(title: L10n.ClipboardLibrary.prefsRetention, description: nil) {
-          Picker("", selection: $retentionDays) {
-            ForEach(Self.dayOptions, id: \.self) { value in
-              Text(value == 0 ? L10n.ClipboardLibrary.prefsForever : L10n.ClipboardLibrary.prefsDays(value)).tag(value)
+        SettingRow(
+          title: L10n.ClipboardLibrary.prefsRetention,
+          description: L10n.ClipboardLibrary.retentionPrefsSubtitle,
+          descriptionStyle: .subtitle
+        ) {
+          Picker("", selection: retentionSelectionBinding) {
+            ForEach(ClipboardRetentionTier.allCases) { tier in
+              Text(L10n.ClipboardLibrary.retentionSegmentLabel(for: tier))
+                .tag(tier.rawValue)
+            }
+            if ClipboardLibraryPreferences.retentionTier(for: normalizedRetentionDays) == nil {
+              Text(L10n.ClipboardLibrary.prefsDays(normalizedRetentionDays))
+                .tag(normalizedRetentionDays)
             }
           }
           .labelsHidden()
-          .pickerStyle(.menu)
+          .pickerStyle(.segmented)
           .fixedSize()
         }
         SettingRow(title: L10n.ClipboardLibrary.guardMaxStorage, description: L10n.ClipboardLibrary.guardMaxStorageHint) {
@@ -200,7 +219,11 @@ struct ClipboardSettingsView: View {
     }
     .onAppear(perform: refreshStorage)
     .onChange(of: maxCount) { _ in ClipLibraryStore.shared.enforceMaxCount(); refreshStorage() }
-    .onChange(of: retentionDays) { _ in ClipLibraryStore.shared.sweep(); refreshStorage() }
+    .onChange(of: retentionDays) { _ in
+      ClipLibraryStore.shared.enforceRetentionDays()
+      ClipLibraryStore.shared.sweep()
+      refreshStorage()
+    }
     .onChange(of: maxStorageMB) { _ in ClipLibraryStore.shared.enforceStorageQuota(); refreshStorage() }
     .sheet(item: $pendingClear) { kind in
       confirmClearSheet(for: kind)

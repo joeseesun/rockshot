@@ -3,7 +3,7 @@
 //  Rockshot
 //
 //  [INPUT]: ClipFeedItem；ClipCardView 的共享零件（ClipCardActions、ClipSelectionCheckbox、
-//           ClipHoverButton、ClipKindBadge、ClipTagChips、ClipAppIcon、ClipImageThumbnail、ClipShortcutHint）；
+//           ClipHoverButton、ClipKindBadge、ClipTagChips、ClipAppIcon、ClipImageThumbnail、ClipShortcutHint、ClipReuseCountBadge）；
 //           NativeFileDragSourceView；ClipboardPanelController
 //  [OUTPUT]: ClipRowView（剪贴板列表行视图）
 //  [POS]: 从 ClipCardView.swift 拆出的列表行展示层。行主体（NativeFileDragSourceView 单击/双击/原生拖出）
@@ -87,6 +87,9 @@ struct ClipRowView: View {
       ClipTagChips(tags: item.tags, limit: 3)
       if item.isFavorite {
         Image(systemName: "star.fill").font(.system(size: 11.5)).foregroundStyle(.yellow)
+      }
+      if case .clip(let record) = item, record.useCount > 0 {
+        ClipReuseCountBadge(totalCount: record.useCount + 1)
       }
       ClipAppIcon(bundleID: item.sourceAppBundleID)
       ZStack(alignment: .trailing) {

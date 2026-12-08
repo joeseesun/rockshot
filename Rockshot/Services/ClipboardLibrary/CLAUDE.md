@@ -12,10 +12,10 @@ ClipboardSnapshot.swift: 一次剪贴板内容的全部表示与 SHA256 contentH
 ClipboardCapturePolicy.swift: 采集准入与瘦身裁决纯函数（全量/轻量/按需三档模式、内容三开关、富文本/表格伴生位图剥离、32px 碎图过滤、单条 MB 上限、应用黑白名单与仅屏蔽图片）
 ClipClassifier.swift: 分类顺序 文件/图片 → 链接 → 代码打分 → 颜色 → 富文本 → 纯文本；IDE/终端来源代码分 +3；含 ClipColorParser 与 ClipTitleBuilder
 ClipPayloadStore.swift: 磁盘层，manifest.json + .bin + 480px thumb.png/thumb.jpg；缩略图来源逐个试：图片文件 → 剪贴板图像表示（非 TIFF 优先、跨全部 item），文件解不出时回退字节（微信给临时文件 URL + TIFF，文件常读不出）；ensureThumbnail 为旧条目在后台补缩略图；imageRepresentationURLs 按非 TIFF 优先返回图片文件清单；materializeShareableImageURL / materializeShareableImageURLs（及委托它的 materializeEditorImageURL）将纯位图、他人沙盒容器临时图片或 WebP/HEIC/TIFF 物化为唯一命名 `Rockshot_Clip_<时间>_<短ID>.<png|jpg|gif>`；write(id:to:) 回写表示并在含 PNG 时略过冗余 TIFF 避免黑角
-ClipLibraryStore.swift: MainActor 单例，首载全表后按 syncedWriterChangesCount 维护 O(1) 内存态与 markUsed 轻量通知；提供 ingestAsync 后台入库、clearImageClips 仅清图片与按条数/天数/磁盘总配额（enforceStorageQuota）修剪；维护截图收藏表 captureFavorite 与识别文本清理 clearCaptureText
+ClipLibraryStore.swift: MainActor 单例，首载全表后按 syncedWriterChangesCount 维护 O(1) 内存态，并在 markUsed 与相同内容去重提升（promoteExistingIfMatched）时同步递增内存与数据库 useCount / lastUsedAt；提供 ingestAsync 后台入库、clearImageClips 仅清图片、enforceRetentionDays（从尾部首个非收藏项 O(1) 短路的实时天数自动淘汰，在入库、面板唤出与定时巡检时触发）及按条数/磁盘总配额（enforceStorageQuota）修剪；维护截图收藏表 captureFavorite 与识别文本清理 clearCaptureText
 ClipboardMonitor.swift: 0.5s 轮询 changeCount；仅在 readAccess == .allowed 或本进程刚写入时读内容；经 ClipboardCapturePolicy 做来源快速放行与快照过滤；支持手动暂停、30 分钟定时自动恢复暂停与忽略下一次
 ClipboardAccess.swift: macOS 15.4+ 剪贴板隐私的唯一出口；读 accessBehavior 不触发询问；首次点按读一次触发系统询问，其余打开「粘贴」隐私设置。引导、面板横幅、偏好设置共用
-ClipboardLibraryPreferences.swift: 默认值注册、准入规则聚合（captureRules）与类型化读写；内置密码管理器黑名单与常见大图应用推荐列表
+ClipboardLibraryPreferences.swift: 默认值注册、保留时长四档枚举（ClipboardRetentionTier：1 天 / 1 周 / 1 个月 / 无限，兼容 config.toml 自定义正整数天数）、准入规则聚合（captureRules）与类型化读写；内置密码管理器黑名单与常见大图应用推荐列表
 ClipFeedItem.swift: .clip 与 .capture（含收藏态）两种条目的统一视图；ClipFeedCategory 侧栏分类与四个分组，memberships(of:) 将截图同时归入图片/视频媒体分类；视频、音频文件归媒体，不计入「全部文件」
 ClipFileFamily.swift: 文件细分（视频、音频、PDF、文档、表格、演示、网页、压缩包、其他）。先查扩展名表，再查 UTType；多文件全同族才取该族。读取侧计算，不入库，改规则无需迁移
 ClipSearchQuery.swift: 解析 #tag type: from: is:fav 与普通词；按词长高选择性优先排序，ASCII/CJK 走 ARM64 NEON memchr 单遍扫描；matches 接受预折叠全文。界面不提示语法，筛选靠侧栏与来源菜单

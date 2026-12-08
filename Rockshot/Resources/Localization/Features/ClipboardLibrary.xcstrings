@@ -2903,19 +2903,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Delete items older than"
+            "value": "History retention"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "删除早于此时间的条目"
+            "value": "保留时长"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "刪除早於此時間的項目"
+            "value": "保留時長"
           }
         }
       }
@@ -3060,6 +3060,294 @@
           "stringUnit": {
             "state": "translated",
             "value": "辨識出的文字"
+          }
+        }
+      }
+    },
+    "clipboard-library.retention.menu.title": {
+      "comment": "Panel gear submenu title",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "History Retention"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留时长"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留時長"
+          }
+        }
+      }
+    },
+    "clipboard-library.retention.prefs.subtitle": {
+      "comment": "Preferences retention row subtitle",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expired clips and image payloads are cleaned up automatically. Starred favorites are kept forever."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "过期记录与图片载荷会自动清理，已收藏条目永久保留。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "過期記錄與圖片載荷會自動清理，已收藏項目永久保留。"
+          }
+        }
+      }
+    },
+    "clipboard-library.retention.tier.1d.menu": {
+      "comment": "Gear menu retention tier: 1 day",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Day (24 Hours)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 天 (24 小时)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 天 (24 小時)"
+          }
+        }
+      }
+    },
+    "clipboard-library.retention.tier.1d.short": {
+      "comment": "Segmented retention tier: 1 day",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Day"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 天"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 天"
+          }
+        }
+      }
+    },
+    "clipboard-library.retention.tier.30d.menu": {
+      "comment": "Gear menu retention tier: 30 days",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Month (30 Days)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 个月 (30 天)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 個月 (30 天)"
+          }
+        }
+      }
+    },
+    "clipboard-library.retention.tier.30d.short": {
+      "comment": "Segmented retention tier: 30 days",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 Days"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 天"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 天"
+          }
+        }
+      }
+    },
+    "clipboard-library.retention.tier.7d.menu": {
+      "comment": "Gear menu retention tier: 7 days",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Week (7 Days)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 周 (7 天)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 週 (7 天)"
+          }
+        }
+      }
+    },
+    "clipboard-library.retention.tier.7d.short": {
+      "comment": "Segmented retention tier: 7 days",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 Days"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 天"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 天"
+          }
+        }
+      }
+    },
+    "clipboard-library.retention.tier.unlimited": {
+      "comment": "Retention tier: unlimited",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlimited"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无限"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無限"
+          }
+        }
+      }
+    },
+    "clipboard-library.retention.toast.updated": {
+      "comment": "Toast shown when changing retention tier from clipboard panel",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retention set to %@ · favorites always kept"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留时长已设为 %@（收藏永久保留）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留時長已設為 %@（收藏永久保留）"
+          }
+        }
+      }
+    },
+    "clipboard-library.reuse.compact": {
+      "comment": "Compact reuse count badge on clipboard card and row",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "×%d"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "×%d"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "×%d"
+          }
+        }
+      }
+    },
+    "clipboard-library.reuse.cumulative": {
+      "comment": "Cumulative deduplicated copy/paste count in preview metadata",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used %d×"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "累计 %d 次"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "累計 %d 次"
           }
         }
       }

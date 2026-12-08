@@ -4,7 +4,7 @@
 //
 //  [INPUT]: DatabaseManager 的 dbPool（clipRecord / clipRecordFTS / captureTextIndex / captureFavorite 表）；
 //           ClipPayloadStore；ClipClassifier；ClipboardLibraryPreferences；DiagnosticLogger
-//  [OUTPUT]: ClipLibraryStore（@Published records / captureTexts / favoriteCaptureIDs，同步/异步入库、FTS5 检索、去重、收藏、标签、删除、仅清图片 clearImageClips、refreshRecords、条数/天数/磁盘配额保留策略）
+//  [OUTPUT]: ClipLibraryStore（@Published records / captureTexts / favoriteCaptureIDs，同步/异步入库、FTS5 检索、去重与复用计数、收藏、标签、删除、仅清图片 clearImageClips、refreshRecords、实时 O(1) 天数过期淘汰 enforceRetentionDays 及条数/磁盘配额保留策略）
 //  [POS]: ClipboardLibrary 服务的唯一写入口。ClipboardMonitor 调 ingest / ingestAsync，
 //         面板经由它改收藏/标签/删除/清理，ClipOCRIndexer 经由它回写识别文字。
 //         内存状态随本类每次写事务 O(1) 原地同步，避免每次微改触发全表重查与解码；外部直写数据库时经 refreshRecords 对账同步。
@@ -163,6 +163,7 @@ final class ClipLibraryStore: ObservableObject {
 
     do {
       if let existing = try promoteExistingIfMatched(hash: hash, snapshot: snapshot, now: now, in: dbPool) {
+        enforceRetentionDays(now: now)
         return existing
       }
 
@@ -185,8 +186,9 @@ final class ClipLibraryStore: ObservableObject {
         try record.insert(db)
         writerChanges = db.totalChangesCount
       }
-      records.insert(record, at: 0)
+      insertMaintainingCreatedAtOrder(record)
       syncedWriterChangesCount = writerChanges
+      enforceRetentionDays(now: now)
       enforceMaxCount()
       enforceStorageQuota()
       NotificationCenter.default.post(name: .clipLibraryDidIngest, object: id)
@@ -217,6 +219,7 @@ final class ClipLibraryStore: ObservableObject {
         Task { @MainActor [weak self] in
           guard let self, let pool = self.dbPool else { return }
           _ = try? self.promoteExistingIfMatched(hash: hash, snapshot: snapshot, now: now, in: pool)
+          self.enforceRetentionDays(now: now)
         }
         return
       }
@@ -245,12 +248,13 @@ final class ClipLibraryStore: ObservableObject {
         Task { @MainActor [weak self] in
           guard let self else { return }
           if self.syncedWriterChangesCount == preChanges {
-            self.records.insert(record, at: 0)
+            self.insertMaintainingCreatedAtOrder(record)
             self.syncedWriterChangesCount = postChanges
           } else {
             self.syncedWriterChangesCount = nil
             self.refreshRecords()
           }
+          self.enforceRetentionDays(now: now)
           self.enforceMaxCount()
           self.enforceStorageQuota()
           NotificationCenter.default.post(name: .clipLibraryDidIngest, object: id)
@@ -278,6 +282,8 @@ final class ClipLibraryStore: ObservableObject {
       return nil
     }
     existing.createdAt = now
+    existing.lastUsedAt = now
+    existing.useCount += 1
     existing.sourceAppBundleID = snapshot.sourceAppBundleID ?? existing.sourceAppBundleID
     existing.sourceAppName = snapshot.sourceAppName ?? existing.sourceAppName
     var writerChanges = 0
@@ -288,9 +294,18 @@ final class ClipLibraryStore: ObservableObject {
     if let index = records.firstIndex(where: { $0.id == existing.id }) {
       records.remove(at: index)
     }
-    records.insert(existing, at: 0)
+    insertMaintainingCreatedAtOrder(existing)
     syncedWriterChangesCount = writerChanges
     return existing
+  }
+
+  private func insertMaintainingCreatedAtOrder(_ record: ClipRecord) {
+    if let first = records.first, record.createdAt < first.createdAt {
+      let index = records.firstIndex { $0.createdAt <= record.createdAt } ?? records.endIndex
+      records.insert(record, at: index)
+    } else {
+      records.insert(record, at: 0)
+    }
   }
 
   private nonisolated static func buildRecord(
@@ -338,6 +353,12 @@ final class ClipLibraryStore: ObservableObject {
         writerChanges = db.totalChangesCount
       }
       syncedWriterChangesCount = writerChanges
+      if let index = records.firstIndex(where: { $0.id == id }) {
+        var updated = records[index]
+        updated.lastUsedAt = now
+        updated.useCount += 1
+        records[index] = updated
+      }
       recordUsageDidUpdate.send((id: id, lastUsedAt: now))
     } catch {
       logger.error("Clip markUsed failed: \(error.localizedDescription)")
@@ -525,6 +546,37 @@ final class ClipLibraryStore: ObservableObject {
   // MARK: - Retention
   // ============================================================
 
+  /// 删除超过保留天数的非收藏项；无可删项时从尾部首个非收藏项 O(1) 短路返回，零 SQLite 查询。
+  @discardableResult
+  func enforceRetentionDays(now: Date = Date()) -> Int {
+    let days = ClipboardLibraryPreferences.retentionDays(defaults)
+    guard let dbPool, days > 0 else { return 0 }
+    let cutoff = now.addingTimeInterval(-Double(days) * 86_400)
+    refreshRecords()
+    guard hasExpiredNonFavoriteInMemory(cutoff: cutoff) else { return 0 }
+    do {
+      let expired: [UUID] = try dbPool.read { db in
+        try ClipRecord
+          .filter(Column("isFavorite") == false && Column("createdAt") < cutoff)
+          .fetchAll(db)
+          .map(\.id)
+      }
+      guard !expired.isEmpty else { return 0 }
+      delete(ids: expired)
+      return expired.count
+    } catch {
+      logger.error("Clip retention-days sweep failed: \(error.localizedDescription)")
+      return 0
+    }
+  }
+
+  private func hasExpiredNonFavoriteInMemory(cutoff: Date) -> Bool {
+    for record in records.reversed() where !record.isFavorite {
+      return record.createdAt < cutoff
+    }
+    return false
+  }
+
   /// 超出条数上限时删最旧的非收藏项。未达上限时 O(1) 直接返回，零 SQLite 查询。
   func enforceMaxCount() {
     let limit = ClipboardLibraryPreferences.maxCount(defaults)
@@ -598,18 +650,8 @@ final class ClipLibraryStore: ObservableObject {
   /// 删除超过保留天数的非收藏项，并清理孤儿目录与失效的截图文字。
   func sweep(now: Date = Date()) {
     guard let dbPool else { return }
-    let days = ClipboardLibraryPreferences.retentionDays(defaults)
     do {
-      if days > 0 {
-        let cutoff = now.addingTimeInterval(-Double(days) * 86_400)
-        let expired: [UUID] = try dbPool.read { db in
-          try ClipRecord
-            .filter(Column("isFavorite") == false && Column("createdAt") < cutoff)
-            .fetchAll(db)
-            .map(\.id)
-        }
-        delete(ids: expired)
-      }
+      enforceRetentionDays(now: now)
       enforceMaxCount()
       enforceStorageQuota()
 

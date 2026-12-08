@@ -5,7 +5,7 @@
 //  [INPUT]: ClipFeedItem；ClipPayloadStore（原图）；ClipColorParser；ClipboardPanelViewModel（复制/粘贴/访达显示）；
 //           NativeFileDragSourceView（预览文件列表单条原生拖出）；ClipboardPanelController
 //  [OUTPUT]: ClipPreviewView（⌘Y / 空格打开的大预览）、ClipTagEditorView（标签编辑）
-//  [POS]: 剪贴板面板的二级视图，覆盖在内容区上方。支持底栏一键在访达中显示及多文件预览逐条定位与原生拖出。
+//  [POS]: 剪贴板面板的二级视图，覆盖在内容区上方。展示元数据（含去重累计复用次数）、底栏一键在访达中显示及多文件预览逐条定位与原生拖出。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -63,10 +63,10 @@ struct ClipPreviewView: View {
           .lineLimit(1)
         HStack(spacing: 6) {
           ClipAppIcon(bundleID: item.sourceAppBundleID, size: 12)
-          Text([item.sourceAppName, item.date.formatted(date: .abbreviated, time: .shortened), sizeLabel]
+          Text([item.sourceAppName, item.date.formatted(date: .abbreviated, time: .shortened), sizeLabel, reuseCountLabel]
             .compactMap { $0 }
             .joined(separator: " · "))
-            .font(.system(size: 12.5))
+            .font(.system(size: 12.5).monospacedDigit())
             .foregroundStyle(.secondary)
         }
       }
@@ -90,6 +90,11 @@ struct ClipPreviewView: View {
     case .capture(let r, _, _):
       return ClipVisualStyle.pixelSize(of: item) ?? r.formattedFileSize
     }
+  }
+
+  private var reuseCountLabel: String? {
+    guard case .clip(let r) = item, r.useCount > 0 else { return nil }
+    return L10n.ClipboardLibrary.cumulativeUseCount(r.useCount + 1)
   }
 
   private var recognizedText: String? {
