@@ -7,7 +7,7 @@
 //           PreferencesWindowController（打开设置）；ClipboardMonitor.readAccess + ClipboardAccess（授权横幅）
 //  [OUTPUT]: ClipboardPanelView（面板根视图）
 //  [POS]: 剪贴板面板的布局层：顶栏（搜索框 + 来源筛选 + 多选开关 + 连续收集开关 + 工具按钮 + 含收录模式与保留时长的齿轮菜单）、左侧分组分类与标签、
-//         按天分组（含全选当天）的网格或列表、底部多选操作栏（含加入粘贴栈）与快捷键循环提示、
+//         按天分组（含全选当天）的网格或列表、底部多选操作栏（含加入粘贴栈与放入中转架）与快捷键循环提示、
 //         预览 / 灯箱 / 标签编辑 / 自定义确认弹窗浮层。外壳辅助组件拆在 ClipboardPanelChromeViews.swift。
 //         收藏、标签、来源靠点选筛选；搜索框占位符给出智能令牌示例，敲 `/` 时顶栏下方出现令牌补全条。
 //         键盘事件不在这里处理，由 ClipboardPanel 统一转发给视图模型。
@@ -598,6 +598,10 @@ struct ClipboardPanelView: View {
       .disabled(count == 0)
       Button { viewModel.addToPasteStack() } label: {
         Label(L10n.ClipboardLibrary.stackAdd, systemImage: "square.stack.3d.up")
+      }
+      .disabled(count == 0)
+      Button { viewModel.addToDropShelf() } label: {
+        Label(L10n.ClipboardLibrary.dropShelfShort, systemImage: "tray.and.arrow.down")
       }
       .disabled(count == 0)
       if viewModel.canOpenSelectionInBento {

@@ -405,6 +405,10 @@ enum PreferencesKeys {
   // QuickAccess Pin Live Text
   nonisolated static let quickAccessPinLiveTextEnabled = "quickAccess.pinLiveTextEnabled"
 
+  // Drop Shelf (Temporary File Staging Shelf)
+  nonisolated static let dropShelfDefaultLocked = "dropShelf.defaultLocked"
+  nonisolated static let dropShelfEdgeWakeEnabled = "dropShelf.edgeWakeEnabled"
+
   // WebDAV Cloud Provider
   nonisolated static let cloudWebDAVRemoteDirectory = "cloud.webdav.remoteDirectory"
   nonisolated static let cloudWebDAVUsername = "cloud.webdav.username"

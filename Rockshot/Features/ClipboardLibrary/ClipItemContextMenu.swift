@@ -2,11 +2,11 @@
 //  ClipItemContextMenu.swift
 //  Rockshot
 //
-//  [INPUT]: ClipboardPanelViewModel（activate / copy / toggleSelection / toggleFavorite / requestDelete / openInEditor / reveal，
+//  [INPUT]: ClipboardPanelViewModel（activate / copy / toggleSelection / toggleFavorite / requestDelete / openInEditor / reveal / addToDropShelf，
 //           +PasteStack 的 addToPasteStack / copyAIOptimizedImage / copyMarkdown，以及 +CaptureGuard 的来源应用规则）；ClipPasteService.plainText；ClipTextTransform
 //  [OUTPUT]: ClipItemContextMenu（卡片与列表行共用的右键菜单）
 //  [POS]: 从 ClipboardPanelView.swift 拆出的右键菜单，行数腾给搜索令牌与粘贴栈入口。
-//         菜单只描述意图并调用视图模型；右键落在多选内时，删除与入栈都作用于整组（同 Finder）。
+//         菜单只描述意图并调用视图模型；右键落在多选内时，删除、入栈与放入中转架都作用于整组（同 Finder）。
 //         图片与截图额外提供「复制为 AI 优化图」，非纯文本提供「复制为 Markdown」，外部剪贴提供来源应用就地拉黑与仅屏蔽图片。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
@@ -117,6 +117,9 @@ struct ClipItemContextMenu: View {
     Divider()
     Button(batchCount.map { "\(L10n.ClipboardLibrary.stackAdd) (\($0))" } ?? L10n.ClipboardLibrary.stackAdd) {
       viewModel.addToPasteStack(item)
+    }
+    Button(batchCount.map { "\(L10n.ClipboardLibrary.dropShelfAdd) (\($0))" } ?? L10n.ClipboardLibrary.dropShelfAdd) {
+      viewModel.addToDropShelf(item)
     }
     Button(isSelected ? L10n.ClipboardLibrary.deselect : L10n.ClipboardLibrary.select) {
       viewModel.toggleSelection(item)

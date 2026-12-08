@@ -1,0 +1,413 @@
+/**
+ * [INPUT]: 依赖 XCTest、AppKit、ImageIO 与 @testable import Rockshot 的 QuickAccessPinShelfModels、
+ *          DropShelfIngestor、QuickAccessPinShelfController、DropShelfEdgeWakeMonitor 及 ClipboardPanelViewModel。
+ * [OUTPUT]: 提供 DropShelfTests：覆盖未锁定拖出自动销毁与取消保留、锁定无限次复用与全锁/清理、Stack 合并拆分保序往返、
+ *           零拷贝入架与异源沙盒容器隔离、位图/文本剪贴板物化、一键 ZIP 打包、转 PNG 及剪贴板面板一键放入中转架。
+ * [POS]: 统一临时中转架（Plan A Unified Drop Shelf）的行为级单元测试集，全部使用隔离临时目录与独立 UserDefaults。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
+import AppKit
+import ImageIO
+import XCTest
+@testable import Rockshot
+
+@MainActor
+final class DropShelfTests: XCTestCase {
+  // Retain ObservableObjects for process lifetime to avoid macOS 15+ back-deployed XCTest deinit crash.
+  private static var retainedObjects: [AnyObject] = []
+
+  private var tempRoot: URL!
+  private var suiteName: String!
+  private var defaults: UserDefaults!
+  private var ingestor: DropShelfIngestor!
+  private var shelfStore: QuickAccessPinShelfStore!
+  private var shelfController: QuickAccessPinShelfController!
+
+  override func setUpWithError() throws {
+    tempRoot = FileManager.default.temporaryDirectory
+      .appendingPathComponent("RockshotDropShelfTests-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+
+    suiteName = "DropShelfTests-\(UUID().uuidString)"
+    defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    ingestor = DropShelfIngestor(rootURL: tempRoot.appendingPathComponent("DropShelfRoot", isDirectory: true))
+    shelfStore = QuickAccessPinShelfStore(defaults: defaults)
+    Self.retainedObjects.append(shelfStore)
+    shelfController = QuickAccessPinShelfController(store: shelfStore, ingestor: ingestor, managesWindow: false)
+  }
+
+  override func tearDownWithError() throws {
+    if let suiteName {
+      defaults?.removePersistentDomain(forName: suiteName)
+    }
+    if let tempRoot {
+      try? FileManager.default.removeItem(at: tempRoot)
+    }
+  }
+
+  // ==========================================================================
+  // MARK: - 1. 未锁定条目拖出成功自动消耗并清理磁盘，取消拖拽原样保留
+  // ==========================================================================
+
+  func testUnlockedStashedItemAutoConsumesOnSuccessfulDragAndSurvivesCancelledDrag() throws {
+    XCTAssertFalse(shelfStore.defaultLockNewItems)
+    XCTAssertTrue(shelfController.stashText("Temporary note for WeChat", suggestedTitle: "Note"))
+    XCTAssertEqual(shelfStore.count, 1)
+
+    let item = try XCTUnwrap(shelfStore.items.first)
+    XCTAssertFalse(item.isLocked)
+    let ownedDir = try XCTUnwrap(item.ownsMaterializedDirectory)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: ownedDir.path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: item.primaryURL.path))
+
+    // Cancelled external drag (`succeeded == false`): item & materialized folder stay intact.
+    shelfController.handleDragOutCompleted(items: [item], succeeded: false)
+    XCTAssertEqual(shelfStore.count, 1)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: ownedDir.path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: item.primaryURL.path))
+
+    // Successful external drag (`succeeded == true`): unlocked item auto-consumes & deletes directory.
+    shelfController.handleDragOutCompleted(items: [item], succeeded: true)
+    XCTAssertTrue(shelfStore.isEmpty)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: ownedDir.path))
+  }
+
+  // ==========================================================================
+  // MARK: - 2. 锁定条目跨连续拖出常驻复用、全量锁定切换与仅清未锁定项
+  // ==========================================================================
+
+  func testLockedStashedItemPersistsAcrossRepeatedDragsAndToggleLockAllAndRemoveUnlocked() throws {
+    XCTAssertTrue(shelfController.stashText("Reusable signature", suggestedTitle: "Signature"))
+    let reusableID = try XCTUnwrap(shelfStore.items.first?.id)
+    shelfController.toggleLock(id: reusableID)
+
+    let lockedItem = try XCTUnwrap(shelfStore.items.first(where: { $0.id == reusableID }))
+    XCTAssertTrue(lockedItem.isLocked)
+    let lockedDir = try XCTUnwrap(lockedItem.ownsMaterializedDirectory)
+
+    // 3 consecutive successful external drags keep the locked item and its file on disk.
+    for _ in 0..<3 {
+      shelfController.handleDragOutCompleted(items: [lockedItem], succeeded: true)
+      XCTAssertEqual(shelfStore.count, 1)
+      XCTAssertTrue(FileManager.default.fileExists(atPath: lockedItem.primaryURL.path))
+      XCTAssertTrue(FileManager.default.fileExists(atPath: lockedDir.path))
+    }
+
+    // Add an unlocked stashed item and a tucked desktop pin (`isLocked == true` by default).
+    XCTAssertTrue(shelfController.stashText("One-shot snippet"))
+    let unlockedItem = try XCTUnwrap(shelfStore.items.first(where: { !$0.isLocked }))
+    let unlockedDir = try XCTUnwrap(unlockedItem.ownsMaterializedDirectory)
+
+    let pinImg = makeSolidImage(width: 48, height: 36, color: .systemBlue)
+    let tuckedPin = QuickAccessPinShelfItem(
+      id: UUID(),
+      url: tempRoot.appendingPathComponent("pin.png"),
+      displayImage: pinImg,
+      cleanImage: pinImg,
+      thumbnail: pinImg,
+      isBeautifyEnabled: false,
+      tuckedAt: Date()
+    )
+    XCTAssertTrue(tuckedPin.isTuckedPin)
+    XCTAssertTrue(tuckedPin.isLocked)
+    shelfStore.upsert(tuckedPin)
+    XCTAssertEqual(shelfStore.count, 3)
+
+    // `clearUnlocked()` removes only unlocked stashed items, sparing locked items & tucked pins.
+    shelfController.clearUnlocked()
+    XCTAssertEqual(shelfStore.count, 2)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: unlockedDir.path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: lockedDir.path))
+    XCTAssertTrue(shelfStore.items.contains(where: { $0.id == reusableID }))
+    XCTAssertTrue(shelfStore.items.contains(where: { $0.id == tuckedPin.id }))
+
+    // Add another unlocked item -> `toggleLock(applyToAll: true)` locks all, then unlocks all.
+    XCTAssertTrue(shelfController.stashText("Batch toggle target"))
+    XCTAssertTrue(shelfStore.hasUnlockedItems)
+    shelfStore.toggleLock(id: reusableID, applyToAll: true)
+    XCTAssertTrue(shelfStore.items.allSatisfy(\.isLocked))
+
+    shelfStore.toggleLock(id: reusableID, applyToAll: true)
+    XCTAssertTrue(shelfStore.items.allSatisfy { !$0.isLocked })
+
+    // Even when unlocked via applyToAll, `removeUnlockedItems()` spares tucked desktop pins.
+    let removed = shelfStore.removeUnlockedItems()
+    XCTAssertEqual(removed.count, 2)
+    XCTAssertEqual(shelfStore.items.map(\.id), [tuckedPin.id])
+  }
+
+  // ==========================================================================
+  // MARK: - 3. Stack 合并与拆分往返保持精确顺序与有效磁盘 URL
+  // ==========================================================================
+
+  func testStackMergeAndSplitRoundTripPreservesExactFileOrderAndValidURLs() throws {
+    let pdfURL = tempRoot.appendingPathComponent("alpha.pdf")
+    let pngURL = tempRoot.appendingPathComponent("gamma.png")
+    try Data("%PDF-1.4 mock".utf8).write(to: pdfURL)
+    try makePNGData(width: 40, height: 30, color: .systemGreen).write(to: pngURL)
+
+    let itemA = try XCTUnwrap(ingestor.ingestFileURLs([pdfURL], isLocked: false).first)
+    let itemB = try XCTUnwrap(ingestor.ingestText("Middle materialized snippet", isLocked: true).first)
+    let itemC = try XCTUnwrap(ingestor.ingestFileURLs([pngURL], isLocked: false).first)
+    let originalBDir = try XCTUnwrap(itemB.ownsMaterializedDirectory)
+
+    shelfStore.appendStashedItems([itemA, itemB, itemC], autoSelectBatch: false)
+    // Select in custom order: C -> B -> A
+    shelfStore.handleSelection(id: itemC.id)
+    shelfStore.handleSelection(id: itemB.id)
+    shelfStore.handleSelection(id: itemA.id)
+
+    shelfController.mergeSelectedIntoStack()
+    XCTAssertEqual(shelfStore.count, 1)
+
+    let stack = try XCTUnwrap(shelfStore.items.first)
+    XCTAssertTrue(stack.isFileStack)
+    XCTAssertTrue(stack.isLocked, "Merged stack inherits lock when any member was locked")
+    XCTAssertEqual(stack.fileCount, 3)
+    XCTAssertEqual(stack.urls[0].standardizedFileURL, pngURL.standardizedFileURL)
+    XCTAssertEqual(stack.urls[2].standardizedFileURL, pdfURL.standardizedFileURL)
+    XCTAssertTrue(stack.urls.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+    XCTAssertEqual(try String(contentsOf: stack.urls[1], encoding: .utf8), "Middle materialized snippet")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: originalBDir.path))
+    let stackDir = try XCTUnwrap(stack.ownsMaterializedDirectory)
+
+    // Split stack back into 3 individual items in-place.
+    shelfController.splitStack(id: stack.id)
+    XCTAssertEqual(shelfStore.count, 3)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: stackDir.path))
+
+    let splitURLs = shelfStore.items.map(\.primaryURL)
+    XCTAssertEqual(splitURLs[0].standardizedFileURL, pngURL.standardizedFileURL)
+    XCTAssertEqual(splitURLs[2].standardizedFileURL, pdfURL.standardizedFileURL)
+    XCTAssertNil(shelfStore.items[0].ownsMaterializedDirectory)
+    XCTAssertNotNil(shelfStore.items[1].ownsMaterializedDirectory)
+    XCTAssertNil(shelfStore.items[2].ownsMaterializedDirectory)
+    XCTAssertTrue(splitURLs.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+    XCTAssertEqual(try String(contentsOf: splitURLs[1], encoding: .utf8), "Middle materialized snippet")
+  }
+
+  // ==========================================================================
+  // MARK: - 4. 零拷贝入架、异源容器隔离、Pasteboard 物化、ZIP 与转 PNG
+  // ==========================================================================
+
+  func testIngestorZeroCopyForeignContainerIsolationPasteboardMaterializationZipAndPNGConversion() throws {
+    // 4a. Zero-copy local file ingest (.pdf & .mp4)
+    let localDir = tempRoot.appendingPathComponent("UserFiles", isDirectory: true)
+    try FileManager.default.createDirectory(at: localDir, withIntermediateDirectories: true)
+    let pdfURL = localDir.appendingPathComponent("contract.pdf")
+    let mp4URL = localDir.appendingPathComponent("demo.mp4")
+    try Data("%PDF-1.7 sample".utf8).write(to: pdfURL)
+    try Data("ftypisom-mock-mp4".utf8).write(to: mp4URL)
+
+    let fileBoard = NSPasteboard.withUniqueName()
+    defer { fileBoard.releaseGlobally() }
+    fileBoard.clearContents()
+    XCTAssertTrue(fileBoard.writeObjects([pdfURL as NSURL, mp4URL as NSURL]))
+    XCTAssertTrue(DropShelfIngestor.canAccept(pasteboard: fileBoard))
+
+    let localItems = ingestor.ingest(from: fileBoard, isLocked: false)
+    XCTAssertEqual(localItems.count, 2)
+    XCTAssertEqual(localItems[0].primaryURL.standardizedFileURL, pdfURL.standardizedFileURL)
+    XCTAssertEqual(localItems[1].primaryURL.standardizedFileURL, mp4URL.standardizedFileURL)
+    XCTAssertNil(localItems[0].ownsMaterializedDirectory)
+    XCTAssertNil(localItems[1].ownsMaterializedDirectory)
+
+    // 4b. Foreign App-Sandbox container isolation + automatic TIFF -> PNG transcoding for WeChat Moments
+    let foreignWeChatDir = tempRoot
+      .appendingPathComponent("Library/Containers/com.tencent.xinWeChat/Data/Temp", isDirectory: true)
+    try FileManager.default.createDirectory(at: foreignWeChatDir, withIntermediateDirectories: true)
+    let foreignTIFFURL = foreignWeChatDir.appendingPathComponent("moment_photo.tiff")
+    try makeTIFFData(width: 64, height: 48, color: .systemOrange).write(to: foreignTIFFURL)
+
+    let isolatedItems = ingestor.ingestFileURLs([foreignTIFFURL], isLocked: false)
+    let isolatedItem = try XCTUnwrap(isolatedItems.first)
+    XCTAssertNotNil(isolatedItem.ownsMaterializedDirectory)
+    XCTAssertNotEqual(isolatedItem.primaryURL.standardizedFileURL, foreignTIFFURL.standardizedFileURL)
+    XCTAssertEqual(isolatedItem.primaryURL.pathExtension.lowercased(), "png")
+    XCTAssertTrue(isolatedItem.isVisualPreview)
+    let isolatedBytes = try Data(contentsOf: isolatedItem.primaryURL)
+    XCTAssertTrue(isolatedBytes.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
+
+    // 4c. Raw TIFF bitmap pasteboard materialization -> .png
+    let bitmapBoard = NSPasteboard.withUniqueName()
+    defer { bitmapBoard.releaseGlobally() }
+    bitmapBoard.clearContents()
+    bitmapBoard.setData(try makeTIFFData(width: 52, height: 40, color: .systemPurple), forType: .tiff)
+    XCTAssertTrue(DropShelfIngestor.canAccept(pasteboard: bitmapBoard))
+
+    let bitmapItem = try XCTUnwrap(ingestor.ingest(from: bitmapBoard, isLocked: false).first)
+    XCTAssertEqual(bitmapItem.primaryURL.pathExtension.lowercased(), "png")
+    XCTAssertTrue(bitmapItem.isVisualPreview)
+    XCTAssertEqual(bitmapItem.subtitle, "52×40")
+    XCTAssertTrue(try Data(contentsOf: bitmapItem.primaryURL).starts(with: [0x89, 0x50, 0x4E, 0x47]))
+
+    // 4d. Plain text pasteboard materialization -> .txt
+    let textBoard = NSPasteboard.withUniqueName()
+    defer { textBoard.releaseGlobally() }
+    textBoard.clearContents()
+    textBoard.setString("Drop shelf text payload 2026", forType: .string)
+    let textItem = try XCTUnwrap(ingestor.ingest(from: textBoard, isLocked: false).first)
+    XCTAssertEqual(textItem.primaryURL.pathExtension.lowercased(), "txt")
+    XCTAssertEqual(try String(contentsOf: textItem.primaryURL, encoding: .utf8), "Drop shelf text payload 2026")
+
+    // 4e. 1-click ZIP archiving (`PK\x03\x04` magic bytes)
+    let zipItem = try XCTUnwrap(ingestor.createZipItem(from: [pdfURL, mp4URL], isLocked: false))
+    XCTAssertEqual(zipItem.primaryURL.pathExtension.lowercased(), "zip")
+    let zipData = try Data(contentsOf: zipItem.primaryURL)
+    XCTAssertGreaterThan(zipData.count, 32)
+    XCTAssertTrue(zipData.starts(with: [0x50, 0x4B, 0x03, 0x04]))
+
+    // 4f. `convertImageToPNGItem` transcoding TIFF/WebP image to lossless PNG
+    let localTIFF = localDir.appendingPathComponent("poster.tiff")
+    try makeTIFFData(width: 80, height: 60, color: .systemRed).write(to: localTIFF)
+    let sourceItem = try XCTUnwrap(ingestor.ingestFileURLs([localTIFF], isLocked: true).first)
+    XCTAssertTrue(sourceItem.canConvertWebImageToPNG)
+
+    let convertedPNG = try XCTUnwrap(ingestor.convertImageToPNGItem(from: localTIFF, isLocked: true))
+    XCTAssertEqual(convertedPNG.primaryURL.pathExtension.lowercased(), "png")
+    XCTAssertTrue(convertedPNG.isLocked)
+    XCTAssertEqual(convertedPNG.subtitle, "80×60")
+    let pngData = try Data(contentsOf: convertedPNG.primaryURL)
+    XCTAssertTrue(pngData.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
+
+    // 4g. Edge-wake receptor layout & multi-display seam suppression
+    let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let visible = CGRect(x: 0, y: 40, width: 1440, height: 835)
+    let receptorFrame = QuickAccessPinShelfLayout.panelFrame(
+      itemCount: 0,
+      isExpanded: false,
+      anchorY: 500,
+      screenFrame: screen,
+      visibleFrame: visible
+    )
+    XCTAssertEqual(receptorFrame.size, QuickAccessPinShelfLayout.edgeWakeReceptorSize)
+    XCTAssertEqual(receptorFrame.maxX, screen.maxX)
+    XCTAssertTrue(
+      DropShelfEdgeWakeMonitor.isNearExposedRightEdge(
+        mouseLocation: CGPoint(x: 1425, y: 500),
+        screenFrame: screen,
+        otherScreenFrames: []
+      )
+    )
+    XCTAssertFalse(
+      DropShelfEdgeWakeMonitor.isNearExposedRightEdge(
+        mouseLocation: CGPoint(x: 1425, y: 500),
+        screenFrame: screen,
+        otherScreenFrames: [CGRect(x: 1440, y: 0, width: 1440, height: 900)]
+      )
+    )
+  }
+
+  // ==========================================================================
+  // MARK: - 5. 剪贴板面板一键放入中转架（图片 + 文本批量入架并自动顺序编号）
+  // ==========================================================================
+
+  func testClipboardPanelViewModelAddToDropShelfStashesImageAndTextClips() async throws {
+    let clipDir = tempRoot.appendingPathComponent("ClipDB", isDirectory: true)
+    try FileManager.default.createDirectory(at: clipDir, withIntermediateDirectories: true)
+
+    let dbManager = try DatabaseManager.openDatabase(at: clipDir.appendingPathComponent("test.db"))
+    let clipStore = ClipLibraryStore(
+      dbPool: dbManager.dbPool,
+      payloads: ClipPayloadStore(rootURL: clipDir.appendingPathComponent("payloads", isDirectory: true))
+    )
+    let captureStore = CaptureHistoryStore(databasePoolProvider: { [dbPool = dbManager.dbPool] in dbPool })
+    captureStore.userDefaults = defaults
+    let viewModel = ClipboardPanelViewModel(store: clipStore, captures: captureStore, monitor: .shared)
+    Self.retainedObjects.append(clipStore)
+    Self.retainedObjects.append(captureStore)
+    Self.retainedObjects.append(viewModel)
+
+    let pngBytes = try makePNGData(width: 44, height: 32, color: .systemTeal)
+    let now = Date()
+    let textClip = try XCTUnwrap(clipStore.ingest(
+      ClipboardSnapshot(
+        items: [[ClipRepresentation(type: NSPasteboard.PasteboardType.string.rawValue, data: Data("Clip to shelf".utf8))]],
+        plainText: "Clip to shelf",
+        fileURLs: [],
+        hasImageData: false,
+        hasRichText: false,
+        imageSize: nil,
+        sourceAppBundleID: "com.apple.Notes",
+        sourceAppName: "Notes"
+      ),
+      now: now
+    ))
+    let imageClip = try XCTUnwrap(clipStore.ingest(
+      ClipboardSnapshot(
+        items: [[ClipRepresentation(type: NSPasteboard.PasteboardType.png.rawValue, data: pngBytes)]],
+        plainText: nil,
+        fileURLs: [],
+        hasImageData: true,
+        hasRichText: false,
+        imageSize: CGSize(width: 44, height: 32),
+        sourceAppBundleID: "com.apple.Safari",
+        sourceAppName: "Safari"
+      ),
+      now: now.addingTimeInterval(2)
+    ))
+
+    for _ in 0..<25 where viewModel.flatItems.count < 2 {
+      try? await Task.sleep(nanoseconds: 25_000_000)
+    }
+    XCTAssertEqual(viewModel.flatItems.count, 2)
+
+    viewModel.selectedIDs = [imageClip.id, textClip.id]
+    let added = viewModel.addToDropShelf(shelfController: shelfController, showToast: false)
+    XCTAssertEqual(added, 2)
+    XCTAssertEqual(shelfStore.count, 2)
+    XCTAssertTrue(viewModel.selectedIDs.isEmpty, "Clipboard multi-selection clears after stashing")
+    XCTAssertEqual(shelfStore.selectionNumber(for: shelfStore.items[0].id), 1)
+    XCTAssertEqual(shelfStore.selectionNumber(for: shelfStore.items[1].id), 2)
+
+    XCTAssertTrue(shelfStore.items[0].isSingleImageFile)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: shelfStore.items[0].primaryURL.path))
+    XCTAssertEqual(shelfStore.items[1].primaryURL.pathExtension.lowercased(), "txt")
+    XCTAssertEqual(try String(contentsOf: shelfStore.items[1].primaryURL, encoding: .utf8), "Clip to shelf")
+  }
+
+  // ==========================================================================
+  // MARK: - Helpers
+  // ==========================================================================
+
+  private func makeSolidImage(width: Int, height: Int, color: NSColor) -> NSImage {
+    let size = NSSize(width: width, height: height)
+    return NSImage(size: size, flipped: false) { rect in
+      color.setFill()
+      rect.fill()
+      return true
+    }
+  }
+
+  private func makeBitmapRep(width: Int, height: Int, color: NSColor) throws -> NSBitmapImageRep {
+    let rep = try XCTUnwrap(NSBitmapImageRep(
+      bitmapDataPlanes: nil,
+      pixelsWide: width,
+      pixelsHigh: height,
+      bitsPerSample: 8,
+      samplesPerPixel: 4,
+      hasAlpha: true,
+      isPlanar: false,
+      colorSpaceName: .deviceRGB,
+      bytesPerRow: 0,
+      bitsPerPixel: 0
+    ))
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    color.setFill()
+    NSRect(x: 0, y: 0, width: width, height: height).fill()
+    NSGraphicsContext.restoreGraphicsState()
+    return rep
+  }
+
+  private func makePNGData(width: Int, height: Int, color: NSColor) throws -> Data {
+    let rep = try makeBitmapRep(width: width, height: height, color: color)
+    return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+  }
+
+  private func makeTIFFData(width: Int, height: Int, color: NSColor) throws -> Data {
+    let rep = try makeBitmapRep(width: width, height: height, color: color)
+    return try XCTUnwrap(rep.representation(using: .tiff, properties: [:]))
+  }
+}

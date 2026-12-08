@@ -2,12 +2,13 @@
 //  AutomationFileTriggers.swift
 //  Rockshot
 //
-//  Files handed to Rockshot from outside a capture (milestone 5): Finder's
-//  "Run Rockshot Automation…" service (Quick Actions / Services menu) and files
-//  dropped on the menu bar icon. Both list the automations with "Show in
-//  Finder & menu bar drop" that accept every file, in the picker HUD, then
-//  run the choice on all the files.
-//
+/**
+ * [INPUT]: 依赖 AppKit（NSPasteboard / NSStatusBarButton / NSDraggingDestination）、UniformTypeIdentifiers、
+ *          AutomationStore / AutomationLauncher / AutomationPickerHUD、DropShelfIngestor 与 QuickAccessPinShelfController。
+ * [OUTPUT]: 提供 AutomationFileTriggers、AutomationServicesProvider.shared 与 AutomationStatusItemDropTarget（菜单栏全格式拖入中转架，按住 ⌥ 触发自动化）。
+ * [POS]: Features/Automations/Triggers 的外部文件入口层。Finder 服务直走自动化，菜单栏图标拖入默认零报错寄存至临时中转架（⇧ 合并为 Stack，⌥ 跑自动化）。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 
 import AppKit
 import UniformTypeIdentifiers
@@ -129,34 +130,36 @@ final class AutomationServicesProvider: NSObject {
 
 // MARK: - Menu bar drop
 
-/// Drop target for the status item's window: highlights the icon while
-/// supported files hover and hands the drop to `AutomationFileTriggers`.
+/// Drop target for the status item's window: accepts any stashed file, image, URL,
+/// or text into `QuickAccessPinShelfController` by default (⇧ groups multi-file drops
+/// into a Stack), or runs eligible Finder/menu-bar automations when ⌥ is held.
 @MainActor
 final class AutomationStatusItemDropTarget: NSObject, NSWindowDelegate, NSDraggingDestination {
   private weak var button: NSStatusBarButton?
 
-  /// Registers `button`'s window for file drops. Safe to call again for a new status item.
+  /// Registers `button`'s window for Drop Shelf & automation drops. Safe to call again for a new status item.
   func attach(to button: NSStatusBarButton) {
     self.button = button
     guard let window = button.window else { return }
-    window.registerForDraggedTypes([.fileURL])
+    window.registerForDraggedTypes(DropShelfIngestor.registeredDraggedTypes)
     if window.delegate == nil || window.delegate === self {
       window.delegate = self
     }
   }
 
-  private func files(in sender: NSDraggingInfo) -> [URL] {
-    AutomationFileTriggers.fileURLs(from: sender.draggingPasteboard)
+  private func canAccept(_ sender: NSDraggingInfo) -> Bool {
+    guard !QuickAccessPinShelfController.shared.store.isDraggingOut else { return false }
+    return DropShelfIngestor.canAccept(pasteboard: sender.draggingPasteboard)
   }
 
   func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-    guard !files(in: sender).isEmpty else { return [] }
+    guard canAccept(sender) else { return [] }
     button?.highlight(true)
     return .copy
   }
 
   func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-    files(in: sender).isEmpty ? [] : .copy
+    canAccept(sender) ? .copy : []
   }
 
   func draggingExited(_: NSDraggingInfo?) {
@@ -169,9 +172,19 @@ final class AutomationStatusItemDropTarget: NSObject, NSWindowDelegate, NSDraggi
 
   func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
     button?.highlight(false)
-    let files = files(in: sender)
-    guard !files.isEmpty else { return false }
-    AutomationFileTriggers.run(files: files, invocation: .menuBarDrop)
-    return true
+    let pasteboard = sender.draggingPasteboard
+    let modifiers = NSEvent.modifierFlags
+    if modifiers.contains(.option) {
+      let supportedFiles = AutomationFileTriggers.fileURLs(from: pasteboard)
+      if !supportedFiles.isEmpty, !AutomationFileTriggers.eligibleAutomations(for: supportedFiles).isEmpty {
+        AutomationFileTriggers.run(files: supportedFiles, invocation: .menuBarDrop)
+        return true
+      }
+    }
+    let stashedCount = QuickAccessPinShelfController.shared.stashFromPasteboard(
+      pasteboard,
+      groupAsStack: modifiers.contains(.shift)
+    )
+    return stashedCount > 0
   }
 }

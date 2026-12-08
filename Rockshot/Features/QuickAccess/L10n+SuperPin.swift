@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 L10n.string 的分片查表；键前缀 quick-access. 落在 Features/QuickAccess.xcstrings。
- * [OUTPUT]: 提供 L10n.SuperPin：穿透临摹、像素放大镜、钉图 OCR、边缘折叠的界面文案。
- * [POS]: 超级钉图的本地文案入口。不改共享的 L10n.swift，钉图视图、折叠条与 HUD 都从这里取字。
+ * [OUTPUT]: 提供 L10n.SuperPin：穿透临摹、像素放大镜、钉图 OCR、边缘折叠及右侧统一临时中转架的界面文案。
+ * [POS]: 超级钉图与临时中转架的本地文案入口。不改共享的 L10n.swift，钉图视图、中转架抽屉、边缘接收器与菜单栏均从这里取字。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -370,6 +370,174 @@ extension L10n {
           comment: "Context menu item on a pinned window to open all active pins in one canvas"
         ),
         count
+      )
+    }
+
+    // 统一临时中转架（Drop Shelf）扩展文案
+    static var shelfDropHere: String {
+      L10n.string(
+        "quick-access.drop-shelf.drop-here",
+        defaultValue: "Drop to Stash",
+        comment: "Label inside the right-edge magnetic drop receptor when waking during a file drag"
+      )
+    }
+    static var shelfDefaultLockOnHelp: String {
+      L10n.string(
+        "quick-access.drop-shelf.default-lock-on",
+        defaultValue: "Default lock ON · new items stay for repeated drags",
+        comment: "Tooltip when default lock for newly stashed Drop Shelf items is enabled"
+      )
+    }
+    static var shelfDefaultLockOffHelp: String {
+      L10n.string(
+        "quick-access.drop-shelf.default-lock-off",
+        defaultValue: "Default lock OFF · new items auto-remove after drag (click to keep)",
+        comment: "Tooltip when default lock for newly stashed Drop Shelf items is disabled"
+      )
+    }
+    static var shelfClearUnlocked: String {
+      L10n.string(
+        "quick-access.drop-shelf.clear-unlocked",
+        defaultValue: "Clear unlocked items",
+        comment: "Tooltip and action to remove all unlocked stashed items from the Drop Shelf"
+      )
+    }
+    static var shelfLockItem: String {
+      L10n.string(
+        "quick-access.drop-shelf.lock-item",
+        defaultValue: "Lock for Repeated Use (⌥-click for all)",
+        comment: "Tooltip and context menu item to lock a shelf item so it stays after dragging out"
+      )
+    }
+    static var shelfUnlockItem: String {
+      L10n.string(
+        "quick-access.drop-shelf.unlock-item",
+        defaultValue: "Unlock (auto-remove after drag · ⌥-click for all)",
+        comment: "Tooltip and context menu item to unlock a shelf item so it auto-consumes after drag"
+      )
+    }
+    static var shelfLockAll: String {
+      L10n.string(
+        "quick-access.drop-shelf.lock-all",
+        defaultValue: "Lock All Items",
+        comment: "Context menu action to lock every item on the Drop Shelf"
+      )
+    }
+    static var shelfUnlockAll: String {
+      L10n.string(
+        "quick-access.drop-shelf.unlock-all",
+        defaultValue: "Unlock All Items",
+        comment: "Context menu action to unlock every item on the Drop Shelf"
+      )
+    }
+    static var shelfCopyItem: String {
+      L10n.string(
+        "quick-access.drop-shelf.copy-item",
+        defaultValue: "Copy to Clipboard",
+        comment: "Context menu action to copy a Drop Shelf item to the system clipboard"
+      )
+    }
+    static var shelfRevealInFinder: String {
+      L10n.string(
+        "quick-access.drop-shelf.reveal-in-finder",
+        defaultValue: "Show in Finder",
+        comment: "Tooltip and context menu action to reveal a stashed Drop Shelf file in Finder"
+      )
+    }
+    static var shelfRevealShort: String {
+      L10n.string(
+        "quick-access.drop-shelf.reveal-short",
+        defaultValue: "Finder",
+        comment: "Short footer pill button title in Drop Shelf to reveal targeted files in Finder"
+      )
+    }
+    static var shelfOpenItem: String {
+      L10n.string(
+        "quick-access.drop-shelf.open-item",
+        defaultValue: "Open",
+        comment: "Context menu action to open a non-image stashed file or video"
+      )
+    }
+    static var shelfMergeStack: String {
+      L10n.string(
+        "quick-access.drop-shelf.merge-stack",
+        defaultValue: "Merge Selected into Stack",
+        comment: "Context menu action to merge multiple selected Drop Shelf items into a single file stack"
+      )
+    }
+    static var shelfSplitStack: String {
+      L10n.string(
+        "quick-access.drop-shelf.split-stack",
+        defaultValue: "Split Stack into Individual Files",
+        comment: "Context menu action to expand a multi-file stack into separate Drop Shelf cards"
+      )
+    }
+    static var shelfPackZip: String {
+      L10n.string(
+        "quick-access.drop-shelf.pack-zip",
+        defaultValue: "Pack as ZIP",
+        comment: "Context menu and footer action to archive targeted Drop Shelf files into a single ZIP"
+      )
+    }
+    static var shelfConvertPNG: String {
+      L10n.string(
+        "quick-access.drop-shelf.convert-png",
+        defaultValue: "Convert to PNG (WeChat Moments)",
+        comment: "Context menu action converting WebP/HEIC/TIFF image on the Drop Shelf to lossless PNG"
+      )
+    }
+    static var shelfRemoveItem: String {
+      L10n.string(
+        "quick-access.drop-shelf.remove-item",
+        defaultValue: "Remove from Shelf",
+        comment: "Tooltip and destructive context menu item to remove an item from the Drop Shelf"
+      )
+    }
+    static var shelfFolderSubtitle: String {
+      L10n.string(
+        "quick-access.drop-shelf.folder-subtitle",
+        defaultValue: "Folder",
+        comment: "Subtitle displayed on a Drop Shelf card representing a folder"
+      )
+    }
+    static func shelfStackTitle(_ count: Int, _ firstName: String) -> String {
+      L10n.format(
+        "quick-access.drop-shelf.stack-title",
+        defaultValue: "%d files · %@",
+        comment: "Title of a merged multi-file stack card on the Drop Shelf",
+        count,
+        firstName
+      )
+    }
+    static func shelfStackBadge(_ count: Int) -> String {
+      L10n.format(
+        "quick-access.drop-shelf.stack-badge",
+        defaultValue: "%d items",
+        comment: "Compact count badge shown on a multi-file stack card in the Drop Shelf",
+        count
+      )
+    }
+    static func menuBarShelfTooltip(_ count: Int) -> String {
+      L10n.format(
+        "quick-access.drop-shelf.menubar-tooltip",
+        defaultValue: "Rockshot · Drop Shelf (%d)",
+        comment: "Menu bar status item tooltip when idle and the Drop Shelf holds items",
+        count
+      )
+    }
+    static func menuExpandDropShelf(_ count: Int) -> String {
+      L10n.format(
+        "quick-access.drop-shelf.menu-expand",
+        defaultValue: "Open Drop Shelf (%d)",
+        comment: "Menu bar item opening and pinning open the right-edge Drop Shelf",
+        count
+      )
+    }
+    static var menuClearUnlockedDropShelf: String {
+      L10n.string(
+        "quick-access.drop-shelf.menu-clear-unlocked",
+        defaultValue: "Clear Unlocked Shelf Items",
+        comment: "Menu bar item clearing unlocked temporary files from the Drop Shelf"
       )
     }
   }

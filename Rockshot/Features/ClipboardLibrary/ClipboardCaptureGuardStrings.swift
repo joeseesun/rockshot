@@ -2,8 +2,8 @@
 //  ClipboardCaptureGuardStrings.swift
 //  Rockshot
 //
-//  [INPUT]: L10n.string / L10n.format；ClipboardRetentionTier；Resources/Localization/Features/ClipboardLibrary.xcstrings 的 guard.* / retention.* / reuse.* 键
-//  [OUTPUT]: L10n.ClipboardLibrary 的收录模式、保留时长档位、去重累计次数、类型开关、体积/配额门槛、应用图片过滤、定时暂停与清理图片文案扩展
+//  [INPUT]: L10n.string / L10n.format；ClipboardRetentionTier；Resources/Localization/Features/ClipboardLibrary.xcstrings 的 guard.* / retention.* / reuse.* / drop-shelf.* 键
+//  [OUTPUT]: L10n.ClipboardLibrary 的收录模式、保留时长档位、去重累计次数、类型开关、体积/配额门槛、应用图片过滤、定时暂停、清理图片与放入中转架文案扩展
 //  [POS]: 剪贴板准入守卫与存储瘦身的文案入口。
 //         以 extension 追加到 L10n.ClipboardLibrary，采用计算属性支持实时切语言，不触碰共享 L10n 文件以避免并行分支冲突。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -205,6 +205,30 @@ extension L10n.ClipboardLibrary {
       "clipboard-library.reuse.compact",
       defaultValue: "×%d",
       comment: "Compact reuse count badge on clipboard card and row",
+      count
+    )
+  }
+
+  // MARK: - Drop Shelf Integration
+  static var dropShelfAdd: String {
+    L10n.string(
+      "clipboard-library.drop-shelf.add",
+      defaultValue: "Add to Drop Shelf",
+      comment: "Context menu action sending selected or clicked clip item(s) to the right-edge Drop Shelf"
+    )
+  }
+  static var dropShelfShort: String {
+    L10n.string(
+      "clipboard-library.drop-shelf.short",
+      defaultValue: "Drop Shelf",
+      comment: "Short label on clipboard selection bar button to send selected items to Drop Shelf"
+    )
+  }
+  static func dropShelfAdded(_ count: Int) -> String {
+    L10n.format(
+      "clipboard-library.drop-shelf.added-toast",
+      defaultValue: "Added to Drop Shelf (%d)",
+      comment: "Compact toast shown after stashing clipboard items into the Drop Shelf",
       count
     )
   }

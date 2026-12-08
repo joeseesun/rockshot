@@ -8704,13 +8704,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "拖出 %d 张"
+            "value": "拖出 %d 项"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "拖出 %d 張"
+            "value": "拖出 %d 項"
           }
         }
       }
@@ -8721,19 +8721,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Drag images into X, chat, Finder, or an editing canvas"
+            "value": "Drag files or images into WeChat, X, Finder, or an editing canvas"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "拖出到 X 发布框、微信、访达或编辑画布"
+            "value": "拖出文件或图片到微信、X、访达或编辑画布"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "拖出到 X 發布框、微信、Finder 或編輯畫布"
+            "value": "拖出檔案或圖片到微信、X、Finder 或編輯畫布"
           }
         }
       }
@@ -8767,19 +8767,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open pin shelf (%d items)"
+            "value": "Open Drop Shelf (%d items)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "展开钉图收纳栈（%d 张）"
+            "value": "展开临时中转架（%d 项）"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "展開釘圖收納棧（%d 張）"
+            "value": "展開臨時中轉架（%d 項）"
           }
         }
       }
@@ -8796,13 +8796,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "收纳栈 · %d 张"
+            "value": "中转架 · %d"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "收納棧 · %d 張"
+            "value": "中轉架 · %d"
           }
         }
       }
@@ -8951,19 +8951,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pin shelf · %d tucked"
+            "value": "Drop Shelf · %d items"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "右侧收纳栈 · 已收 %d 张"
+            "value": "临时中转架 · %d 项"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "右側收納棧 · 已收 %d 張"
+            "value": "臨時中轉架 · %d 項"
           }
         }
       }
@@ -9195,6 +9195,536 @@
           "stringUnit": {
             "state": "translated",
             "value": "恢复 100% 原始尺寸 (⌘0)"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.drop-here": {
+      "comment": "Right-edge receptor label",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to Stash"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松手寄存"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放開寄存"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.default-lock-on": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default lock ON · new items stay for repeated drags"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认锁定已开启 · 新放入条目可无限次重复拖出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預設鎖定已開啟 · 新放入項目可無限次重複拖出"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.default-lock-off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default lock OFF · new items auto-remove after drag (click to keep)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认即拖即走 · 拖出后自动移出（点击开启默认锁定）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預設即拖即走 · 拖出後自動移出（點擊開啟預設鎖定）"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.clear-unlocked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear unlocked items"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空未锁定项"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空未鎖定項"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.lock-item": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock for Repeated Use (⌥-click for all)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "锁定常驻复用（按住 ⌥ 点击切换全部）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鎖定常駐複用（按住 ⌥ 點擊切換全部）"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.unlock-item": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlock (auto-remove after drag · ⌥-click for all)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解除锁定（拖出后自动移出 · ⌥ 点击切换全部）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解除鎖定（拖出後自動移出 · ⌥ 點擊切換全部）"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.lock-all": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock All Items"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部锁定常驻"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部鎖定常駐"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.unlock-all": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlock All Items"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部解除锁定"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部解除鎖定"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.copy-item": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy to Clipboard"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制到剪贴板"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製到剪貼板"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.reveal-in-finder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in Finder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在访达中显示"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Finder 中顯示"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.reveal-short": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访达"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.open-item": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.merge-stack": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merge Selected into Stack"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合并所选为文件堆叠"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合併所選為檔案堆疊"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.split-stack": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Split Stack into Individual Files"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拆分为独立文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拆分為獨立檔案"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.pack-zip": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pack as ZIP"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打包为 ZIP"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打包為 ZIP"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.convert-png": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convert to PNG (WeChat Moments)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "转为 PNG（适配微信朋友圈）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轉為 PNG（適配微信朋友圈）"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.remove-item": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove from Shelf"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从中转架移除"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從中轉架移除"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.folder-subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "資料夾"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.stack-title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$d files · %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$d 个文件 · %2$@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$d 個檔案 · %2$@"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.stack-badge": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d items"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 项"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 項"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.menubar-tooltip": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rockshot · Drop Shelf (%d)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rockshot · 中转架 %d 项"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rockshot · 中轉架 %d 項"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.menu-expand": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Drop Shelf (%d)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开中转架（%d 项）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展開中轉架（%d 項）"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.menu-clear-unlocked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Unlocked Shelf Items"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空中转架未锁定项"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空中轉架未鎖定項"
           }
         }
       }

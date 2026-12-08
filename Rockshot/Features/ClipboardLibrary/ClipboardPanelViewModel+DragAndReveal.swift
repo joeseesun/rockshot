@@ -3,11 +3,11 @@
 //  Rockshot
 //
 //  [INPUT]: ClipboardPanelViewModel、ClipPayloadStore（图片安全物化）、ClipThumbnailCache、ClipVisualStyle、
-//           ClipPasteService、NativeDragPayload、UniformTypeIdentifiers
-//  [OUTPUT]: ClipboardPanelViewModel 原生拖出与访达显示扩展（resolvableFileURLs / dragItems / dragPayload /
-//            canRevealInFinder / reveal / revealFileURLs）
+//           ClipPasteService、NativeDragPayload、QuickAccessPinShelfController、AppToastManager、UniformTypeIdentifiers
+//  [OUTPUT]: ClipboardPanelViewModel 原生拖出、放入中转架与访达显示扩展（resolvableFileURLs / dragItems / dragPayload /
+//            addToDropShelf / canRevealInFinder / reveal / revealFileURLs）
 //  [POS]: Features/ClipboardLibrary 的外部文件交互层。将纯内存位图、外部沙盒容器临时图片、多文件/视频剪贴与多选集合
-//         统一解析为保序实体文件列表，并在未置顶时先收起面板再唤起访达，防止高窗口层级面板遮挡访达。
+//         统一解析为保序实体文件列表，支持一键寄存至右侧临时中转架，并在未置顶时先收起面板再唤起访达。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -106,5 +106,53 @@ extension ClipboardPanelViewModel {
       closeRequests.send()
     }
     fileRevealer(existing)
+  }
+
+  @discardableResult
+  func addToDropShelf(
+    _ item: ClipFeedItem? = nil,
+    shelfController: QuickAccessPinShelfController = .shared,
+    showToast: Bool = !DatabaseManager.isRunningUnderXCTest
+  ) -> Int {
+    let targets = pasteStackTargets(for: item)
+    guard !targets.isEmpty else { return 0 }
+
+    let locked = shelfController.store.defaultLockNewItems
+    var stashedItems: [QuickAccessPinShelfItem] = []
+    for target in targets {
+      let urls = resolvableFileURLs(for: target)
+      if !urls.isEmpty {
+        stashedItems.append(
+          contentsOf: shelfController.ingestor.ingestFileURLs(urls, groupAsStack: false, isLocked: locked)
+        )
+      } else {
+        let plain = ClipPasteService.plainText(of: target) ?? (target.title.isEmpty ? nil : target.title)
+        if let plain, !plain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          stashedItems.append(
+            contentsOf: shelfController.ingestor.ingestText(
+              plain,
+              suggestedTitle: target.title,
+              isLocked: locked
+            )
+          )
+        }
+      }
+    }
+
+    let added = shelfController.commitStashedItems(stashedItems)
+    guard added > 0 else { return 0 }
+    if showToast {
+      AppToastManager.shared.show(
+        message: L10n.ClipboardLibrary.dropShelfAdded(added),
+        style: .success,
+        duration: 1.6,
+        variant: .compact
+      )
+    }
+    clearSelection()
+    if !isPinned {
+      closeRequests.send()
+    }
+    return added
   }
 }

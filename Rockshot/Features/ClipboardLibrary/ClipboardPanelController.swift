@@ -12,7 +12,7 @@
 //         支持类 Maccy 的按住/连按/方向键循环选定并松开修饰键即复制；每次 show() 触发 enforceRetentionDays 与 reconcileDeletedFiles 清理过期与磁盘已删条目。
 //         键盘路由分三态：确认框（Esc 取消 / 回车确认 / 其余吞掉）、灯箱（左右换图）、主视图（多选态下 Esc 退出多选、空搜索词时单按 Delete 删除）；
 //         ⌘ 组合键在 performKeyEquivalent 里先过路由，否则 ⌘A 被主菜单的「全选」吃掉；⌘R 在访达中显示。
-//         粘贴栈与 AI 复制快捷键：⌘⇧S 入栈、⌘⇧L 连续收集、⌘⇧C AI 优化图、⌘⇧M Markdown。
+//         粘贴栈、中转架与 AI 复制快捷键：⌘⇧S 入栈、⌘⇧E 放入中转架、⌘⇧L 连续收集、⌘⇧C AI 优化图、⌘⇧M Markdown。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -690,9 +690,12 @@ final class ClipboardPanel: NSPanel {
     case kVK_ANSI_L where flags == .command:
       vm.layout = vm.layout == .grid ? .list : .grid; return true
 
-    // 粘贴栈与 AI 复制：⌘⇧S 入栈（多选或焦点）、⌘⇧L 连续收集、⌘⇧C AI 优化图、⌘⇧M Markdown。
+    // 粘贴栈、中转架与 AI 复制：⌘⇧S 入栈（多选或焦点）、⌘⇧E 放入中转架、⌘⇧L 连续收集、⌘⇧C AI 优化图、⌘⇧M Markdown。
     case kVK_ANSI_S where flags == [.command, .shift]:
       vm.addToPasteStack(); return true
+
+    case kVK_ANSI_E where flags == [.command, .shift]:
+      return vm.addToDropShelf() > 0
 
     case kVK_ANSI_L where flags == [.command, .shift]:
       vm.toggleLiveCollect(); return true

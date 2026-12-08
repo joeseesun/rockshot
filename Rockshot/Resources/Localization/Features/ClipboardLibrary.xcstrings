@@ -4503,6 +4503,78 @@
           }
         }
       }
+    },
+    "clipboard-library.drop-shelf.add": {
+      "comment": "Context menu action",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to Drop Shelf"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放入中转架"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放入中轉架"
+          }
+        }
+      }
+    },
+    "clipboard-library.drop-shelf.short": {
+      "comment": "Selection bar button",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop Shelf"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中转架"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中轉架"
+          }
+        }
+      }
+    },
+    "clipboard-library.drop-shelf.added-toast": {
+      "comment": "Toast after stashing clipboard items into Drop Shelf",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added to Drop Shelf (%d)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已放入中转架（%d 项）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已放入中轉架（%d 項）"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

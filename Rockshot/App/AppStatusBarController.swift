@@ -3,9 +3,9 @@
 //  Rockshot
 //
 /**
- * [INPUT]: 依赖 MenuBarCustomizationStore、ScreenCaptureViewModel、ScreenRecordingManager、AnnotateManager、CombineImagesCoordinator、ComposerWindowController、VideoEditorManager、ClipboardPanelController 等。
- * [OUTPUT]: 提供 AppStatusBarController.shared，负责 NSStatusItem 渲染、菜单构建、录制状态展示与偏好设置弹窗。
- * [POS]: Rockshot/App 状态栏主入口控制器，桥接菜单栏操作与截图、录屏、标注、切片拼图工作室、剪贴板和设置模块。
+ * [INPUT]: 依赖 MenuBarCustomizationStore、ScreenCaptureViewModel、ScreenRecordingManager、AnnotateManager、CombineImagesCoordinator、ComposerWindowController、VideoEditorManager、ClipboardPanelController、QuickAccessPinShelfController、DropShelfEdgeWakeMonitor 等。
+ * [OUTPUT]: 提供 AppStatusBarController.shared，负责 NSStatusItem 渲染、菜单构建（含非空临时中转架快捷入口）、录制状态展示与偏好设置弹窗。
+ * [POS]: Rockshot/App 状态栏主入口控制器，桥接菜单栏操作与截图、录屏、标注、切片拼图工作室、临时中转架、剪贴板和设置模块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -76,6 +76,9 @@ final class AppStatusBarController: ObservableObject {
     syncStatusItemVisibility()
     buildMenu()
     observeRecordingState()
+    if !DatabaseManager.isRunningUnderXCTest {
+      DropShelfEdgeWakeMonitor.shared.start()
+    }
 
     // AreaSelectionController lazily prepares deferred windows on first session (<0.5ms),
     // avoiding 50+ MB of idle full-screen Retina WindowServer backing stores at cold launch.
@@ -378,6 +381,13 @@ final class AppStatusBarController: ObservableObject {
         self?.renderStatusItem()
       }
       .store(in: &cancellables)
+
+    QuickAccessPinShelfController.shared.store.$items
+      .receive(on: RunLoop.main)
+      .sink { [weak self] _ in
+        self?.renderStatusItem()
+      }
+      .store(in: &cancellables)
   }
 
   private var isStatusItemRenderScheduled = false
@@ -477,7 +487,8 @@ final class AppStatusBarController: ObservableObject {
     case .stopping:
       return "Rockshot"
     case .idle:
-      return "Rockshot"
+      let shelfCount = QuickAccessPinShelfController.shared.store.count
+      return shelfCount > 0 ? L10n.SuperPin.menuBarShelfTooltip(shelfCount) : "Rockshot"
     }
   }
 
@@ -578,6 +589,31 @@ final class AppStatusBarController: ObservableObject {
       menu?.addItem(NSMenuItem.separator())
     case .off, .saving:
       break
+    }
+
+    let shelfStore = QuickAccessPinShelfController.shared.store
+    if !shelfStore.isEmpty {
+      let openShelfItem = NSMenuItem(
+        title: L10n.SuperPin.menuExpandDropShelf(shelfStore.count),
+        action: #selector(expandDropShelfAction),
+        keyEquivalent: ""
+      )
+      openShelfItem.target = self
+      openShelfItem.image = MenuBarItemImage.symbol("tray.full")
+      openShelfItem.isEnabled = true
+      menu?.addItem(openShelfItem)
+
+      let clearShelfItem = NSMenuItem(
+        title: L10n.SuperPin.menuClearUnlockedDropShelf,
+        action: #selector(clearUnlockedDropShelfAction),
+        keyEquivalent: ""
+      )
+      clearShelfItem.target = self
+      clearShelfItem.image = MenuBarItemImage.symbol("trash")
+      clearShelfItem.isEnabled = shelfStore.hasUnlockedItems
+      menu?.addItem(clearShelfItem)
+
+      menu?.addItem(NSMenuItem.separator())
     }
 
     // Customizable groups (Capture → Recording → Tools):
@@ -1291,6 +1327,16 @@ final class AppStatusBarController: ObservableObject {
   @objc private func openClipboardAction() {
     logMenuAction("openClipboard")
     ClipboardPanelController.shared.toggle()
+  }
+
+  @objc private func expandDropShelfAction() {
+    logMenuAction("expandDropShelf")
+    QuickAccessPinShelfController.shared.expandAndPinOpenFromMenu()
+  }
+
+  @objc private func clearUnlockedDropShelfAction() {
+    logMenuAction("clearUnlockedDropShelf")
+    QuickAccessPinShelfController.shared.clearUnlocked()
   }
 
   @objc private func openHistoryAction() {
