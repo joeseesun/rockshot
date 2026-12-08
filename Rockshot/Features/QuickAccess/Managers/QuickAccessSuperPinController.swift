@@ -68,6 +68,9 @@ final class QuickAccessSuperPinController {
     case .recognizeText:
       recognizeAndCopyText()
       return true
+    case .translateText:
+      recognizeAndTranslateText()
+      return true
     case .toggleLiveText:
       let prefEnabled = UserDefaults.standard.object(forKey: PreferencesKeys.quickAccessPinLiveTextEnabled) as? Bool ?? true
       if !prefEnabled {
@@ -250,6 +253,26 @@ final class QuickAccessSuperPinController {
       } else {
         ClipboardHelper.copyText(result.text)
         state.flashHUD(.copiedText(lineCount: result.lineCount))
+      }
+    }
+  }
+
+  private func recognizeAndTranslateText() {
+    guard let state, let window else { return }
+    ocrTask?.cancel()
+    let image = state.image
+    let anchorFrame = window.frame
+    state.flashHUD(.recognizing)
+    ocrTask = Task { @MainActor [weak self] in
+      let result = await QuickAccessPinTextRecognizer.recognize(image: image)
+      guard !Task.isCancelled, let self, let state = self.state else { return }
+      let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+      if trimmed.isEmpty {
+        state.flashHUD(.noText)
+      } else {
+        state.hud = nil
+        let rect = self.window?.frame ?? anchorFrame
+        TranslationCardManager.shared.present(sourceText: trimmed, anchorRect: rect)
       }
     }
   }

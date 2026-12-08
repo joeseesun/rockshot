@@ -71,13 +71,21 @@ final class ShortcutCoreTests: XCTestCase {
   }
 
   @MainActor
-  func testOccamGlobalShortcutDefaults_keepsTenCoreAndUnbindsEighteenOptional() {
-    let coreSet = Set(KeyboardShortcutManager.coreGlobalKindsOrder)
+  func testOccamGlobalShortcutDefaults_keepsElevenCoreWithTranslateAndUnbindsSeventeenOptional() {
+    let coreOrder = KeyboardShortcutManager.coreGlobalKindsOrder
+    let coreSet = Set(coreOrder)
     XCTAssertEqual(coreSet, [
-      .objectCutout, .ocr, .fullscreen, .area, .recording, .scrollingCapture, .areaAnnotate, .capturePin, .clipboard, .composeBento,
+      .objectCutout, .ocr, .translate, .fullscreen, .area, .recording, .scrollingCapture, .areaAnnotate, .capturePin, .clipboard, .composeBento,
     ])
-    XCTAssertEqual(KeyboardShortcutManager.occamOptionalGlobalKinds.count, 18)
+    if let ocrIdx = coreOrder.firstIndex(of: .ocr), let translateIdx = coreOrder.firstIndex(of: .translate) {
+      XCTAssertEqual(translateIdx, ocrIdx + 1, ".translate should appear right after .ocr in coreGlobalKindsOrder")
+    } else {
+      XCTFail("Expected both .ocr and .translate in coreGlobalKindsOrder")
+    }
+    XCTAssertEqual(KeyboardShortcutManager.occamOptionalGlobalKinds.count, 17)
+    XCTAssertFalse(KeyboardShortcutManager.occamOptionalGlobalKinds.contains(.translate))
     XCTAssertTrue(coreSet.isDisjoint(with: KeyboardShortcutManager.occamOptionalGlobalKinds))
+    XCTAssertEqual(KeyboardShortcutManager.defaultBinding(for: .translate), .defaultTranslate)
     XCTAssertEqual(KeyboardShortcutManager.defaultBinding(for: .composeBento), .defaultComposeBento)
 
     for kind in KeyboardShortcutManager.coreGlobalKindsOrder {

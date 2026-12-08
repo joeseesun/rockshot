@@ -288,6 +288,7 @@ nonisolated enum QuickAccessPinKeyCommand: Equatable {
   case opacityUp
   case collapse
   case recognizeText
+  case translateText
   case toggleLiveText
   case toggleQuickAnnotate
 
@@ -304,6 +305,7 @@ nonisolated enum QuickAccessPinKeyCommand: Equatable {
     case "]": return .opacityUp
     case "e": return .collapse
     case "o": return .recognizeText
+    case "t": return .translateText
     case "l": return .toggleLiveText
     case "a": return .toggleQuickAnnotate
     default: return nil

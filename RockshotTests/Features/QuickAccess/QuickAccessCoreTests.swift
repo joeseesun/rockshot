@@ -1891,10 +1891,10 @@ final class QuickAccessCoreTests: XCTestCase {
 
     XCTAssertEqual(
       store.actionOrder,
-      [.delete, .copy, .saveOrOpen, .dismiss, .edit, .uploadToCloud, .pinToScreen, .optimize, .collapseToEdge, .beautify]
+      [.delete, .copy, .saveOrOpen, .dismiss, .edit, .uploadToCloud, .pinToScreen, .optimize, .collapseToEdge, .beautify, .translate]
     )
-    // Optimize, collapse-to-edge and beautify postdate this saved list, so they arrive enabled.
-    XCTAssertEqual(store.orderedActions(includeDisabled: false), [.copy, .optimize, .collapseToEdge, .beautify])
+    // Optimize, collapse-to-edge, beautify and translate postdate this saved list, so they arrive enabled.
+    XCTAssertEqual(store.orderedActions(includeDisabled: false), [.copy, .optimize, .collapseToEdge, .beautify, .translate])
   }
 
   func testQuickAccessActionConfigurationStore_preservesExplicitPinToScreenDisable() {
@@ -1950,7 +1950,7 @@ final class QuickAccessCoreTests: XCTestCase {
     XCTAssertFalse(store.isEnabled(.uploadToCloud))
     XCTAssertEqual(
       store.actionOrder,
-      [.saveOrOpen, .dismiss, .copy, .delete, .edit, .uploadToCloud, .pinToScreen, .optimize, .collapseToEdge, .beautify]
+      [.saveOrOpen, .dismiss, .copy, .delete, .edit, .uploadToCloud, .pinToScreen, .optimize, .collapseToEdge, .beautify, .translate]
     )
     XCTAssertEqual(store.slotAssignments, QuickAccessActionSlot.defaultAssignments)
 

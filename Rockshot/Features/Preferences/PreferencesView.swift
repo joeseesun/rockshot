@@ -6,8 +6,7 @@
  * [INPUT]: 依赖 PreferencesNavigationState（分区、折叠、跳转）；依赖各 *SettingsView 作为设置块内容
  * [OUTPUT]: 对外提供 PreferencesView
  * [POS]: 设置窗口的根视图。左栏选分区，右侧复用同一个 ScrollView 竖排该分区的设置块（切页不重建滚动器）：
- *        首块常开，其余块折叠成一行（图标、标题、一句话），展开后才渲染内容，宽屏/全屏时内容列居中展示。
- *        不用 NavigationSplitView：它带来侧栏折叠、工具栏、标题栏重排等额外布局，切页明显卡顿。
+ *        首块常开，其余块折叠成一行（图标、标题、一句话），展开后才渲染内容；AI 与翻译分区在 AISettingsView 顶部用原生分段器整合子页。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -33,19 +32,15 @@ struct PreferencesView: View {
   }
 }
 
-// ============================================================
-// MARK: - 右侧详情容器（复用 ScrollView，避免切页重建）
-// ============================================================
-
 private struct PreferencesDetailPane: View {
   @ObservedObject var navigationState: PreferencesNavigationState
 
-  /// 内容列最大宽度，全屏/宽窗下居中排布，避免开关离标题太远。
   private static let contentMaxWidth: CGFloat = 720
   private static let topAnchorID = "preferences.scrollTop"
 
   var body: some View {
     let section = navigationState.selectedSection
+    let visibleTabs: [PreferencesTab] = section == .ai ? [.ai] : section.tabs
     ScrollViewReader { proxy in
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
@@ -59,7 +54,7 @@ private struct PreferencesDetailPane: View {
               .padding(.bottom, 2)
           }
 
-          ForEach(section.tabs) { tab in
+          ForEach(visibleTabs) { tab in
             block(tab)
               .id(tab.anchor)
           }
@@ -85,18 +80,21 @@ private struct PreferencesDetailPane: View {
 
   private func perform(_ request: PreferencesRevealRequest?, with proxy: ScrollViewProxy) {
     guard let request else { return }
-    // 等新分区或刚展开的块完成布局再滚动。
+    let targetID: String
+    if let setting = request.setting {
+      targetID = setting
+    } else if request.tab.section == .ai {
+      targetID = Self.topAnchorID
+    } else {
+      targetID = request.tab.anchor
+    }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
       withAnimation(.easeOut(duration: 0.2)) {
-        proxy.scrollTo(request.setting ?? request.tab.anchor, anchor: request.setting == nil ? .top : .center)
+        proxy.scrollTo(targetID, anchor: request.setting == nil ? .top : .center)
       }
       navigationState.didReveal(request)
     }
   }
-
-  // ============================================================
-  // MARK: - 设置块
-  // ============================================================
 
   @ViewBuilder
   private func block(_ tab: PreferencesTab) -> some View {
@@ -136,11 +134,6 @@ private struct PreferencesDetailPane: View {
   }
 }
 
-// ============================================================
-// MARK: - 折叠块
-// ============================================================
-
-/// 一行标题（图标、名称、一句话、箭头），点开后在下方渲染设置内容。
 private struct PreferencesFoldBlock<Content: View>: View {
   let tab: PreferencesTab
   let isExpanded: Bool

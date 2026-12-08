@@ -2,13 +2,17 @@
 //  TranslationEngineResolver.swift
 //  Rockshot
 //
-//  Picks the translation engine for Snip to Translate.
-//
+/**
+ * [INPUT]: depends on Foundation, PreferencesKeys, CustomOCRModel, AnnotateAgentCLIKind, AgentProviderSelection, and L10n
+ * [OUTPUT]: provides TranslationEngineSelection, RemoteTranslationEngine, TranslationRoute, TranslationUnavailableReason, and TranslationEngineResolver (with one-time free:google default migration and Bob-style multi-engine selection)
+ * [POS]: single source of truth for translation engine persistence and route resolution in Services/Media/Translation; serves floating TranslationCard, Preferences › Translate, Video Captions, Annotate Auto Translate, and Automations
+ * [PROTOCOL]: Update this header on change, then check CLAUDE.md
+ */
 
 import Foundation
 
-/// Persisted engine choice: `builtin` = Apple Translation, `custom:<uuid>` = custom
-/// endpoint (shared with OCR), `cli:<kind>` = an agent CLI set up in Settings › AI.
+/// Persisted engine choice: `free:google` = Free Web Translate (default), `free:bilibili` = Index-Translate 35B,
+/// `builtin` = Apple Translation, `global` = Settings › AI default, `custom:<uuid>` = custom endpoint, `cli:<kind>` = agent CLI.
 enum TranslationEngineSelection: Hashable {
   case builtIn
   case followGlobalDefault
@@ -31,7 +35,7 @@ enum TranslationEngineSelection: Hashable {
     }
   }
 
-  /// Unknown or corrupt values read as `.builtIn`, so a bad write can't break translation.
+  /// Unknown or corrupt values read as `.builtIn`, preserving legacy decoder contract.
   init(persistedValue: String) {
     if persistedValue == "global" {
       self = .followGlobalDefault
@@ -86,7 +90,7 @@ enum RemoteTranslationEngine: Equatable {
 enum TranslationRoute: Equatable {
   /// Apple Translation, on device (macOS 15+).
   case apple
-  /// A custom endpoint or an agent CLI. Text leaves the device.
+  /// A free web engine, custom endpoint, or agent CLI. Text leaves the device.
   case remote(RemoteTranslationEngine)
   /// Nothing can translate right now.
   case unavailable(TranslationUnavailableReason)
@@ -97,15 +101,6 @@ enum TranslationUnavailableReason: Equatable {
   case requiresMacOS15
 }
 
-/// Resolves the persisted engine selection to a `TranslationRoute`.
-///
-/// Rules (plan 261115-0310, 261128 agent CLIs):
-/// - `builtin` → Apple on macOS 15+, otherwise `.unavailable(.requiresMacOS15)`.
-/// - `custom:<id>` → that endpoint; a removed endpoint is canonicalized back to `builtin`.
-/// - `cli:<kind>` → that agent CLI. Whether it is installed is checked when it runs
-///   (locating it can take seconds), so a missing CLI fails with a setup message.
-/// - Never falls back from Apple to a remote engine on its own: text may only
-///   leave the device after an explicit user action.
 @MainActor
 struct TranslationEngineResolver {
   private let defaults: UserDefaults
@@ -123,19 +118,96 @@ struct TranslationEngineResolver {
     return false
   }
 
+  /// One-time migration moving untouched legacy `nil` / `"builtin"` defaults to zero-setup `"free:google"`.
+  private func migrateDefaultToFreeGoogleIfNeeded() {
+    guard !defaults.bool(forKey: PreferencesKeys.translateMigratedDefaultToFreeGoogleV1) else { return }
+    defaults.set(true, forKey: PreferencesKeys.translateMigratedDefaultToFreeGoogleV1)
+    let raw = defaults.string(forKey: PreferencesKeys.translateSelectedEngine)
+    if raw == nil || raw == TranslationEngineSelection.builtIn.persistedValue {
+      defaults.set(TranslationEngineSelection.freeGoogle.persistedValue, forKey: PreferencesKeys.translateSelectedEngine)
+    }
+  }
+
   func storedSelection() -> TranslationEngineSelection {
+    migrateDefaultToFreeGoogleIfNeeded()
     guard let rawValue = defaults.string(forKey: PreferencesKeys.translateSelectedEngine) else {
-      return .builtIn
+      return .freeGoogle
     }
     return TranslationEngineSelection(persistedValue: rawValue)
   }
 
   func store(_ selection: TranslationEngineSelection) {
+    defaults.set(true, forKey: PreferencesKeys.translateMigratedDefaultToFreeGoogleV1)
     defaults.set(selection.persistedValue, forKey: PreferencesKeys.translateSelectedEngine)
+    if defaults.object(forKey: PreferencesKeys.translateEnabledEngines) != nil {
+      let existing = sanitizeSelections(rawEnabledPersistedValues().map(TranslationEngineSelection.init(persistedValue:)))
+      if existing.count <= 1 {
+        defaults.set([selection.persistedValue], forKey: PreferencesKeys.translateEnabledEngines)
+      } else if !existing.contains(selection) {
+        var updated = existing
+        updated.insert(selection, at: 0)
+        defaults.set(updated.map(\.persistedValue), forKey: PreferencesKeys.translateEnabledEngines)
+      }
+    }
   }
 
+  // MARK: - Multi-Engine Parallel Selection
+
+  func enabledSelections() -> [TranslationEngineSelection] {
+    migrateDefaultToFreeGoogleIfNeeded()
+    let rawValues = rawEnabledPersistedValues()
+    let parsed = sanitizeSelections(rawValues.map(TranslationEngineSelection.init(persistedValue:)))
+    if !parsed.isEmpty {
+      return parsed
+    }
+    let fallback = sanitizeSelections([storedSelection()])
+    return fallback.isEmpty ? [.freeGoogle] : fallback
+  }
+
+  func storeEnabledSelections(_ selections: [TranslationEngineSelection]) {
+    defaults.set(true, forKey: PreferencesKeys.translateMigratedDefaultToFreeGoogleV1)
+    let clean = sanitizeSelections(selections)
+    let effective = clean.isEmpty ? [.freeGoogle] : clean
+    defaults.set(effective.map(\.persistedValue), forKey: PreferencesKeys.translateEnabledEngines)
+    defaults.set(effective[0].persistedValue, forKey: PreferencesKeys.translateSelectedEngine)
+  }
+
+  @discardableResult
+  func toggleEngine(_ selection: TranslationEngineSelection) -> [TranslationEngineSelection] {
+    var current = enabledSelections()
+    if let index = current.firstIndex(of: selection) {
+      guard current.count > 1 else { return current }
+      current.remove(at: index)
+    } else {
+      current.append(selection)
+    }
+    storeEnabledSelections(current)
+    return enabledSelections()
+  }
+
+  func selectSingleEngine(_ selection: TranslationEngineSelection) {
+    storeEnabledSelections([selection])
+  }
+
+  // MARK: - Route Resolution
+
   func resolve() -> TranslationRoute {
-    switch storedSelection() {
+    let current = storedSelection()
+    if case .custom(let id) = current, customModels().first(where: { $0.id == id }) == nil {
+      store(.freeGoogle)
+      DiagnosticLogger.shared.log(
+        .warning,
+        .ocr,
+        "Translation endpoint missing; selection reset to Free Web Translate",
+        context: ["selection": TranslationEngineSelection.custom(id).persistedValue]
+      )
+      return .remote(.freeGoogle)
+    }
+    return resolve(current)
+  }
+
+  func resolve(_ selection: TranslationEngineSelection) -> TranslationRoute {
+    switch selection {
     case .builtIn:
       return appleRoute
     case .followGlobalDefault:
@@ -150,14 +222,52 @@ struct TranslationEngineResolver {
       if let model = customModels().first(where: { $0.id == id }) {
         return .remote(.endpoint(model))
       }
-      store(.builtIn)
-      DiagnosticLogger.shared.log(
-        .warning,
-        .ocr,
-        "Translation endpoint missing; selection reset to Apple Translation",
-        context: ["selection": TranslationEngineSelection.custom(id).persistedValue]
-      )
-      return appleRoute
+      return .remote(.freeGoogle)
+    }
+  }
+
+  func displayName(for selection: TranslationEngineSelection) -> String {
+    switch selection {
+    case .builtIn:
+      return L10n.Translate.settingsAppleTileTitle
+    case .followGlobalDefault:
+      return L10n.Translate.settingsFollowGlobalTitle
+    case .freeGoogle:
+      return L10n.Translate.settingsFreeGoogleTitle
+    case .freeBilibili:
+      return L10n.Translate.settingsFreeBilibiliTitle
+    case .custom(let id):
+      return customModels().first(where: { $0.id == id })?.name ?? "Custom LLM"
+    case .agentCLI(let kind):
+      return kind.displayName
+    }
+  }
+
+  func shortDisplayName(for selection: TranslationEngineSelection) -> String {
+    switch selection {
+    case .freeGoogle:
+      return "Google 免费"
+    case .freeBilibili:
+      return "Index 35B"
+    case .builtIn:
+      return "Apple 端侧"
+    case .followGlobalDefault:
+      return "全局 AI"
+    case .custom(let id):
+      return customModels().first(where: { $0.id == id })?.name ?? "Custom LLM"
+    case .agentCLI(let kind):
+      return kind.displayName
+    }
+  }
+
+  func iconSystemName(for selection: TranslationEngineSelection) -> String {
+    switch selection {
+    case .builtIn: return "apple.logo"
+    case .followGlobalDefault: return "cpu"
+    case .freeGoogle: return "globe"
+    case .freeBilibili: return "captions.bubble"
+    case .custom: return "server.rack"
+    case .agentCLI: return "terminal"
     }
   }
 
@@ -168,10 +278,12 @@ struct TranslationEngineResolver {
       if let model = customModels().first(where: { $0.id == id }) {
         return .remote(.endpoint(model))
       }
-      return appleRoute
+      return .remote(.freeGoogle)
     case .cli(let kind):
       return .remote(.agentCLI(kind))
-    case .automatic, .followGlobalDefault, .appleIntelligence:
+    case .automatic, .followGlobalDefault:
+      return .remote(.freeGoogle)
+    case .appleIntelligence:
       return appleRoute
     }
   }
@@ -181,13 +293,52 @@ struct TranslationEngineResolver {
   }
 
   /// First configured endpoint, offered as an explicit one-off alternative
-  /// when Apple Translation can't help. Never used automatically.
+  /// when Apple Translation can't help.
   func firstAvailableEndpoint() -> CustomOCRModel? {
     customModels().first
+  }
+
+  func availableCustomModels() -> [CustomOCRModel] {
+    customModels()
   }
 
   private func customModels() -> [CustomOCRModel] {
     guard let data = defaults.data(forKey: PreferencesKeys.ocrCustomModels) else { return [] }
     return (try? JSONDecoder().decode([CustomOCRModel].self, from: data)) ?? []
+  }
+
+  private func rawEnabledPersistedValues() -> [String] {
+    if let array = defaults.stringArray(forKey: PreferencesKeys.translateEnabledEngines) {
+      return array
+    }
+    guard let rawString = defaults.string(forKey: PreferencesKeys.translateEnabledEngines)?
+      .trimmingCharacters(in: .whitespacesAndNewlines),
+      !rawString.isEmpty else {
+      return []
+    }
+    if rawString.hasPrefix("["),
+       let data = rawString.data(using: .utf8),
+       let decoded = try? JSONDecoder().decode([String].self, from: data) {
+      return decoded
+    }
+    return rawString
+      .split(separator: ",")
+      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty }
+  }
+
+  private func sanitizeSelections(_ selections: [TranslationEngineSelection]) -> [TranslationEngineSelection] {
+    let validCustomIDs = Set(customModels().map(\.id))
+    var seen = Set<TranslationEngineSelection>()
+    var ordered: [TranslationEngineSelection] = []
+    for item in selections {
+      if case .custom(let id) = item, !validCustomIDs.contains(id) {
+        continue
+      }
+      if seen.insert(item).inserted {
+        ordered.append(item)
+      }
+    }
+    return ordered
   }
 }

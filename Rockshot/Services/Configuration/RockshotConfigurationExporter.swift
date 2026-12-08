@@ -110,11 +110,12 @@ enum RockshotConfigurationExporter {
     writer.value("custom_models", customModelsJSON(defaults: defaults))
 
     writer.section("capture.translate")
+    let translateResolver = TranslationEngineResolver(defaults: defaults)
+    writer.value("primary_language", TranslationLanguage.storedPrimaryRaw(defaults: defaults))
+    writer.value("secondary_language", TranslationLanguage.storedSecondaryRaw(defaults: defaults))
     writer.value("target_language", defaults.string(forKey: PreferencesKeys.translateTargetLanguage) ?? "")
-    writer.value(
-      "selected_engine",
-      defaults.string(forKey: PreferencesKeys.translateSelectedEngine) ?? TranslationEngineSelection.builtIn.persistedValue
-    )
+    writer.value("selected_engine", translateResolver.storedSelection().persistedValue)
+    writer.stringArray("enabled_engines", translateResolver.enabledSelections().map(\.persistedValue))
 
     writer.section("capture.object_cutout")
     writer.value("auto_crop", defaults.boolValue(PreferencesKeys.backgroundCutoutAutoCropEnabled, default: true))

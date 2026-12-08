@@ -800,7 +800,6 @@ final class KeyboardShortcutManager {
     .activeWindow,
     .repeatArea,
     .smartElement,
-    .translate,
     .measureScreen,
     .pinClipboard,
   ]
@@ -809,6 +808,7 @@ final class KeyboardShortcutManager {
   static let coreGlobalKindsOrder: [GlobalShortcutKind] = [
     .objectCutout,
     .ocr,
+    .translate,
     .fullscreen,
     .area,
     .recording,
@@ -1067,6 +1067,7 @@ final class KeyboardShortcutManager {
     loadClearedShortcuts()
     seedDefaultClearedShortcutsOnFirstLaunchIfNeeded()
     migrateToOccamShortcutDefaultsIfNeeded()
+    promoteTranslateShortcutIfNeeded()
     unbindNewDefaultIfTaken(
       kind: .translate,
       storageKey: translateShortcutKey,
@@ -1913,7 +1914,7 @@ final class KeyboardShortcutManager {
 
     let newlyOptional: [GlobalShortcutKind] = [
       .annotate, .videoEditor, .history, .shortcutList, .cloudUploads,
-      .activeWindow, .repeatArea, .smartElement, .translate, .measureScreen,
+      .activeWindow, .repeatArea, .smartElement, .measureScreen,
     ]
     let decoder = JSONDecoder()
     var didMutate = false
@@ -1930,6 +1931,22 @@ final class KeyboardShortcutManager {
     if didMutate {
       saveClearedShortcuts()
     }
+  }
+
+  /// One-time promotion: activate Snip to Translate (`⌥⇧2`) out of the box for existing installs
+  /// where Occam v1 had cleared `.translate`, unless `⌥⇧2` was already bound to another action.
+  private func promoteTranslateShortcutIfNeeded() {
+    guard !UserDefaults.standard.bool(forKey: PreferencesKeys.shortcutsTranslatePromotedV1) else { return }
+    UserDefaults.standard.set(true, forKey: PreferencesKeys.shortcutsTranslatePromotedV1)
+    guard clearedShortcuts.contains(.translate) else { return }
+    let isTaken = GlobalShortcutKind.allCases.contains { other in
+      other != .translate && shortcut(for: other) == .defaultTranslate
+    }
+    guard !isTaken else { return }
+    clearedShortcuts.remove(.translate)
+    translateShortcut = .defaultTranslate
+    saveClearedShortcuts()
+    saveShortcuts()
   }
 
   /// A default added in a later release (e.g. ⌥⇧2 for Translate) must not steal a

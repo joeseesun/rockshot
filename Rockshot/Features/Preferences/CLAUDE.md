@@ -44,7 +44,10 @@ Components/PreferencesAboutSettingsView.swift: 关于页：版本与在线更新
 Components/PreferencesIconTile.swift: 深色图标块与配色，供快捷键、云上传、自动化卡片标题使用。
 Components/PreferencesPageHero.swift: PreferencesExpandableCardHeader（快捷键块的可展开卡片标题）。
 Components/Preferences*SettingsView.swift: 各设置块内容，每个文件一个块（其中 PreferencesPermissionsSettingsView 与引导页共用 RockshotPermissionCenter，分核心必需与智能增强两组并实时轮询开关状态；PreferencesCaptureSettingsView 录屏分栏含智能自动缩放与后台自动字幕开关）。
-Components/PreferencesAIModelHubSections.swift: Subcast/Capwise 风格统一 AI 模型中枢（各功能模型分配矩阵、本机 Qwen3-ASR 0.6B / Forced-Aligner / Whisper 零拷贝扫描与断点下载、7 家云端语音识别配置与测速、17 家主流大模型服务商预设库与 /v1/models 拉取）。
+Components/PreferencesAISettingsView.swift / PreferencesAIAgentCLIRow.swift: AI 与翻译分区的三栏分段主视图（截图翻译 · AI 模型 · 语音字幕）、SubCast 风格极简默认模型/服务商卡片及高级渐进式披露（含终端 Agent CLI 展开配置行）。
+Components/PreferencesAIModelHubSections.swift: 按功能分别指定模型（高级路由矩阵）与语音字幕子页（默认字幕识别、本机离线语音模型及折叠云端语音识别接口）。
+Components/PreferencesAIProviderPresetSheet.swift: 渐进式服务商与本机模型预设弹窗（置顶常用推荐、搜索过滤、本机存活探测、单下拉框模型选择、高级接口地址折叠与一键启用），供 AI 模型与截图翻译共用。
+Components/PreferencesTranslateSettingsView.swift / PreferencesTranslateAgentCLIDetailCard.swift: 截图翻译子页（快捷键与同行互译语言对、单行翻译服务选择、高级折叠多服务同时对比/目标语言策略/Agent CLI 试译）。
 Components/PreferencesClipboardAppFilterSection.swift: 剪贴板设置块的来源应用黑白名单与「仅跳过图片应用」（含本机已装大图应用一键胶囊）组件。
 Components/其余文件: 各块的子组件与弹窗（快速访问预览卡、云凭据导入导出、自定义 OCR 模型、上传器编辑等）。
 Components/CustomUploader/: 自定义 HTTP 上传器的列表与编辑弹窗。

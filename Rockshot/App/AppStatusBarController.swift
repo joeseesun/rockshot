@@ -1176,6 +1176,10 @@ final class AppStatusBarController: ObservableObject {
   }
 
   @objc private func captureTranslateAction() {
+    triggerCaptureTranslate()
+  }
+
+  func triggerCaptureTranslate() {
     logMenuAction("captureTranslate")
     viewModel?.captureTranslate()
   }

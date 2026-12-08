@@ -133,6 +133,7 @@ final class QuickAccessGestureCharacterizationTests: XCTestCase {
       .pinToScreen: true,
       .optimize: false,
       .beautify: false,
+      .translate: true,
     ]
     let expectedWhenKeepingOpenWindows: [QuickAccessActionKind: Bool] = [
       .copy: false,
@@ -144,6 +145,7 @@ final class QuickAccessGestureCharacterizationTests: XCTestCase {
       .pinToScreen: false,
       .optimize: false,
       .beautify: false,
+      .translate: true,
     ]
     // Every pre-existing action; collapseToEdge (#591) resolves to `.collapse` instead.
     XCTAssertEqual(
@@ -304,6 +306,7 @@ final class QuickAccessGestureCharacterizationTests: XCTestCase {
       .optimize: ShortcutConfig(keyCode: UInt32(kVK_ANSI_O), modifiers: UInt32(cmdKey)),
       .delete: ShortcutConfig(keyCode: UInt32(kVK_Delete), modifiers: UInt32(cmdKey)),
       .dismiss: ShortcutConfig(keyCode: UInt32(kVK_ANSI_W), modifiers: UInt32(cmdKey)),
+      .translate: ShortcutConfig(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(cmdKey)),
     ]
 
     for (action, shortcut) in expected {

@@ -29,6 +29,7 @@ Windows 的 Win 键组合大多被系统占用，默认值不用 Win 键。
 | 重复上次区域 | ⌃⇧⌘4 | Ctrl+Alt+Shift+4 |
 | 当前窗口 | ⇧⌘9 | Ctrl+Shift+9 |
 | 识别文字 | ⇧⌘2 | Ctrl+Shift+2 |
+| 截图翻译 | ⌥⇧2 | Alt+Shift+2 |
 | 剪贴板面板 | ⇧⌘V | Ctrl+Shift+V |
 | 打开标注 | ⇧⌘A | Ctrl+Shift+A |
 | 拼图对比 | ⌥⇧B | Ctrl+Alt+Shift+B |
@@ -114,6 +115,13 @@ quick_access = true
 copy_file = true
 open_annotate = false
 
+[capture.translate]
+selected_engine = "free:google"     # 主引擎，默认免费 Google；可选 "free:bilibili" | "builtin" | "global" | "endpoint" | "custom:<uuid>" | "cli:<kind>"
+enabled_engines = ["free:google"]   # Bob 式多服务并列列表：可同时勾选 Google 免费、Index-Translate 35B 与自定义大模型同屏对比
+primary_language = "system"         # 第一语言（母语）："system"（中文环境→简体中文，其他→英文）或显式语言码
+secondary_language = "en"           # 第二语言（常用互译外语）：当原文已是第一语言时自动译为第二语言
+target_language = ""                # 空串表示按「第一语言 ⇄ 第二语言」自动双向互译；非空表示固定译为该语言
+
 [quick_access]
 enabled = true
 position = "bottomTrailing"  # "topLeading" | "topTrailing" | "bottomLeading" | "bottomTrailing"
@@ -190,3 +198,26 @@ Windows 安装包与更新源在 rockshot-windows 的 GitHub Releases，不进�
 - **全屏双对比光学引导线**：悬停未拖拽时显示无闪烁连续双对比细线（暗衬底 `1.5pt` `@28%` + 亮芯 `0.75pt` `@65%`），在光标周围留 `±18pt/DIP` 呼吸空窗且位于放大镜图层下方（`z=5 < magnifier z=20`），开始拖出选区后自动隐藏。
 - **主选区准星**：双端均采用手术刀级**黑外框（`2.4pt`）+ 白内芯（`1.0pt`）+ `8pt` 镂空靶环**双对比度十字准星（不依赖背景亮暗假设），中心 `6×6pt` 透明视窗不遮挡目标像素。
 - **放大镜预览**：默认放大倍率 `8×`，采用中性灰像素网格（白底/黑底均可见）、极低权重留隙双对比细引导线（中心框外留 `3pt` 呼吸间隙）、毛玻璃弱化键帽，以及像素外侧亮度自适应**双层无色相空心中心框**（最小内腔 `≥4pt/DIP`，100% 完整露出目标像素原色）。
+
+## 9. Bob 式截图翻译交互契约
+
+- **产品定位（纯粹文本转译，不改原图）**：对标 Bob 经典截图翻译体验，只读取框选区域中的文本并转换为目标语言展示在轻量悬浮翻译窗中，不涂抹或修改原图。
+- **专属快捷键与全触点直达**：
+  - 全局默认激活 `⌥⇧2`（Windows `Alt+Shift+2`，可在快捷键设置中自定义为 `⌥S` 等任意组合）。
+  - 辅助触点（均打开同一个悬浮翻译窗）：常规截图后角落快访浮卡上的「翻译」按钮、超级钉图按 `T`（或顶栏翻译按钮）、剪贴板面板对图片或文本右键「翻译」。
+- **默认语言对、自动双向互译与同语种目标引导**：
+  - 用户可配置「第一语言（母语，默认跟随系统如简体中文）」与「第二语言（常用外语，默认英语）」。
+  - 当目标语言设为「自动互译」（默认 `target_language = ""`）时：若识别文本主体已是第一语言（第一语言为中文时，不含 `≥ 15%` 假名/谚文且汉字占字母字符 `≥ 30%`，覆盖含 `AI`、`API` 等技术英文词的中文句子），自动译为第二语言（英语）；否则自动译为第一语言（中文）。
+  - 悬浮窗内临时切换 `[目标语言 ▾]` 仅作用于当前会话，不悄悄覆盖全局「自动互译」偏好；同时下拉菜单内提供快捷修改全局默认互译对入口。
+  - **同语种引导**：当用户未启用自动互译（锁定了单一目标语言如中文）且识别原文已是该语言时，在语言栏下方展示显式交互引导条（「原文已是中文，需要翻译成其他语言吗？」+ 一键语种胶囊与开启自动互译按钮）；当已按自动互译将中文译为第二语言时，亦展示轻量快捷语种切换胶囊，提示用户可点击目标语言下拉框改译其他语言。
+- **即用即走、钉住常驻与设置直达**：
+  - 未钉住状态（默认）：点击翻译窗外部任意应用或按 `Esc` 自动关闭窗口；按 `⌘↩`（`Ctrl+Enter`）复制首条译文并关闭窗口。
+  - 钉住状态（左上角图钉 `⌘P` / `Ctrl+P`）：窗口保持置顶不随失焦关闭，支持点「重新截图」（`⌘R` / `Ctrl+R`）连续框选查读。
+  - 点击右上角「设置」齿轮按钮，不得恢复前序外部应用焦点遮挡设置窗，必须将偏好设置窗口置顶激活并直接展开定位到「翻译（默认互译语言对与服务管理）」区域。
+- **全选区无损识别、自然神经语音朗读与 SubCast 全量模型生态**：
+  - **无损选区提取**：截图翻译始终基于完整框选像素 OCR（不因稀疏辅助功能点采样提前截断丢失兄弟控件文本），免费翻译按段落与句界分块请求，严禁截断长文或丢失换行。
+  - **自然语音朗读**：主界面朗读按钮始终朗读**翻译结果**（原文朗读仅置于展开后的原文抽屉内）；优先使用在线自然神经网络语音（Google Neural TTS MP3 流，失败或离线自动回退至系统最高品质 Enhanced/Premium 语音）。
+  - **SubCast / Capwise 全量 API 与本机模型目录**：AI 与翻译设置页均内置完整服务商与本机模型预设目录，支持一键探测本机运行服务与 `/v1/models`、`/api/tags` 模型拉取：
+    - **中转平台**：词元跳动（TokenDance）、硅基流动（SiliconFlow）、OpenRouter、OpenCode Go（自动附带 `x-opencode-session` 会话头）。
+    - **官方服务商与套餐**：DeepSeek、OpenAI、Claude（Anthropic 原生 `/v1/messages` 协议）、Google Gemini、Kimi（月之暗面及 Kimi Code 套餐）、智谱 GLM（及 Coding Plan / Z.ai）、通义千问（阿里百炼国内/国际及 Token Plan）、豆包（火山方舟及 Coding Plan）、MiniMax、阶跃星辰、百度千帆、腾讯混元、小米 MiMo、xAI Grok、Mistral、Groq、Perplexity、NVIDIA NIM、Together AI、Fireworks AI、Cerebras、B 站 Index-Translate 35B（免费免 Key）。
+    - **本机运行（免 Key，自动探测存活状态）**：Magpie 本机网关（`127.0.0.1:3425`，空 Key 自动补 `Bearer magpie`）、Ollama（`127.0.0.1:11434`，兼容 `/v1/models` 与 `/api/tags`）、LM Studio（`127.0.0.1:1234`）、MLX / llama.cpp（`127.0.0.1:8080`）、vLLM（`127.0.0.1:8000`），以及 macOS 已装本机智能体 CLI / ACP（Claude Code、Codex、Antigravity、Gemini CLI、Qwen Code、Kimi Code、OpenCode）。

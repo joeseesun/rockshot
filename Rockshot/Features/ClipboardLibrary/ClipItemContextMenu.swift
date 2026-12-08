@@ -51,6 +51,11 @@ struct ClipItemContextMenu: View {
       }
     }
     if ClipVisualStyle.isImage(item) {
+      Button {
+        viewModel.translateClipItem(item)
+      } label: {
+        Label(L10n.Translate.quickAccessActionTitle, systemImage: "translate")
+      }
       Button("提取图中文字并复制") {
         viewModel.extractAndCopyImageText(item)
       }
@@ -63,6 +68,12 @@ struct ClipItemContextMenu: View {
         Button("送入拼图对比工作室 (Bento)") {
           viewModel.openSelectionInBento()
         }
+      }
+    } else if viewModel.canTranslateClipItem(item) {
+      Button {
+        viewModel.translateClipItem(item)
+      } label: {
+        Label(L10n.Translate.quickAccessActionTitle, systemImage: "translate")
       }
     }
     if viewModel.canCopyAIImage(item) {

@@ -2,8 +2,12 @@
 //  PreferencesCoreTests.swift
 //  RockshotTests
 //
-//  Unit tests for persisted preferences value models.
-//
+/**
+ * [INPUT]: depends on SwiftUI, XCTest, and @testable import Rockshot
+ * [OUTPUT]: provides PreferencesCoreTests verifying preferences models, navigation contracts, AISettingsPane segmented routing, and window sizing
+ * [POS]: unit test suite for Features/Preferences in RockshotTests/Features/Preferences
+ * [PROTOCOL]: Update this header on change, then check CLAUDE.md
+ */
 
 import SwiftUI
 @testable import Rockshot
@@ -339,6 +343,47 @@ final class PreferencesCoreTests: XCTestCase {
 
     let host = PreferencesWindowController.makeHostingView(rootView: EmptyView())
     XCTAssertTrue(host.sizingOptions.isEmpty)
+  }
+
+  func testPreferencesAISection_keepsNavigationContractAndRoutesAISettingsPanes() throws {
+    let previousSection = UserDefaults.standard.object(forKey: PreferencesSection.storageKey)
+    defer {
+      if let previousSection {
+        UserDefaults.standard.set(previousSection, forKey: PreferencesSection.storageKey)
+      } else {
+        UserDefaults.standard.removeObject(forKey: PreferencesSection.storageKey)
+      }
+    }
+
+    XCTAssertEqual(PreferencesSection.ai.tabs, [.ai, .translate])
+    XCTAssertTrue(PreferencesTab.ai.isPrimary)
+    XCTAssertFalse(PreferencesTab.translate.isPrimary)
+    XCTAssertEqual(PreferencesTab.translate.section, .ai)
+
+    XCTAssertEqual(AISettingsPane.allCases, [.translate, .models, .speech])
+    XCTAssertEqual(AISettingsPane.allCases.map(\.rawValue), ["translate", "models", "speech"])
+    for pane in AISettingsPane.allCases {
+      XCTAssertFalse(pane.title.isEmpty)
+      XCTAssertEqual(pane.id, pane.rawValue)
+    }
+
+    let navigation = makeNavigationState(initialSection: .general)
+    navigation.select(.translate)
+    XCTAssertEqual(navigation.selectedSection, .ai)
+    XCTAssertEqual(AISettingsPane.pane(for: navigation.revealRequest), .translate)
+
+    navigation.reveal(tab: .ai, pane: "models")
+    XCTAssertEqual(navigation.selectedSection, .ai)
+    XCTAssertEqual(AISettingsPane.pane(for: navigation.revealRequest), .models)
+
+    navigation.reveal(tab: .ai, pane: "speech")
+    XCTAssertEqual(AISettingsPane.pane(for: navigation.revealRequest), .speech)
+
+    navigation.reveal(tab: .ai, pane: "translate")
+    XCTAssertEqual(AISettingsPane.pane(for: navigation.revealRequest), .translate)
+
+    navigation.reveal(tab: .capture, pane: "ocr")
+    XCTAssertNil(AISettingsPane.pane(for: navigation.revealRequest))
   }
 
   private func makeDefaults(

@@ -37,32 +37,48 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate {
     super.init()
   }
 
-  /// Presents the Preferences window, optionally navigating directly to a specific tab.
   func show(tab: PreferencesTab? = nil) {
     if let tab {
       PreferencesNavigationState.shared.reveal(tab: tab)
     }
 
-    // Elevate to regular app so Rockshot appears in the top-left menu bar and takes key focus
-    // Another window (the automation canvas) may have dropped the policy while ours was hidden.
     if !didElevateActivationPolicy || NSApp.activationPolicy() != .regular {
       NSApp.setActivationPolicy(.regular)
       didElevateActivationPolicy = true
       DiagnosticLogger.shared.log(.debug, .ui, "Activation policy elevated for preferences window")
     }
 
+    NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
     NSApp.activate(ignoringOtherApps: true)
 
     let window = self.window ?? makeWindow()
     self.window = window
 
     let autosaveKey = "NSWindow Frame \(Self.frameAutosaveName)"
-    if !window.isVisible, UserDefaults.standard.string(forKey: autosaveKey) == nil {
-      window.center()
+    if !window.isVisible {
+      let pointer = NSEvent.mouseLocation
+      if let cursorScreen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) }),
+         window.screen != cursorScreen || UserDefaults.standard.string(forKey: autosaveKey) == nil {
+        let visible = cursorScreen.visibleFrame
+        let size = window.frame.size
+        let origin = CGPoint(
+          x: round(visible.midX - size.width / 2),
+          y: round(visible.midY - size.height / 2)
+        )
+        window.setFrameOrigin(origin)
+      }
     }
+    window.orderFrontRegardless()
     window.makeKeyAndOrderFront(nil)
-    // 不让任何输入框或快捷键录制器抢走第一个按键。
     window.makeFirstResponder(nil)
+
+    DispatchQueue.main.async { [weak self, weak window] in
+      guard let self, let window, self.window === window else { return }
+      NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+      NSApp.activate(ignoringOtherApps: true)
+      window.orderFrontRegardless()
+      window.makeKeyAndOrderFront(nil)
+    }
   }
 
   /// Closes the Preferences window.

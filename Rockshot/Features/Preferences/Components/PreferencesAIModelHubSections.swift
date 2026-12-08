@@ -3,28 +3,22 @@
 //  Rockshot
 //
 /**
- * [INPUT]: depends on LocalASRModelManager, CloudASRConfigurationStore, AIProviderPresetCatalog, CustomOCRModelStore, AnnotateAgentCLIDetector, TranslationEngineSelection, AgentProviderSelection, and PreferencesKeys
- * [OUTPUT]: provides AITaskRoutingMatrixSection, AISpeechModelsSection, and AIProviderPresetSheet
- * [POS]: Subcast/Capwise-inspired unified AI model routing, local Qwen3-ASR / Whisper discovery & download, cloud ASR configuration, and mainstream LLM preset gallery inside Features/Preferences/Components
+ * [INPUT]: depends on LocalASRModelManager, CloudASRConfigurationStore, CustomOCRModelStore, AnnotateAgentCLIKind, TranslationEngineSelection, TranslationEngineResolver, AgentProviderSelection, and PreferencesKeys
+ * [OUTPUT]: provides AIFeatureOverrideRoutingSection, CaptionRecognizerMenuPicker, and AISpeechSettingsPaneView
+ * [POS]: SubCast-inspired per-feature AI model overrides and calm 2-card Speech & Captions sub-pane (default recognizer + offline ASR models + collapsed Cloud ASR & alignment options) inside Features/Preferences/Components
  * [PROTOCOL]: Update this header on change, then check CLAUDE.md
  */
 
 import AppKit
 import SwiftUI
 
-// ============================================================
-// MARK: - Feature-by-Feature Model Routing Matrix
-// ============================================================
-
-struct AITaskRoutingMatrixSection: View {
-  @AppStorage(PreferencesKeys.aiGlobalDefaultProvider)
-  private var globalProvider = AgentProviderSelection.automatic.persistedValue
+struct AIFeatureOverrideRoutingSection: View {
   @AppStorage(PreferencesKeys.annotateAgentProvider)
   private var assistantProvider = AgentProviderSelection.automatic.persistedValue
   @AppStorage(PreferencesKeys.videoEditorCaptionRecognizer)
   private var captionRecognizer = CaptionRecognizerSelection.automatic.persistedValue
   @AppStorage(PreferencesKeys.translateSelectedEngine)
-  private var translateEngine = TranslationEngineSelection.builtIn.persistedValue
+  private var translateEngine = TranslationEngineSelection.freeGoogle.persistedValue
   @AppStorage(PreferencesKeys.ocrSelectedModel)
   private var ocrModel = OCRModelSelection.builtIn.persistedValue
 
@@ -34,29 +28,6 @@ struct AITaskRoutingMatrixSection: View {
 
   var body: some View {
     PrefSection {
-      SettingRow(
-        title: L10n.AnnotateAI.hubGlobalDefaultTitle,
-        description: L10n.AnnotateAI.hubGlobalDefaultDescription
-      ) {
-        Picker("", selection: $globalProvider) {
-          Text(L10n.AnnotateAI.automatic).tag(AgentProviderSelection.automatic.persistedValue)
-          Text(verbatim: "Apple Intelligence").tag(AgentProviderSelection.appleIntelligence.persistedValue)
-          if !endpointStore.models.isEmpty {
-            Divider()
-            ForEach(endpointStore.models) { model in
-              Text(verbatim: model.name).tag(AgentProviderSelection.endpoint(model.id).persistedValue)
-            }
-          }
-          Divider()
-          ForEach(AnnotateAgentCLIKind.allCases) { kind in
-            Text(verbatim: kind.displayName).tag(AgentProviderSelection.cli(kind).persistedValue)
-          }
-        }
-        .labelsHidden()
-        .pickerStyle(.menu)
-        .frame(maxWidth: 230)
-      }
-
       SettingRow(title: L10n.AnnotateAI.hubTaskAssistantTitle, description: nil) {
         Picker("", selection: $assistantProvider) {
           Text(L10n.AnnotateAI.hubFollowGlobalDefault).tag(AgentProviderSelection.followGlobalDefault.persistedValue)
@@ -78,22 +49,12 @@ struct AITaskRoutingMatrixSection: View {
         .frame(maxWidth: 230)
       }
 
-      SettingRow(title: L10n.AnnotateAI.hubTaskCaptionsTitle, description: nil) {
-        CaptionRecognizerMenuPicker(
-          selection: $captionRecognizer,
-          localModels: localASR.models,
-          cloudStore: cloudASR,
-          endpoints: endpointStore.models
-        )
-        .frame(maxWidth: 230)
-      }
-
       SettingRow(title: L10n.AnnotateAI.hubTaskTranslateTitle, description: nil) {
-        Picker("", selection: $translateEngine) {
+        Picker("", selection: translateEngineBinding) {
           Text(L10n.AnnotateAI.hubFollowGlobalDefault).tag(TranslationEngineSelection.followGlobalDefault.persistedValue)
-          Text(L10n.Translate.settingsAppleTileTitle).tag(TranslationEngineSelection.builtIn.persistedValue)
-          Text(L10n.Translate.settingsFreeGoogleTitle).tag(TranslationEngineSelection.freeGoogle.persistedValue)
-          Text(L10n.Translate.settingsFreeBilibiliTitle).tag(TranslationEngineSelection.freeBilibili.persistedValue)
+          Text(L10n.Translate.settingsOptionFreeGoogleRecommended).tag(TranslationEngineSelection.freeGoogle.persistedValue)
+          Text(L10n.Translate.settingsOptionFreeBilibiliZeroKey).tag(TranslationEngineSelection.freeBilibili.persistedValue)
+          Text(L10n.Translate.settingsOptionAppleSystem).tag(TranslationEngineSelection.builtIn.persistedValue)
           if !endpointStore.models.isEmpty {
             Divider()
             ForEach(endpointStore.models) { model in
@@ -124,11 +85,31 @@ struct AITaskRoutingMatrixSection: View {
         .pickerStyle(.menu)
         .frame(maxWidth: 230)
       }
+
+      SettingRow(title: L10n.AnnotateAI.hubTaskCaptionsTitle, description: nil) {
+        CaptionRecognizerMenuPicker(
+          selection: $captionRecognizer,
+          localModels: localASR.models,
+          cloudStore: cloudASR,
+          endpoints: endpointStore.models
+        )
+        .frame(maxWidth: 230)
+      }
     } header: {
-      Text(L10n.AnnotateAI.hubRoutingSection)
+      Text(L10n.Translate.aiFeatureOverrideCardTitle)
     } footer: {
       AISettingsFooter(text: L10n.AnnotateAI.hubRoutingFooter)
     }
+  }
+
+  private var translateEngineBinding: Binding<String> {
+    Binding(
+      get: { translateEngine },
+      set: { newValue in
+        translateEngine = newValue
+        TranslationEngineResolver().store(TranslationEngineSelection(persistedValue: newValue))
+      }
+    )
   }
 }
 
@@ -176,11 +157,7 @@ struct CaptionRecognizerMenuPicker: View {
   }
 }
 
-// ============================================================
-// MARK: - Local Qwen3-ASR / Whisper & Cloud ASR Hub
-// ============================================================
-
-struct AISpeechModelsSection: View {
+struct AISpeechSettingsPaneView: View {
   @AppStorage(PreferencesKeys.videoEditorCaptionRecognizer)
   private var captionRecognizer = CaptionRecognizerSelection.automatic.persistedValue
   @AppStorage(PreferencesKeys.asrAlignWordsEnabled)
@@ -190,8 +167,38 @@ struct AISpeechModelsSection: View {
 
   @ObservedObject private var localASR = LocalASRModelManager.shared
   @ObservedObject private var cloudASR = CloudASRConfigurationStore.shared
+  @ObservedObject private var endpointStore = CustomOCRModelStore.shared
 
   var body: some View {
+    VStack(alignment: .leading, spacing: 20) {
+      defaultRecognizerCard
+      localOfflineModelsCard
+      advancedDisclosure
+    }
+    .task {
+      localASR.refreshIfNeeded()
+    }
+  }
+
+  private var defaultRecognizerCard: some View {
+    PrefSection(L10n.Translate.speechDefaultCardTitle) {
+      SettingRow(
+        title: L10n.Translate.speechDefaultRecognizerTitle,
+        description: L10n.Translate.speechDefaultRecognizerSubtitle,
+        descriptionStyle: .subtitle
+      ) {
+        CaptionRecognizerMenuPicker(
+          selection: $captionRecognizer,
+          localModels: localASR.models,
+          cloudStore: cloudASR,
+          endpoints: endpointStore.models
+        )
+        .frame(maxWidth: 240)
+      }
+    }
+  }
+
+  private var localOfflineModelsCard: some View {
     PrefSection {
       ForEach(localASR.models) { model in
         LocalASRModelRow(
@@ -207,51 +214,12 @@ struct AISpeechModelsSection: View {
           onRemove: { localASR.removeModel(id: model.id) }
         )
       }
-
-      SettingRow(
-        title: L10n.AnnotateAI.hubWordAlignerTitle,
-        description: L10n.AnnotateAI.hubWordAlignerDescription
-      ) {
-        Toggle("", isOn: $alignWordsEnabled)
-          .labelsHidden()
-          .toggleStyle(.switch)
-          .controlSize(.small)
-      }
-
-      SettingRow(
-        title: L10n.AnnotateAI.hubMirrorFirstTitle,
-        description: L10n.AnnotateAI.hubMirrorFirstDescription
-      ) {
-        Toggle("", isOn: $mirrorFirstEnabled)
-          .labelsHidden()
-          .toggleStyle(.switch)
-          .controlSize(.small)
-      }
-
-      Divider()
-        .padding(.vertical, 4)
-
-      Text(L10n.AnnotateAI.hubCloudASRSubheader)
-        .font(.system(size: 11, weight: .semibold))
-        .foregroundStyle(.secondary)
-        .padding(.top, 2)
-
-      ForEach(CloudASRProviderPreset.presets) { preset in
-        CloudASRProviderRow(
-          preset: preset,
-          store: cloudASR,
-          isActive: captionRecognizer == CaptionRecognizerSelection.cloudProvider(preset.id).persistedValue,
-          onSelect: {
-            captionRecognizer = CaptionRecognizerSelection.cloudProvider(preset.id).persistedValue
-          }
-        )
-      }
     } header: {
-      AISettingsSectionHeader(title: L10n.AnnotateAI.hubSpeechSection) {
+      AISettingsSectionHeader(title: L10n.Translate.speechLocalModelsCardTitle) {
         if localASR.isScanning {
           ProgressView().controlSize(.small)
         }
-        Button(L10n.AnnotateAI.hubRescanModels) {
+        Button(L10n.Translate.speechRescanButton) {
           localASR.rescan(force: true)
         }
         .buttonStyle(.borderless)
@@ -261,8 +229,40 @@ struct AISpeechModelsSection: View {
     } footer: {
       AISettingsFooter(text: L10n.AnnotateAI.hubSpeechFooter)
     }
-    .task {
-      localASR.refreshIfNeeded()
+  }
+
+  private var advancedDisclosure: some View {
+    PrefAdvancedDisclosure(title: L10n.Translate.speechAdvancedDisclosureTitle) {
+      PrefSection(L10n.Translate.speechCloudCardTitle) {
+        ForEach(CloudASRProviderPreset.presets) { preset in
+          CloudASRProviderRow(
+            preset: preset,
+            store: cloudASR,
+            isActive: captionRecognizer == CaptionRecognizerSelection.cloudProvider(preset.id).persistedValue,
+            onSelect: {
+              captionRecognizer = CaptionRecognizerSelection.cloudProvider(preset.id).persistedValue
+            }
+          )
+        }
+      }
+
+      PrefSection(L10n.Translate.speechOptionsCardTitle) {
+        SettingRow(
+          title: L10n.AnnotateAI.hubWordAlignerTitle,
+          description: L10n.AnnotateAI.hubWordAlignerDescription
+        ) {
+          Toggle("", isOn: $alignWordsEnabled)
+            .labelsHidden()
+        }
+
+        SettingRow(
+          title: L10n.AnnotateAI.hubMirrorFirstTitle,
+          description: L10n.AnnotateAI.hubMirrorFirstDescription
+        ) {
+          Toggle("", isOn: $mirrorFirstEnabled)
+            .labelsHidden()
+        }
+      }
     }
   }
 
@@ -518,205 +518,5 @@ private struct CloudASRProviderRow: View {
       }
       isTesting = false
     }
-  }
-}
-
-// ============================================================
-// MARK: - Mainstream Provider Preset Sheet
-// ============================================================
-
-struct AIProviderPresetSheet: View {
-  @Environment(\.dismiss) private var dismiss
-  @ObservedObject private var endpointStore = CustomOCRModelStore.shared
-
-  @State private var selectedPreset: AIProviderPreset = AIProviderPresetCatalog.presets[0]
-  @State private var displayName: String = AIProviderPresetCatalog.presets[0].name
-  @State private var baseURL: String = AIProviderPresetCatalog.presets[0].baseURL
-  @State private var modelID: String = AIProviderPresetCatalog.presets[0].defaultModel
-  @State private var apiKey: String = ""
-  @State private var fetchedModels: [String] = []
-  @State private var isFetchingModels = false
-  @State private var statusMessage: String?
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      HStack {
-        Image(systemName: "cpu")
-          .foregroundStyle(Color.accentColor)
-        Text(L10n.AnnotateAI.hubPresetsButton)
-          .font(.headline)
-        Spacer()
-      }
-
-      HStack(alignment: .top, spacing: 16) {
-        ScrollView {
-          VStack(alignment: .leading, spacing: 10) {
-            ForEach(AIProviderPresetGroup.allCases) { group in
-              Text(verbatim: group.rawValue)
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .padding(.top, 4)
-
-              ForEach(AIProviderPresetCatalog.presets.filter { $0.group == group }) { preset in
-                Button {
-                  selectPreset(preset)
-                } label: {
-                  HStack {
-                    Text(verbatim: preset.name)
-                      .font(.system(size: 12, weight: selectedPreset.id == preset.id ? .semibold : .regular))
-                      .lineLimit(1)
-                    Spacer()
-                  }
-                  .padding(.horizontal, 8)
-                  .padding(.vertical, 5)
-                  .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                      .fill(selectedPreset.id == preset.id ? Color.accentColor.opacity(0.16) : Color.clear)
-                  )
-                }
-                .buttonStyle(.plain)
-              }
-            }
-          }
-          .padding(4)
-        }
-        .frame(width: 205)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
-
-        VStack(alignment: .leading, spacing: 10) {
-          Text(verbatim: selectedPreset.note)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-
-          LabeledContent("Name") {
-            TextField("", text: $displayName)
-              .textFieldStyle(.roundedBorder)
-          }
-
-          LabeledContent("Base URL") {
-            TextField("", text: $baseURL)
-              .textFieldStyle(.roundedBorder)
-          }
-
-          LabeledContent("Model") {
-            VStack(alignment: .leading, spacing: 6) {
-              HStack(spacing: 6) {
-                Picker("", selection: $modelID) {
-                  ForEach(availableModelChoices, id: \.self) { m in
-                    Text(verbatim: m).tag(m)
-                  }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-
-                Button(isFetchingModels ? "…" : L10n.AnnotateAI.hubFetchModelsButton) {
-                  fetchRemoteModels()
-                }
-                .controlSize(.small)
-                .disabled(isFetchingModels)
-              }
-              TextField("Model ID", text: $modelID)
-                .textFieldStyle(.roundedBorder)
-            }
-          }
-
-          if selectedPreset.requiresKey {
-            LabeledContent("API Key") {
-              HStack(spacing: 6) {
-                SecureField(L10n.AnnotateAI.hubAPIKeyPlaceholder, text: $apiKey)
-                  .textFieldStyle(.roundedBorder)
-                if let urlStr = selectedPreset.apiKeyURL, let url = URL(string: urlStr) {
-                  Link("Get Key", destination: url)
-                    .font(.caption)
-                }
-              }
-            }
-          }
-
-          if let statusMessage {
-            Text(verbatim: statusMessage)
-              .font(.caption)
-              .foregroundStyle(.secondary)
-          }
-
-          Spacer()
-
-          HStack {
-            Button(L10n.Common.cancel) { dismiss() }
-            Spacer()
-            Button("Add Endpoint") {
-              _ = saveEndpoint(applyEverywhere: false)
-              dismiss()
-            }
-            .disabled(modelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-            Button(L10n.AnnotateAI.hubApplyEverywhereButton) {
-              _ = saveEndpoint(applyEverywhere: true)
-              dismiss()
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(modelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-          }
-        }
-      }
-    }
-    .padding(18)
-    .frame(width: 640, height: 420)
-  }
-
-  private var availableModelChoices: [String] {
-    var seen = Set<String>()
-    let merged = fetchedModels + selectedPreset.recommendedModels + [modelID]
-    return merged.filter { !$0.isEmpty && seen.insert($0).inserted }
-  }
-
-  private func selectPreset(_ preset: AIProviderPreset) {
-    selectedPreset = preset
-    displayName = preset.name
-    baseURL = preset.baseURL
-    modelID = preset.defaultModel
-    fetchedModels = []
-    statusMessage = nil
-  }
-
-  private func fetchRemoteModels() {
-    isFetchingModels = true
-    statusMessage = nil
-    let url = baseURL
-    let key = apiKey
-    Task {
-      do {
-        let list = try await AIProviderPresetCatalog.discoverModels(baseURL: url, apiKey: key)
-        fetchedModels = list
-        if let first = list.first, modelID.isEmpty { modelID = first }
-        statusMessage = "Loaded \(list.count) models from server."
-      } catch {
-        statusMessage = error.localizedDescription
-      }
-      isFetchingModels = false
-    }
-  }
-
-  private func saveEndpoint(applyEverywhere: Bool) -> CustomOCRModel {
-    let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-    let model = CustomOCRModel(
-      name: displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? selectedPreset.name : displayName,
-      baseURL: baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
-      modelIdentifier: modelID.trimmingCharacters(in: .whitespacesAndNewlines),
-      hasAPIKey: !trimmedKey.isEmpty
-    )
-    endpointStore.add(model)
-    if !trimmedKey.isEmpty {
-      try? endpointStore.setAPIKey(trimmedKey, for: model.id)
-    }
-    let stored = endpointStore.model(for: model.id) ?? model
-    if applyEverywhere {
-      AIProviderPresetCatalog.applyModelAcrossTasks(
-        model: stored,
-        preset: selectedPreset,
-        rawAPIKey: trimmedKey
-      )
-    }
-    return stored
   }
 }

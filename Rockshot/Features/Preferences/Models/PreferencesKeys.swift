@@ -2,11 +2,12 @@
 //  PreferencesKeys.swift
 //  Rockshot
 //
-//  [INPUT]: Foundation
-//  [OUTPUT]: PreferencesKeys（全局统一的 UserDefaults 键名常量）
-//  [POS]: 偏好设置与各服务模块共享的键名唯一事实源，禁止在业务代码中散落手写键字面量。
-//  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-//
+/**
+ * [INPUT]: depends on Foundation
+ * [OUTPUT]: provides PreferencesKeys (centralized UserDefaults key constants across all app modules)
+ * [POS]: single source of truth for UserDefaults key names in Features/Preferences/Models
+ * [PROTOCOL]: Update this header on change, then check CLAUDE.md
+ */
 
 import Foundation
 
@@ -67,6 +68,7 @@ enum PreferencesKeys {
   static let disabledGlobalShortcuts = "shortcuts.disabledGlobalActions"
   static let clearedGlobalShortcuts = "shortcuts.clearedGlobalActions"
   static let shortcutsOccamMigrationV1 = "shortcuts.occamMigrationV1"
+  static let shortcutsTranslatePromotedV1 = "shortcuts.translatePromotedV1"
   static let recommendedDefaultsProfileVersion = "defaults.recommendedProfileVersion"
   static let disabledAnnotateActionShortcuts = "shortcuts.disabledAnnotateActionShortcuts"
   static let disabledAnnotateToolShortcuts = "shortcuts.disabledAnnotateToolShortcuts"
@@ -165,10 +167,20 @@ enum PreferencesKeys {
   static let ocrLinkDetectionEnabled = "ocr.linkDetectionEnabled"
   static let ocrSelectedModel = "ocr.selectedModel"
   static let ocrCustomModels = "ocr.customModels"
-  /// Snip to Translate target language (BCP-47). Unset = ask on first use.
-  static let translateTargetLanguage = "translate.targetLanguage"
-  /// Snip to Translate engine: `builtin` (Apple Translation), `custom:<uuid>` or `cli:<kind>`.
-  static let translateSelectedEngine = "translate.selectedEngine"
+  /// Snip to Translate primary language (`"system"` or BCP-47 identifier).
+  nonisolated static let translatePrimaryLanguage = "translate.primaryLanguage"
+  /// Snip to Translate secondary language (BCP-47 identifier, default `"en"`).
+  nonisolated static let translateSecondaryLanguage = "translate.secondaryLanguage"
+  /// Snip to Translate target language (BCP-47). Empty/unset = auto bidirectional (`primary ⇄ secondary`).
+  nonisolated static let translateTargetLanguage = "translate.targetLanguage"
+  /// Snip to Translate primary engine: `free:google` (default), `free:bilibili`, `builtin`, `global`, `custom:<uuid>` or `cli:<kind>`.
+  nonisolated static let translateSelectedEngine = "translate.selectedEngine"
+  /// Parallel active engines for Bob-style multi-service comparison (`[String]` of persisted engine values).
+  nonisolated static let translateEnabledEngines = "translate.enabledEngines"
+  /// One-time migration marker moving untouched legacy `builtin` default to zero-config `free:google`.
+  nonisolated static let translateMigratedDefaultToFreeGoogleV1 = "translate.migratedDefaultToFreeGoogle.v1"
+  /// Remembers whether the collapsible Original Text editor on the floating translation card is expanded.
+  nonisolated static let translateCardShowsOriginal = "translate.card.showsOriginal"
   // Per-CLI translation model override: `translate.cli.<kind>.model` (TranslationAgentCLISettings).
 
   // Floating Screenshot (Quick Access)
@@ -251,6 +263,8 @@ enum PreferencesKeys {
   nonisolated static let cloudASRConfigurations = "asr.cloudConfigurations"
   /// Unified global default AI model selection (`automatic`, `apple`, `endpoint:<uuid>`, `cli:<kind>`).
   nonisolated static let aiGlobalDefaultProvider = "ai.globalDefaultProvider"
+  /// Last selected segmented sub-pane in Settings › AI & Translate (`translate`, `models`, `speech`).
+  nonisolated static let aiSelectedPane = "preferences.ai.selectedPane"
 
   // Mouse Highlight Customization
   static let mouseHighlightSize = "recording.mouseHighlight.size"

@@ -14,7 +14,7 @@
   <a href="https://rockshot.qiaomu.ai"><img alt="官方网站" src="https://img.shields.io/badge/%E5%AE%98%E7%BD%91-rockshot.qiaomu.ai-111827?style=flat-square" /></a>
   <img alt="平台支持" src="https://img.shields.io/badge/macOS-13%2B%20(Apple%20Silicon%20%2B%20Intel)-111827?style=flat-square" />
   <img alt="Apple 公证" src="https://img.shields.io/badge/Apple-Developer%20ID%20%2B%20Notarized-0F766E?style=flat-square" />
-  <a href="https://github.com/joeseesun/rockshot-windows/releases"><img alt="Windows 版" src="https://img.shields.io/badge/Windows-10%2F11%20v0.5.5-334155?style=flat-square" /></a>
+  <a href="https://github.com/joeseesun/rockshot-windows/releases"><img alt="Windows 版" src="https://img.shields.io/badge/Windows-10%2F11%20v0.6.0-334155?style=flat-square" /></a>
   <a href="LICENSE"><img alt="开源协议" src="https://img.shields.io/badge/License-BSD--3--Clause-475569?style=flat-square" /></a>
 </p>
 
@@ -56,7 +56,8 @@
 | **结构化 OCR / 取色 / 抠图 / 标尺** | 框选表格直接还原行列粘进飞书/Excel/Markdown；框选代码自动去行号保缩进；Snipaste 式实时放大镜取色（`X` 切格式 / `C` 即拷即退）、主体抠图、像素级标尺 |
 | **剪贴板融合面板与防膨胀护栏** | 文本/链接/代码/颜色/图片/音视频/文件自动分类（截图历史彻底合一，零悬停抖动卡片）；斜杠秒筛与即敲即算/净链/脱敏灵动动作；连续粘贴栈；全量/轻量/按需三档采集模式、配额与按应用过滤图片，支持任意图片直接拖进拼图/切图/画布 |
 | **标注美化与多图同画布拼接** | 25 款丝绸流体渐变与默认四边等宽自动平衡留白、macOS/Arc 窗口顶栏外框、一键隐私脱敏与聊天头像昵称打码、原位擦字重写、焦点放大卡，支持多图拖入与「从剪贴板添加拼接图片」同画布自由排布 |
-| **AI 标注与一键发送 AI** | 编辑器内 `⌘K` 一句话调用本机 Apple Intelligence / OpenAI 兼容接口 / Claude Code / Codex 动手标注；卡片右键一键发给桌面 AI 应用 |
+| **AI 标注、一键发送 AI 与 38 套模型预设** | 编辑器内 `⌘K` 一句话调用本机 Apple Intelligence / 38 套云端与本机免 Key 模型（DeepSeek、词元跳动、硅基流动、OpenRouter、OpenCode Go、Claude Anthropic、Ollama、Magpie、LM Studio、MLX 等）/ Claude Code / Codex 动手标注；卡片右键一键发给桌面 AI 应用 |
+| **Bob 式悬浮截图翻译（`⌥⇧2`）** | 即用即走悬浮窗（点外部自动收起、`⌘P` 钉住置顶、`⌘R` 重截、`⌘↩` 复制并关闭）；默认中英自动双向互译，支持 PDF 断行合并（`⌘⇧J`）、自然神经语音朗读译文与多引擎并排对照；快速访问卡片、钉图（`T`）与剪贴板右键均可一键唤起 |
 | **长图语义切片与 Bento 拼图（`⌥⇧B`）** | 原生浅/深色自适应工作室，内置最近剪贴板快选胶片条与画廊选择器；长截图按小红书 `3:4`、`4:5`、`1:1`、`16:9` 零断行切片（左侧切线图点击跳页）；6 种矢量示意 Bento / 前后对比版式 |
 | **防翻车录屏与弹簧运镜剪辑** | 录前实时摄像头画中画预览与磁吸摆放、麦克风电平监测、静音提醒；录后自带弹簧跟随鼠标运镜、动态模糊与本机双语字幕 |
 | **无头 CLI 与极致内存表现** | 默认就绪 `~/.local/bin/rockshot`，支持无遮挡截窗口、丝绸美化与 OCR 步骤标注；Vision OCR 子进程隔离闲置 10s 自动归还约 `135MB` 权重内存 |
@@ -74,7 +75,7 @@
    - **逐项开启权限**：点击按钮自动跳转到对应系统设置页，并浮出可直接拖入列表的 Rockshot 图标；
    - **默认即用**：开机自启、`~/.local/bin/rockshot` 命令行符号链接与 Sparkle 后台增量自动更新开箱即配好。
 
-> **Windows 10/11（64 位）同步版本（v0.5.5）**：可前往 [joeseesun/rockshot-windows/releases](https://github.com/joeseesun/rockshot-windows/releases) 下载独立安装包，已同步支持区域/全屏/窗口/滚动长截图（含无闪烁全屏双对比光学引导线、手术刀级双描边镂空靶环准星与无色相 8× 放大镜）、防翻车录屏（MP4/GIF）、标注与 3D 样机、长图切片与 Bento 拼图工作室（含 `Ctrl+Alt+Shift+B` 快捷键与剪贴板选图）、超级钉图（含边框美化、最小 5% 缩放、Hover 顶部移动控制条与三档响应式精简控件、右侧堆叠暂存架与一键 OCR 划词）、结构化表格/代码 OCR、截图翻译、连续粘贴栈与剪贴板防膨胀护栏，且与 Mac 版共享同一套 `config.toml` 配置契约。
+> **Windows 10/11（64 位）同步版本（v0.6.0）**：可前往 [joeseesun/rockshot-windows/releases](https://github.com/joeseesun/rockshot-windows/releases) 下载独立安装包，已同步支持区域/全屏/窗口/滚动长截图（含无闪烁全屏双对比光学引导线、手术刀级双描边镂空靶环准星与无色相 8× 放大镜）、防翻车录屏（MP4/GIF）、标注与 3D 样机、长图切片与 Bento 拼图工作室（含 `Ctrl+Alt+Shift+B` 快捷键与剪贴板选图）、超级钉图（含边框美化、最小 5% 缩放、Hover 顶部移动控制条与三档响应式精简控件、右侧堆叠暂存架、一键 OCR 划词与 `T` 翻译）、结构化表格/代码 OCR、**Bob 式悬浮截图翻译（`Alt+Shift+2` 自动双向互译、自然神经语音朗读、多服务对照与 38 套云端/本机免 Key 模型预设）**、连续粘贴栈与剪贴板防膨胀护栏，且与 Mac 版共享同一套 `config.toml` 配置契约。
 
 <details>
 <summary><strong>从源码构建 / 卸载与权限重置命令</strong></summary>
@@ -149,7 +150,7 @@ curl -fsSL https://raw.githubusercontent.com/joeseesun/rockshot/master/reset-per
 <img src="docs/assets/settings-ai.webp" width="760" alt="AI 与翻译设置" />
 
 - **自然语言驱动画布（`⌘K`）**：在标注编辑器按下 `⌘K`，输入诸如「圈出登录按钮，给三个操作步骤编号，把邮箱打码」，AI 直接调用 Rockshot 原生标注工具完成绘制——生成的每一处都是普通可编辑图层，一句话对应一步 `⌘Z` 撤销。
-- **多端模型自由接入**：支持本机 **Apple Intelligence**、任意 **OpenAI 兼容接口**，或自动探测本机已安装的 **Claude Code、Codex、OpenCode** 代理 CLI。
+- **全生态 38 套云端与本机模型预设 + 渐进披露三栏设置**：除本机 **Apple Intelligence** 与自动探测的 **Claude Code、Codex、OpenCode、Gemini CLI、Kimi CLI、Qwen CLI、Antigravity** 外，内置 **词元跳动、硅基流动、OpenRouter、OpenCode Go** 4 大聚合中转，**DeepSeek、OpenAI、原生 Claude Anthropic、Google Gemini、Kimi / Kimi Code、智谱 GLM / Coding Plan、通义千问 / 百炼、豆包火山方舟、MiniMax、Groq、B 站 Index-Translate** 等 27+ 服务商，以及 **Magpie、Ollama、LM Studio、MLX / llama.cpp、vLLM** 5 套本机免 Key 服务（实时端口探测与一键拉取模型列表）；所有配置按「截图翻译 · AI 模型 · 语音字幕」三栏渐进披露，普通用户开箱零配置，进阶玩法按需展开。
 - **一键发送到桌面 AI**：在截图快速访问卡片或剪贴板面板右键选择「发送到 AI」，自动发现本机已装的 **Claude、ChatGPT、Antigravity、Cursor、Cherry Studio、Windsurf、豆包**，将图片智能压缩至 `≤1568px` 唤起目标应用并自动粘贴（终端 Agent CLI 支持一键复制 `@路径`）。
 
 ### 6. 长图语义切片与 Bento 拼图工作室
@@ -167,8 +168,9 @@ curl -fsSL https://raw.githubusercontent.com/joeseesun/rockshot/master/reset-per
 - **Studio 弹簧运镜与丝滑光标**：「跟随鼠标」自动平滑光标轨迹并配合点击推进镜头、叠加自然动态模糊，背景留白与圆角与截图美化保持同一视觉体系。
 - **本机双语字幕**：离线语音识别生成时间轴字幕，一键翻译为中外双语，内置四套字幕样式与霞鹜文楷/思源黑体等开源字体，预览画面中直接拖拽摆放。
 
-### 9. 截图翻译（`⌥⇧2`）
-- 遇到外文界面或报错，按 `⌥⇧2` 框选文字即刻在悬浮卡片中展示译文，**不污染当前剪贴板**；支持 Apple 系统翻译、OpenAI 兼容接口或本机代理 CLI。
+### 9. Bob 式悬浮截图翻译（`⌥⇧2`）
+- **即用即走悬浮卡片**：遇到外文界面、PDF 论文或报错，按 `⌥⇧2` 框选文字即刻在光标旁弹出悬浮译文卡，**不污染当前剪贴板**（保留 `⇧⌘2` 为纯 OCR 直拷）；点击外部窗口自动收起，按 `⌘P` 钉住置顶对照、`⌘R` 重新框选、`⌘↩` 一键复制译文并关闭；快速访问卡片（`⌘T`）、超级钉图（`T`）与剪贴板条目右键均可直接发起翻译。
+- **自动双向互译与多引擎对照**：默认开启 `跟随系统（简体中文）⇄ English` 双向自动互译（中文自动译英、外文自动译中，卡片内临时切换目标语不覆盖全局默认，同语种智能引导切换）；内置 `合并换行`（`⌘⇧J`）一键修复 PDF 硬回车断句，支持流式 **自然神经人声朗读译文**（原文朗读独立收纳于原文抽屉），并可同时勾选免费 Web 翻译、Apple 翻译、38 套云端/本机大模型与 Agent CLI 并排对照。
 
 ### 10. 快速访问悬浮卡与超级钉图
 - **快速访问卡片**：截完在屏幕角落浮出轻量卡片，悬停即按 `⌘C` 复制、`⌘S` 保存、`⌘E` 编辑、`⌘U` 上传、`⌘P` 钉图、`⌘⌫` 删除，或直接拖进微信、飞书、邮件与 Finder。
@@ -344,7 +346,7 @@ Most of the time, the screenshot you just took and the snippet of code, URL, or 
 - **Zoom Callout Cards, 3D Mockups & Multi-image Combine**: Magnify UI details into rounded zoom cards, measure distances (`U`), apply 3D perspective mockups, or stitch multiple images.
 
 ### 5. AI Markup (`⌘K`) & One-Click Send to AI Apps
-- **Natural-language canvas editing**: Press `⌘K` in the Annotate or Video editor and type *"circle the Sign in button, number the three steps, blur the email"*. The agent uses Rockshot's native tools so every output is a standard, selectable annotation with single-step `⌘Z` undo. Supports on-device **Apple Intelligence**, **OpenAI-compatible endpoints**, and local **Claude Code, Codex, and OpenCode** CLIs.
+- **Natural-language canvas editing**: Press `⌘K` in the Annotate or Video editor and type *"circle the Sign in button, number the three steps, blur the email"*. The agent uses Rockshot's native tools so every output is a standard, selectable annotation with single-step `⌘Z` undo. Supports on-device **Apple Intelligence**, **38 built-in cloud & key-free local model presets** (`TokenDance`, `SiliconFlow`, `OpenRouter`, `OpenCode Go`, `DeepSeek`, `OpenAI`, native `Anthropic Claude`, `Gemini`, `Kimi`, `GLM`, `Qwen`, `Doubao`, `Ollama`, `Magpie`, `LM Studio`, `MLX`, `vLLM` with live port probing & `/v1/models` discovery), and local **Claude Code, Codex, OpenCode, Gemini, Kimi, and Qwen** CLIs—all organized in a calm, progressive 3-tab **AI & Translate** settings hub.
 - **Send to AI Desktop Apps**: Right-click any Quick Access card or clipboard item and pick **Send to AI** to downscale (`≤1568px`), activate **Claude, ChatGPT, Antigravity, Cursor, Cherry Studio, or Windsurf**, and paste automatically (or copy `@path` for terminal agents).
 
 ### 6. Long-Image Semantic Slicer & Bento Studio (`⌥⇧B`)
@@ -359,8 +361,9 @@ Most of the time, the screenshot you just took and the snippet of code, URL, or 
 ### 8. Video Editor (Spring Camera & Bilingual Captions)
 - Trim segments, add zoom and speed ramps, enable **Follow Mouse** spring camera tracking with smooth cursor paths and motion blur, and generate on-device speech-to-text **bilingual captions** in 4 customizable styles.
 
-### 9. Snip to Translate (`⌥⇧2`)
-- Draw around any on-screen foreign text to view instant translations in a floating card without overwriting your clipboard, powered by Apple Translation, OpenAI-compatible APIs, or local agent CLIs.
+### 9. Bob-Style Floating Screenshot Translation (`⌥⇧2`)
+- **Ephemeral floating translation window**: Draw around any on-screen text (`⌥⇧2`, or press `⌘T` / `T` on Quick Access cards, Super Pins, and Clipboard items) to read instant translations in a cursor-anchored floating card without overwriting your clipboard (leaving `⇧⌘2` untouched for silent OCR copy). Click outside to auto-dismiss, or press `⌘P` to pin on top, `⌘R` to re-snip, and `⌘↩` to copy & close.
+- **Bidirectional auto-pair, PDF line merger & neural TTS**: Automatically translates between your **Primary ⇄ Secondary** languages (`System Language ⇄ English` by default) with interactive target-language guidance, one-click `Merge Line Breaks` (`⌘⇧J`) for hard-wrapped PDFs, natural streaming **Neural TTS** reading the translation result, and parallel multi-engine comparison cards across zero-key web translation, Apple Translation, 38 cloud/local LLM presets, and local agent CLIs.
 
 ### 10. Quick Access Cards, Super Pins & Right-Edge Pin Shelf
 - Act immediately after capture (`⌘C` copy, `⌘S` save, `⌘E` edit, `⌘U` upload, `⌘P` pin, or drag-and-drop).

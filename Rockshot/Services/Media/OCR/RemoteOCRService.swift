@@ -2,8 +2,12 @@
 //  RemoteOCRService.swift
 //  Rockshot
 //
-//  OpenAI-compatible chat-completions OCR provider for custom endpoints.
-//
+/**
+ * [INPUT]: depends on AppKit, Foundation, CustomOCRModel, OCRKeychainStoring, URLSessionProtocol, and OpenAICompatibleChatClient
+ * [OUTPUT]: provides RemoteOCRError and RemoteOCRProvider (remote vision OCR and endpoint latency probe across OpenAI-compatible and Anthropic Messages endpoints)
+ * [POS]: remote OCR execution adapter in Services/Media/OCR; encodes cropped CGImages as base64 JPEG and routes through OpenAICompatibleChatClient
+ * [PROTOCOL]: Update this header on change, then check CLAUDE.md
+ */
 
 import AppKit
 import Foundation
@@ -89,8 +93,10 @@ struct RemoteOCRProvider: OCRProvider {
 
   @discardableResult
   private func performCompletion(image: CGImage, prompt: String) async throws -> String {
-    // Fail fast before the JPEG work; the client validates the URL again.
-    guard Self.endpointURL(forBaseURL: model.baseURL) != nil else {
+    guard OpenAICompatibleChatClient.endpointURL(
+      forBaseURL: model.baseURL,
+      protocolKind: model.effectiveProtocolKind
+    ) != nil else {
       throw RemoteOCRError.invalidBaseURL
     }
     // JPEG + base64 encoding of a full screenshot is CPU-heavy; keep it off the main actor.

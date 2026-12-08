@@ -160,6 +160,12 @@ struct QuickAccessPinWindowView: View {
       }
 
       Button {
+        onSuperPinCommand(.translateText)
+      } label: {
+        Label(L10n.Translate.superPinTranslateHelp, systemImage: "translate")
+      }
+
+      Button {
         state.resetZoom()
       } label: {
         Label(L10n.QuickAccess.fitPinnedWindow, systemImage: "arrow.down.right.and.arrow.up.left")
@@ -369,6 +375,19 @@ struct QuickAccessPinWindowView: View {
         isExcluded: isRevealed
       )
 
+      interactiveRegion(
+        QuickAccessPinChromeButton(
+          systemName: "translate",
+          help: L10n.Translate.superPinTranslateHelp,
+          isRevealed: isRevealed,
+          diameter: buttonDiameter,
+          iconSize: iconSize
+        ) {
+          onSuperPinCommand(.translateText)
+        },
+        isExcluded: isRevealed
+      )
+
       if !isCompact {
         moveBarGripDots(isRevealed: isRevealed, isCompact: false)
       }
@@ -439,6 +458,12 @@ struct QuickAccessPinWindowView: View {
         onSuperPinCommand(.toggleLiveText)
       } label: {
         Label(L10n.SuperPin.liveTextToggle, systemImage: "text.viewfinder")
+      }
+
+      Button {
+        onSuperPinCommand(.translateText)
+      } label: {
+        Label(L10n.Translate.superPinTranslateHelp, systemImage: "translate")
       }
 
       Button {

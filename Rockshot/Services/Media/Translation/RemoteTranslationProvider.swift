@@ -2,13 +2,15 @@
 //  RemoteTranslationProvider.swift
 //  Rockshot
 //
-//  Translates text through a remote engine: a custom OpenAI-compatible endpoint
-//  or an agent CLI.
-//
+/**
+ * [INPUT]: depends on Foundation, OpenAICompatibleChatClient, AgentCLITextRunner, FreeWebTranslator, BilibiliIndexTranslator, CustomOCRModel, and TranslationLanguage
+ * [OUTPUT]: provides TranslationPromptCompleter and RemoteTranslationProvider (with optional sourceAppName context injection for UI/technical term accuracy)
+ * [POS]: remote translation execution adapter in Services/Media/Translation; translates text via Google Free, Index-Translate 35B, OpenAI-compatible endpoints, or Agent CLIs
+ * [PROTOCOL]: Update this header on change, then check CLAUDE.md
+ */
 
 import Foundation
 
-/// Sends one prompt to a remote engine and returns its text reply.
 struct TranslationPromptCompleter {
   let complete: @MainActor (String) async throws -> String
   private let completeWithSystem: (@MainActor (_ system: String, _ user: String, _ fallbackPrompt: String) async throws -> String)?
@@ -106,7 +108,11 @@ struct RemoteTranslationProvider {
     directEngine = nil
   }
 
-  func translate(_ text: String, to target: TranslationLanguage) async throws -> String {
+  func translate(
+    _ text: String,
+    to target: TranslationLanguage,
+    sourceAppName: String? = nil
+  ) async throws -> String {
     if directEngine == .freeGoogle {
       let translated = try await FreeWebTranslator.translateSingle(text, targetLanguage: target.identifier)
         .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -114,9 +120,9 @@ struct RemoteTranslationProvider {
       return translated
     }
     let content = try await completer.complete(
-      system: Self.systemInstruction(target: target),
+      system: Self.systemInstruction(target: target, sourceAppName: sourceAppName),
       user: text,
-      fallbackPrompt: Self.prompt(text: text, target: target)
+      fallbackPrompt: Self.singleMessageFallbackPrompt(text: text, target: target, sourceAppName: sourceAppName)
     )
     let translated = Self.stripWrapperTags(from: content)
     guard !translated.isEmpty else {
@@ -125,18 +131,19 @@ struct RemoteTranslationProvider {
     return translated
   }
 
-  static func systemInstruction(target: TranslationLanguage) -> String {
-    """
-    Translate the user's text into \(target.englishName) (\(target.identifier)). \
+  static func systemInstruction(target: TranslationLanguage, sourceAppName: String? = nil) -> String {
+    let appHint = normalizedAppHint(sourceAppName)
+    return """
+    Translate the user's text into \(target.englishName) (\(target.identifier)).\(appHint) \
     Keep the original line breaks and paragraph structure. \
     Output only the translation, with no explanation, no quotes, and no tags.
     """
   }
 
-  /// Fallback single-message prompt for endpoints that reject the `system` role or CLI runners.
-  static func prompt(text: String, target: TranslationLanguage) -> String {
-    """
-    Translate the text between <text> tags into \(target.englishName) (\(target.identifier)). \
+  static func singleMessageFallbackPrompt(text: String, target: TranslationLanguage, sourceAppName: String? = nil) -> String {
+    let appHint = normalizedAppHint(sourceAppName)
+    return """
+    Translate the text between <text> tags into \(target.englishName) (\(target.identifier)).\(appHint) \
     Keep the original line breaks and paragraph structure. \
     Output only the translation, with no explanation, no quotes, and no tags.
 
@@ -146,7 +153,14 @@ struct RemoteTranslationProvider {
     """
   }
 
-  /// Strips accidental `<text>...</text>` wrapper tags if echoed by a model.
+  private static func normalizedAppHint(_ sourceAppName: String?) -> String {
+    guard let trimmed = sourceAppName?.trimmingCharacters(in: .whitespacesAndNewlines),
+          !trimmed.isEmpty else {
+      return ""
+    }
+    return " The text was captured from \(trimmed); translate UI labels and technical terms accurately for that context."
+  }
+
   static func stripWrapperTags(from raw: String) -> String {
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     let lower = trimmed.lowercased()

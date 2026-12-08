@@ -88,7 +88,7 @@ struct QuickAccessSwipeResolver: Equatable {
 
   private func hidesCard(after action: QuickAccessActionKind) -> Bool {
     switch action {
-    case .dismiss, .delete:
+    case .dismiss, .delete, .translate:
       return true
     case .pinToScreen, .edit:
       return hideCardWhenWindowOpen

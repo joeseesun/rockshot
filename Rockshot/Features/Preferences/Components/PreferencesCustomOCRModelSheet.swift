@@ -2,23 +2,29 @@
 //  PreferencesCustomOCRModelSheet.swift
 //  Rockshot
 //
-//  Add/edit sheet for custom OpenAI-compatible OCR endpoints.
-//
+/**
+ * [INPUT]: depends on SwiftUI, CustomOCRModelStore, CustomOCRModel, EndpointProtocolKind, AIProviderPresetCatalog, RemoteOCRProvider, OCRKeychainStore, and L10n
+ * [OUTPUT]: provides PreferencesCustomOCRModelSheet (add/edit sheet for custom OpenAI-compatible & Anthropic Messages endpoints with 1-click SubCast/Capwise preset fill and live model discovery)
+ * [POS]: endpoint configuration modal inside Features/Preferences/Components; shared by Capture › OCR and Settings › Translate
+ * [PROTOCOL]: Update this header on change, then check CLAUDE.md
+ */
 
 import SwiftUI
 
-/// Add or edit a `CustomOCRModel`. A blank API key field while editing keeps
-/// the existing Keychain key; a newly typed key overwrites it on save.
 struct PreferencesCustomOCRModelSheet: View {
   let store: CustomOCRModelStore
   let editing: CustomOCRModel?
   let onDismiss: () -> Void
 
   @State private var name: String
+  @State private var protocolKind: EndpointProtocolKind
   @State private var baseURL: String
   @State private var modelIdentifier: String
   @State private var apiKey = ""
   @State private var prompt: String
+  @State private var recommendedModels: [String] = []
+  @State private var fetchedModels: [String] = []
+  @State private var isFetchingModels = false
   @State private var isTesting = false
   @State private var testSucceeded: Bool?
   @State private var testMessage: String?
@@ -29,16 +35,17 @@ struct PreferencesCustomOCRModelSheet: View {
     self.editing = editing
     self.onDismiss = onDismiss
     _name = State(initialValue: editing?.name ?? "")
+    _protocolKind = State(initialValue: editing?.effectiveProtocolKind ?? .openAICompatible)
     _baseURL = State(initialValue: editing?.baseURL ?? "")
     _modelIdentifier = State(initialValue: editing?.modelIdentifier ?? "")
     _prompt = State(initialValue: editing?.prompt ?? "")
   }
 
   var body: some View {
-    VStack(spacing: 20) {
-      VStack(spacing: 8) {
+    VStack(spacing: 16) {
+      VStack(spacing: 6) {
         Image(systemName: "server.rack")
-          .font(.system(size: 30))
+          .font(.system(size: 26))
           .foregroundColor(.accentColor)
         Text(editing == nil
           ? L10n.PreferencesCapture.ocrModelSheetAddTitle
@@ -50,9 +57,23 @@ struct PreferencesCustomOCRModelSheet: View {
           .multilineTextAlignment(.center)
       }
 
-      VStack(alignment: .leading, spacing: 12) {
-        field(L10n.PreferencesCapture.ocrModelSheetName) {
-          TextField("", text: $name)
+      presetQuickFillMenu
+
+      VStack(alignment: .leading, spacing: 11) {
+        HStack(spacing: 10) {
+          field(L10n.PreferencesCapture.ocrModelSheetName) {
+            TextField("", text: $name)
+          }
+
+          field(L10n.Translate.presetFieldProtocol) {
+            Picker("", selection: $protocolKind) {
+              Text(L10n.Translate.presetProtocolOpenAI).tag(EndpointProtocolKind.openAICompatible)
+              Text(L10n.Translate.presetProtocolAnthropic).tag(EndpointProtocolKind.anthropicMessages)
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+          }
+          .frame(width: 190)
         }
 
         field(L10n.PreferencesCapture.ocrModelSheetBaseURL) {
@@ -60,7 +81,27 @@ struct PreferencesCustomOCRModelSheet: View {
         }
 
         field(L10n.PreferencesCapture.ocrModelSheetModelIdentifier) {
-          TextField("", text: $modelIdentifier, prompt: Text(verbatim: "gpt-4o-mini"))
+          HStack(spacing: 6) {
+            TextField("", text: $modelIdentifier, prompt: Text(verbatim: "gpt-4.1-mini"))
+
+            if !availableModelChoices.isEmpty {
+              Menu {
+                ForEach(availableModelChoices, id: \.self) { item in
+                  Button(item) { modelIdentifier = item }
+                }
+              } label: {
+                Image(systemName: "chevron.up.chevron.down")
+                  .font(.system(size: 10, weight: .semibold))
+              }
+              .fixedSize()
+            }
+
+            Button(isFetchingModels ? "…" : L10n.AnnotateAI.hubFetchModelsButton) {
+              fetchModels()
+            }
+            .controlSize(.small)
+            .disabled(isFetchingModels || !Self.isValidBaseURL(baseURL))
+          }
         }
 
         field(L10n.PreferencesCapture.ocrModelSheetAPIKey) {
@@ -88,9 +129,9 @@ struct PreferencesCustomOCRModelSheet: View {
           }
           TextEditor(text: $prompt)
             .font(.system(size: 12))
-            .frame(height: 60)
+            .frame(height: 54)
             .overlay(
-              Radius.controlRect(forHeight: 60)
+              Radius.controlRect(forHeight: 54)
                 .stroke(Color(NSColor.separatorColor), lineWidth: 1)
             )
         }
@@ -146,14 +187,90 @@ struct PreferencesCustomOCRModelSheet: View {
         .disabled(!isInputValid)
       }
     }
-    .padding(24)
-    .frame(width: 420)
+    .padding(22)
+    .frame(width: 460)
   }
 
-  // MARK: - Fields
+  private var presetQuickFillMenu: some View {
+    Menu {
+      ForEach(AIProviderPresetGroup.allCases) { group in
+        Section(group.localizedTitle) {
+          ForEach(AIProviderPresetCatalog.presets.filter { $0.group == group }) { preset in
+            Button(preset.name) {
+              applyPreset(preset)
+            }
+          }
+        }
+      }
+    } label: {
+      HStack(spacing: 6) {
+        Image(systemName: "cpu")
+          .font(.system(size: 11, weight: .semibold))
+        Text(L10n.Translate.presetQuickFillMenuTitle)
+          .font(.system(size: 12, weight: .medium))
+        Spacer()
+      }
+      .frame(maxWidth: .infinity)
+    }
+    .controlSize(.small)
+  }
+
+  private var availableModelChoices: [String] {
+    var seen = Set<String>()
+    return (fetchedModels + recommendedModels).filter { !$0.isEmpty && seen.insert($0).inserted }
+  }
+
+  private func applyPreset(_ preset: AIProviderPreset) {
+    name = preset.name
+    baseURL = preset.baseURL
+    protocolKind = preset.protocolKind
+    recommendedModels = preset.recommendedModels
+    if !preset.defaultModel.isEmpty {
+      modelIdentifier = preset.defaultModel
+    }
+    fetchedModels = []
+    testSucceeded = nil
+    testMessage = nil
+    if preset.group == .local {
+      fetchModels()
+    }
+  }
+
+  private func fetchModels() {
+    guard Self.isValidBaseURL(baseURL), !isFetchingModels else { return }
+    isFetchingModels = true
+    testSucceeded = nil
+    testMessage = nil
+    let typedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    let storedKey = editing.flatMap { OCRKeychainStore().readKey(for: $0.id) }
+    let resolvedKey = typedKey.isEmpty ? storedKey : typedKey
+    let url = baseURL
+    let proto = protocolKind
+
+    Task {
+      do {
+        let list = try await AIProviderPresetCatalog.discoverModels(
+          baseURL: url,
+          apiKey: resolvedKey,
+          protocolKind: proto
+        )
+        fetchedModels = list
+        if let first = list.first,
+           modelIdentifier.isEmpty || modelIdentifier == "local-model" || modelIdentifier == "default" {
+          modelIdentifier = first
+        }
+        testSucceeded = true
+        testMessage = L10n.Translate.presetLoadedModelsCount(list.count)
+      } catch {
+        testSucceeded = false
+        testMessage = error.localizedDescription
+      }
+      isFetchingModels = false
+    }
+  }
 
   private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: 5) {
       Text(label)
         .font(.system(size: 11, weight: .medium))
         .foregroundColor(.secondary)
@@ -162,15 +279,12 @@ struct PreferencesCustomOCRModelSheet: View {
     }
   }
 
-  // MARK: - Validation
-
   private var isInputValid: Bool {
     !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       && !modelIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       && Self.isValidBaseURL(baseURL)
   }
 
-  /// Basic validation: parseable http(s) URL with a host.
   static func isValidBaseURL(_ string: String) -> Bool {
     let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let url = URL(string: trimmed),
@@ -181,7 +295,6 @@ struct PreferencesCustomOCRModelSheet: View {
     return true
   }
 
-  /// Current field values as a model, used for both saving and test probes.
   private var draftModel: CustomOCRModel {
     let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
     return CustomOCRModel(
@@ -190,12 +303,11 @@ struct PreferencesCustomOCRModelSheet: View {
       baseURL: baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
       modelIdentifier: modelIdentifier.trimmingCharacters(in: .whitespacesAndNewlines),
       prompt: trimmedPrompt.isEmpty ? nil : trimmedPrompt,
+      protocolKind: protocolKind == .openAICompatible ? nil : protocolKind,
       hasAPIKey: editing?.hasAPIKey ?? false,
       createdAt: editing?.createdAt ?? Date()
     )
   }
-
-  // MARK: - Test Connection
 
   private func testConnection() {
     guard isInputValid, !isTesting else { return }
@@ -203,8 +315,6 @@ struct PreferencesCustomOCRModelSheet: View {
     testSucceeded = nil
     testMessage = nil
 
-    // Probe with the newly typed key when present, else the stored Keychain
-    // key of the model being edited — without touching the real Keychain.
     let typedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
     let storedKey = editing.flatMap { OCRKeychainStore().readKey(for: $0.id) }
     let keychain = EphemeralOCRKeychainStore(key: typedKey.isEmpty ? storedKey : typedKey)
@@ -224,8 +334,6 @@ struct PreferencesCustomOCRModelSheet: View {
     }
   }
 
-  // MARK: - Save
-
   private func save() {
     guard isInputValid else { return }
     saveError = nil
@@ -240,15 +348,11 @@ struct PreferencesCustomOCRModelSheet: View {
       } else {
         store.update(model)
       }
-      // Only overwrite the Keychain key when the user typed a new one; a
-      // blank field while editing keeps the existing key.
       if !typedKey.isEmpty {
         try store.setAPIKey(typedKey, for: model.id)
       }
       onDismiss()
     } catch {
-      // The sheet stays open after a failed key save; roll back a fresh add
-      // so a Save retry doesn't pile up duplicate models.
       if didAdd {
         store.remove(id: model.id)
       }
@@ -257,16 +361,11 @@ struct PreferencesCustomOCRModelSheet: View {
   }
 }
 
-/// In-memory keychain used to probe a connection with unsaved credentials.
 private struct EphemeralOCRKeychainStore: OCRKeychainStoring {
   let key: String?
 
-  func readKey(for modelID: UUID) -> String? {
-    key
-  }
-
+  func readKey(for modelID: UUID) -> String? { key }
   func saveKey(_ key: String, for modelID: UUID) throws {}
-
   func deleteKey(for modelID: UUID) {}
 }
 

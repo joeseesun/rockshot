@@ -207,6 +207,7 @@ extension QuickAccessActionKind {
     case .optimize: return "optimize"
     case .beautify: return "beautify"
     case .collapseToEdge: return "collapse_to_edge"
+    case .translate: return "translate"
     }
   }
 }

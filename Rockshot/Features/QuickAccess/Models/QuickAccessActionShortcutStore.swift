@@ -36,6 +36,8 @@ final class QuickAccessActionShortcutStore: ObservableObject {
     .collapseToEdge: ShortcutConfig(keyCode: UInt32(kVK_ANSI_H), modifiers: UInt32(optionKey)),
     // ⌘B ("beautify"): only routed while a card is hovered, so it never steals Bold.
     .beautify: ShortcutConfig(keyCode: UInt32(kVK_ANSI_B), modifiers: UInt32(cmdKey)),
+    // ⌘T ("translate"): recognizes text on the hovered screenshot card and opens Bob-style translation.
+    .translate: ShortcutConfig(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(cmdKey)),
   ]
 
   @Published private(set) var shortcuts: [QuickAccessActionKind: ShortcutConfig]

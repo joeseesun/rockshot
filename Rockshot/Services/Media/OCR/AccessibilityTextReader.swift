@@ -4,8 +4,8 @@
 //
 /**
  * [INPUT]: 依赖 AppKit、ApplicationServices（AXUIElement）与 PreferencesKeys.ocrPreferAccessibilityText。
- * [OUTPUT]: 提供 AccessibilityTextReader（按 AppKit 屏幕选区直读原生控件/终端/编辑器原文，命中时返回精确无损文本）。
- * [POS]: Services/Media/OCR 的原生文本快路径。仅在用户开启偏好且已授辅助功能权限时工作，不可用或无范围映射时静默回退 Vision OCR。
+ * [OUTPUT]: 提供 AccessibilityTextReader（仅在单一原生文本编辑区/终端覆盖 ≥ 85% 选区面积时按行边界无损直读，杜绝稀疏静态标签采样漏字）。
+ * [POS]: Services/Media/OCR 的原生文本容器快路径；多控件/卡片界面一律返回 nil 交由完整截图 Vision OCR 识别。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -16,9 +16,8 @@ import Foundation
 nonisolated enum AccessibilityTextReader {
   private static let maxUnclippedCharacters = 2500
   private static let maxScannedLines = 240
+  private static let minimumSelectionCoverageRatio: CGFloat = 0.85
 
-  /// 按 AppKit 屏幕坐标（左下原点）尝试读取选区内应用原文。
-  /// 未授权、关闭开关、或目标控件不支持可读文本/范围定位时返回 nil，由调用方无缝回退 Vision OCR。
   static func extractText(inAppKitRect screenRect: CGRect, defaults: UserDefaults = .standard) -> String? {
     let enabled = defaults.object(forKey: PreferencesKeys.ocrPreferAccessibilityText) as? Bool ?? true
     guard enabled, AXIsProcessTrusted() else { return nil }
@@ -44,55 +43,38 @@ nonisolated enum AccessibilityTextReader {
 
     guard !seenElements.isEmpty else { return nil }
 
-    // 优先尝试带选区边界裁剪的文本容器（终端、Xcode、原生文本编辑区）
     for element in seenElements {
       if let clipped = extractClippedTextArea(from: element, within: axRect) {
         return clipped
       }
     }
 
-    // 次选：收集完全或大部分落在选区内的静态文本节点（按视觉行排序拼接）
-    var fragments: [(rect: CGRect, text: String)] = []
-    for element in seenElements {
-      guard let frame = axFrame(of: element), intersectsSignificantly(frame, with: axRect) else { continue }
-      guard let text = axReadableString(of: element), !text.isEmpty else { continue }
-      if text.count > maxUnclippedCharacters, !axRect.contains(frame.insetBy(dx: 4, dy: 4)) {
-        continue
-      }
-      if !fragments.contains(where: { $0.text == text && abs($0.rect.minY - frame.minY) < 4 }) {
-        fragments.append((frame, text))
-      }
-    }
-
-    guard !fragments.isEmpty else { return nil }
-    fragments.sort { lhs, rhs in
-      if abs(lhs.rect.midY - rhs.rect.midY) > max(min(lhs.rect.height, rhs.rect.height) * 0.5, 6) {
-        return lhs.rect.midY < rhs.rect.midY
-      }
-      return lhs.rect.minX < rhs.rect.minX
-    }
-
-    let joined = fragments.map(\.text).joined(separator: "\n")
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    return joined.count >= 2 ? joined : nil
+    return nil
   }
 
   // MARK: - Clipped Text Area Extraction
 
   private static func extractClippedTextArea(from element: AXUIElement, within axRect: CGRect) -> String? {
+    let selectionArea = axRect.width * axRect.height
+    guard selectionArea > 0,
+          let frame = axFrame(of: element) else { return nil }
+    let intersection = frame.intersection(axRect)
+    guard !intersection.isNull else { return nil }
+    let intersectionArea = intersection.width * intersection.height
+    guard (intersectionArea / selectionArea) >= minimumSelectionCoverageRatio else {
+      return nil
+    }
+
     guard let fullValue = axStringAttribute(element, kAXValueAttribute as CFString),
           !fullValue.isEmpty
     else { return nil }
 
-    // 若控件完整在选区内且体积合理，直接返回完整原文
-    if let frame = axFrame(of: element),
-       axRect.insetBy(dx: -8, dy: -8).contains(frame),
+    if axRect.insetBy(dx: -8, dy: -8).contains(frame),
        fullValue.count <= maxUnclippedCharacters {
       let trimmed = fullValue.trimmingCharacters(in: .newlines)
       return trimmed.count >= 2 ? trimmed : nil
     }
 
-    // 优先从可见字符范围出发，逐行查询 kAXBoundsForRangeParameterizedAttribute 精确裁切选区内行
     let visibleRange = axVisibleCharacterRange(of: element) ?? CFRange(location: 0, length: (fullValue as NSString).length)
     guard visibleRange.length > 0 else { return nil }
 
@@ -148,16 +130,6 @@ nonisolated enum AccessibilityTextReader {
   }
 
   // MARK: - AX Helpers
-
-  private static func axReadableString(of element: AXUIElement) -> String? {
-    if let value = axStringAttribute(element, kAXValueAttribute as CFString), !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      return value
-    }
-    if let title = axStringAttribute(element, kAXTitleAttribute as CFString), !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      return title
-    }
-    return nil
-  }
 
   private static func axStringAttribute(_ element: AXUIElement, _ attribute: CFString) -> String? {
     var value: CFTypeRef?
@@ -233,12 +205,5 @@ nonisolated enum AccessibilityTextReader {
       }
     }
     return points
-  }
-
-  private static func intersectsSignificantly(_ frame: CGRect, with selection: CGRect) -> Bool {
-    let intersection = frame.intersection(selection)
-    guard !intersection.isNull, frame.width > 0, frame.height > 0 else { return false }
-    let areaRatio = (intersection.width * intersection.height) / (frame.width * frame.height)
-    return areaRatio >= 0.45
   }
 }

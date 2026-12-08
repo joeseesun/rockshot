@@ -93,6 +93,7 @@ enum QuickAccessActionKind: String, CaseIterable, Codable, Hashable, Identifiabl
   case optimize
   case collapseToEdge
   case beautify
+  case translate
 
   var id: String { rawValue }
 
@@ -107,6 +108,7 @@ enum QuickAccessActionKind: String, CaseIterable, Codable, Hashable, Identifiabl
     .optimize,
     .collapseToEdge,
     .beautify,
+    .translate,
   ]
 
   static let defaultEnabledActions = Set(defaultOrder)
@@ -122,7 +124,7 @@ enum QuickAccessActionKind: String, CaseIterable, Codable, Hashable, Identifiabl
     switch self {
     case .copy, .saveOrOpen:
       return .primary
-    case .dismiss, .delete, .edit, .uploadToCloud, .pinToScreen, .optimize, .collapseToEdge, .beautify:
+    case .dismiss, .delete, .edit, .uploadToCloud, .pinToScreen, .optimize, .collapseToEdge, .beautify, .translate:
       return .corner
     }
   }
@@ -149,6 +151,8 @@ enum QuickAccessActionKind: String, CaseIterable, Codable, Hashable, Identifiabl
       return L10n.QuickAccess.collapseToEdge
     case .beautify:
       return L10n.QuickAccess.beautify
+    case .translate:
+      return L10n.Translate.quickAccessActionTitle
     }
   }
 
@@ -165,7 +169,7 @@ enum QuickAccessActionKind: String, CaseIterable, Codable, Hashable, Identifiabl
     switch self {
     case .dismiss, .delete:
       return true
-    case .copy, .saveOrOpen, .edit, .uploadToCloud, .pinToScreen, .optimize, .collapseToEdge, .beautify:
+    case .copy, .saveOrOpen, .edit, .uploadToCloud, .pinToScreen, .optimize, .collapseToEdge, .beautify, .translate:
       return false
     }
   }
@@ -200,6 +204,8 @@ enum QuickAccessActionKind: String, CaseIterable, Codable, Hashable, Identifiabl
     case .beautify:
       // 与编辑器「美化」按钮同一枚相框图标：外框是背景，里面是图。
       return "lucide.image-framed"
+    case .translate:
+      return "translate"
     }
   }
 }

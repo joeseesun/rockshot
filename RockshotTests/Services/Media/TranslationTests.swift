@@ -2,63 +2,108 @@
 //  TranslationTests.swift
 //  RockshotTests
 //
-//  Snip to Translate core: engine resolution, line segmentation, remote provider.
-//
+/**
+ * [INPUT]: depends on XCTest and @testable import Rockshot
+ * [OUTPUT]: provides TranslationEngineResolverTests, TranslationTextSegmentsTests, and RemoteTranslationProviderTests
+ * [POS]: unit test suite in RockshotTests/Services/Media verifying engine migration to free:google, multi-engine toggling, text segmentation, and remote LLM provider prompts
+ * [PROTOCOL]: Update this header on change, then check CLAUDE.md
+ */
 
 import XCTest
 @testable import Rockshot
 
 @MainActor
 final class TranslationEngineResolverTests: XCTestCase {
-  private func makeModel(id: UUID = UUID()) -> CustomOCRModel {
-    CustomOCRModel(id: id, name: "Endpoint", baseURL: "https://api.example.com", modelIdentifier: "m")
+  private func makeModel(id: UUID = UUID(), name: String = "Endpoint") -> CustomOCRModel {
+    CustomOCRModel(id: id, name: name, baseURL: "https://api.example.com", modelIdentifier: "m")
   }
 
   private func store(_ models: [CustomOCRModel], in defaults: UserDefaults) throws {
     defaults.set(try JSONEncoder().encode(models), forKey: PreferencesKeys.ocrCustomModels)
   }
 
-  func testDefaultsToAppleOnSupportedSystem() {
-    let resolver = TranslationEngineResolver(defaults: UserDefaultsFactory.make(), isAppleTranslationSupported: true)
+  func testDefaultsToFreeGoogleOutOfTheBox() {
+    let defaults = UserDefaultsFactory.make()
+    let resolver = TranslationEngineResolver(defaults: defaults, isAppleTranslationSupported: true)
+    XCTAssertEqual(resolver.storedSelection(), .freeGoogle)
+    XCTAssertEqual(resolver.enabledSelections(), [.freeGoogle])
+    XCTAssertEqual(resolver.resolve(), .remote(.freeGoogle))
+    XCTAssertTrue(defaults.bool(forKey: PreferencesKeys.translateMigratedDefaultToFreeGoogleV1))
+  }
+
+  func testMigratesLegacyBuiltInDefaultToFreeGoogleOnceAndHonorsSubsequentExplicitBuiltIn() {
+    let defaults = UserDefaultsFactory.make()
+    defaults.set("builtin", forKey: PreferencesKeys.translateSelectedEngine)
+
+    let resolver = TranslationEngineResolver(defaults: defaults, isAppleTranslationSupported: true)
+    XCTAssertEqual(resolver.storedSelection(), .freeGoogle)
+    XCTAssertEqual(defaults.string(forKey: PreferencesKeys.translateSelectedEngine), "free:google")
+
+    // User explicitly chooses Apple Translation afterwards -> honored cleanly!
+    resolver.store(.builtIn)
     XCTAssertEqual(resolver.storedSelection(), .builtIn)
     XCTAssertEqual(resolver.resolve(), .apple)
+
+    let unsupportedResolver = TranslationEngineResolver(defaults: defaults, isAppleTranslationSupported: false)
+    XCTAssertEqual(unsupportedResolver.resolve(), .unavailable(.requiresMacOS15))
   }
 
-  func testAppleUnavailableBeforeMacOS15() {
-    let resolver = TranslationEngineResolver(defaults: UserDefaultsFactory.make(), isAppleTranslationSupported: false)
-    XCTAssertEqual(resolver.resolve(), .unavailable(.requiresMacOS15))
-  }
-
-  func testAppleUnavailableDoesNotFallBackToEndpoint() throws {
-    let defaults = UserDefaultsFactory.make()
-    try store([makeModel()], in: defaults)
-    let resolver = TranslationEngineResolver(defaults: defaults, isAppleTranslationSupported: false)
-    XCTAssertEqual(resolver.resolve(), .unavailable(.requiresMacOS15))
-    XCTAssertNotNil(resolver.firstAvailableEndpoint())
-  }
-
-  func testCustomSelectionResolvesToEndpointOnAnySystem() throws {
+  func testMigrationPreservesLegacyCustomOrCLISelection() throws {
     let defaults = UserDefaultsFactory.make()
     let model = makeModel()
     try store([model], in: defaults)
+    defaults.set(TranslationEngineSelection.custom(model.id).persistedValue, forKey: PreferencesKeys.translateSelectedEngine)
+
     let resolver = TranslationEngineResolver(defaults: defaults, isAppleTranslationSupported: false)
-    resolver.store(.custom(model.id))
+    XCTAssertEqual(resolver.storedSelection(), .custom(model.id))
     XCTAssertEqual(resolver.resolve(), .remote(.endpoint(model)))
   }
 
-  func testMissingEndpointCanonicalizesToBuiltIn() {
+  func testMissingEndpointCanonicalizesToFreeGoogle() {
     let defaults = UserDefaultsFactory.make()
-    let resolver = TranslationEngineResolver(defaults: defaults, isAppleTranslationSupported: true)
+    let resolver = TranslationEngineResolver(defaults: defaults, isAppleTranslationSupported: false)
     resolver.store(.custom(UUID()))
-    XCTAssertEqual(resolver.resolve(), .apple)
-    XCTAssertEqual(defaults.string(forKey: PreferencesKeys.translateSelectedEngine), "builtin")
+    XCTAssertEqual(resolver.resolve(), .remote(.freeGoogle))
+    XCTAssertEqual(defaults.string(forKey: PreferencesKeys.translateSelectedEngine), "free:google")
   }
 
-  func testTargetLanguageUnsetUntilChosen() {
+  func testMultiEngineToggleDeduplicatesFiltersDeletedEndpointsAndKeepsAtLeastOne() throws {
+    let defaults = UserDefaultsFactory.make()
+    let liveModel = makeModel(name: "DeepSeek")
+    let deletedID = UUID()
+    try store([liveModel], in: defaults)
+
+    defaults.set(
+      ["free:google", "custom:\(deletedID.uuidString)", "free:bilibili", "free:google", "custom:\(liveModel.id.uuidString)"],
+      forKey: PreferencesKeys.translateEnabledEngines
+    )
+
+    let resolver = TranslationEngineResolver(defaults: defaults, isAppleTranslationSupported: true)
+    XCTAssertEqual(resolver.enabledSelections(), [.freeGoogle, .freeBilibili, .custom(liveModel.id)])
+
+    // Toggling off the leading engine promotes the remaining first engine into translateSelectedEngine.
+    let afterRemovingGoogle = resolver.toggleEngine(.freeGoogle)
+    XCTAssertEqual(afterRemovingGoogle, [.freeBilibili, .custom(liveModel.id)])
+    XCTAssertEqual(defaults.string(forKey: PreferencesKeys.translateSelectedEngine), "free:bilibili")
+
+    // Removing down to 1 works, removing the last 1 is a no-op so >= 1 engine is always active.
+    _ = resolver.toggleEngine(.custom(liveModel.id))
+    XCTAssertEqual(resolver.enabledSelections(), [.freeBilibili])
+    XCTAssertEqual(resolver.toggleEngine(.freeBilibili), [.freeBilibili])
+
+    // selectSingleEngine resets active set to [selection].
+    resolver.selectSingleEngine(.builtIn)
+    XCTAssertEqual(resolver.enabledSelections(), [.builtIn])
+    XCTAssertEqual(resolver.storedSelection(), .builtIn)
+  }
+
+  func testTargetLanguageUnsetMeansAutoBidirectionalModeUntilLocked() {
     let defaults = UserDefaultsFactory.make()
     XCTAssertNil(TranslationLanguage.storedTarget(defaults: defaults))
     TranslationLanguage.storeTarget(TranslationLanguage(identifier: "vi"), defaults: defaults)
     XCTAssertEqual(TranslationLanguage.storedTarget(defaults: defaults)?.identifier, "vi")
+    TranslationLanguage.clearStoredTarget(defaults: defaults)
+    XCTAssertNil(TranslationLanguage.storedTarget(defaults: defaults))
   }
 
   func testUnknownStoredTargetReadsAsUnset() {
@@ -104,11 +149,11 @@ final class RemoteTranslationProviderTests: XCTestCase {
     try! JSONSerialization.data(withJSONObject: ["choices": [["message": ["content": content]]]])
   }
 
-  func testSendsTextOnlyPromptWithTargetLanguage() async throws {
+  func testSendsTextOnlyPromptWithTargetLanguageAndOptionalSourceAppContext() async throws {
     let session = MockURLSession { _ in MockURLSession.makeResponse(statusCode: 200, data: self.completion(" Xin chào \n")) }
     let provider = RemoteTranslationProvider(model: model, keychainStore: FakeOCRKeychainStore(), session: session)
 
-    let output = try await provider.translate("Hello", to: TranslationLanguage(identifier: "vi"))
+    let output = try await provider.translate("Hello", to: TranslationLanguage(identifier: "vi"), sourceAppName: "Xcode")
 
     XCTAssertEqual(output, "Xin chào")
     let request = try XCTUnwrap(session.requests.first)
@@ -121,6 +166,7 @@ final class RemoteTranslationProviderTests: XCTestCase {
     XCTAssertEqual(messages[0]["role"] as? String, "system")
     let systemContent = try XCTUnwrap(messages[0]["content"] as? String)
     XCTAssertTrue(systemContent.contains("Vietnamese"))
+    XCTAssertTrue(systemContent.contains("Xcode"))
     XCTAssertEqual(messages[1]["role"] as? String, "user")
     XCTAssertEqual(messages[1]["content"] as? String, "Hello", "user message must carry only source text")
   }

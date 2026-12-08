@@ -35,7 +35,7 @@ macOS 新增或改动核心功能时，同步更新本表。
 | 取色器 | 未绑定 | 冻结画面放大镜，点击复制 HEX | v0.1 |
 | 选区后直接标注 | ⇧⌘7 | v0.1 用「区域截图 + 自动打开标注」代替 | v0.2 |
 | 滚动截图 | ⇧⌘6 → Ctrl+Shift+6 | SendInput 滚轮 + 行签名找位移、原像素复核；吸顶栏与底栏只留一份 | v0.3 |
-| 截图翻译 | ⌥⇧2 → Alt+Shift+2 | 同一提示词；免费 Google（失败走 elon.qiaomu.ai 中转）、Bilibili Index、自定义 OpenAI 兼容端点（密钥存凭据管理器）；`[capture.translate]` 键与 mac 同名 | v0.3 |
+| 截图翻译 | ⌥⇧2 → Alt+Shift+2 | Bob 式悬浮翻译窗（纯粹文本识别转译，不改图）：默认激活热键、点窗外即用即走与 `Ctrl+P` 钉住常驻、`Ctrl+R` 重新截图、可编辑原文与 PDF 合并换行、「第一语言 ⇄ 第二语言」自动双向互译、默认免费 Google（失败走 `elon.qiaomu.ai` 中转）并支持与 Bilibili Index 35B / 自定义大模型多服务并列对比；快访卡、钉图 `T` 与剪贴板均可直达 | v0.3，v0.6 升级 Bob 式翻译窗 |
 | 抠图（去背景） | ⇧⌘1 | Windows 没有系统级前景分割；需要 ONNX 模型 | 以后 |
 | 智能元素（AX 元素截图） | ⌥⇧4 | UI Automation ElementFromPoint | 以后 |
 | 屏幕标尺 | ⌥⇧M | `rockshot://tools/measure`：截下鼠标所在显示器，直接进入标注编辑器的测量工具 | v0.3 |

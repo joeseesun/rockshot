@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.7.0] - 2026-12-07
+
+### Added
+- **Bob 式「即用即走」悬浮截图翻译（`⌥⇧2`）**：
+  - 全新独立悬浮翻译窗：点击窗外切回其他应用自动收起，支持 `⌘P` 钉住置顶、`⌘R` 重新框选截图、`⌘↩` 一键复制译文并关闭；同时打通快速访问卡片（`翻译` / `⌘T`）、超级钉图（`T` 键 / 顶栏翻译按钮）与剪贴板面板（`⇧⌘V` 右键直接翻译文本或图片），保持 `⇧⌘2` 静默 OCR 直拷不变。
+  - **默认双向自动互译（第一语言 ⇄ 第二语言）与目标语引导**：默认开启 `跟随系统（简体中文）⇄ English` 自动互译——识别到中文（含中英混排技术语句）自动译为英文，识别到外文自动译为简体中文；卡片内切换目标语言仅作用于当前窗口，并提供默认互译对快捷切换胶囊与同语种换语言引导。
+  - **多服务并排对照、PDF 断行合并与自然神经语音朗读**：支持同时勾选多个翻译服务并排输出折叠卡片（独立重试与复制）；新增 `合并换行`（`⌘⇧J`）消除 PDF / 论文硬回车断句；译文卡片内置流式 **Google Neural TTS** 自然人声朗读（离线自动回退系统 Enhanced/Premium 高品质语音），原文朗读独立收纳于「原文」抽屉内。
+- **对齐 SubCast 全量 38 套云端 API、Coding Plan 与本机免 Key 模型生态**：
+  - 内置 **4 家聚合中转**（词元跳动 TokenDance、硅基流动 SiliconFlow、OpenRouter、带会话头适配的 OpenCode Go）、**27+ 官方服务商与 Coding Plan**（DeepSeek、OpenAI、原生 Claude Anthropic `/v1/messages`、Google Gemini、Kimi 与 Kimi Code、智谱 GLM / Coding Plan / Z.ai、通义千问 / 百炼 Token Plan、豆包火山方舟 / Coding Plan、MiniMax、阶跃星辰、百度千帆、腾讯混元、小米 MiMo、xAI、Mistral、Groq、Perplexity、NVIDIA NIM、Together AI、Fireworks AI、Cerebras、零密钥免费 B 站 Index-Translate 35B）以及 **5 套本机免 Key 推理服务**（`Magpie :3425`、`Ollama :11434`、`LM Studio :1234`、`MLX / llama.cpp :8080`、`vLLM :8000`）。
+  - 支持本机端口 1.2 秒实时在线探测、`/v1/models`（及 Ollama `/api/tags`）一键拉取模型列表，以及 14 项常见环境变量（`DEEPSEEK_API_KEY`、`ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 等）免填自动回退。
+
+### Improved & Fixed
+- **渐进披露三栏「AI 与翻译」设置中心**：重构为 `截图翻译` · `AI 模型` · `语音字幕` 三个清晰分栏，首屏仅保留两张核心卡片，多引擎对照、单功能模型覆盖、终端 Agent CLI 与自定义 Base URL 统一收纳至「高级选项」折叠区；修复翻译悬浮卡右上角 `⚙` 设置按钮被焦点恢复逻辑拦截的问题，点击即在当前屏幕前置打开翻译设置。
+- **截图翻译完整选区识字无漏字**：移除 `AccessibilityTextReader` 9 点稀疏命中导致的子控件漏字短路，`.translate` 固定走全选区高精度 OCR 并跳过无关二维码扫描耗时；修复 `FreeWebTranslator` 备用通道 280 字符截断问题，完整保留长段落与换行结构。
+
 ## [2.6.3] - 2026-12-07
 
 ### Improved

@@ -2,7 +2,7 @@
 
 `rockshot` lets AI agents, scripts, and terminals capture or record a display, a window, or an area through Rockshot — no overlay, no clicks — and get back a file path, JSON metadata, and an exit code. It can also run the user's [automations](#automations) (capture → copy / upload → link) and wait for the result. It ships inside the app at `Rockshot.app/Contents/Helpers/rockshot`.
 
-Current as of HEAD (`v2.3.0-beta.15`, build 248, macOS 13.0+ deployment target).
+Current as of HEAD (`v2.7.0`, build 260, macOS 13.0+ deployment target).
 
 ## How it works
 

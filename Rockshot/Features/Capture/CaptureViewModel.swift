@@ -2649,8 +2649,14 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
   /// Snip to Translate: same selection, capture and OCR as `captureOCR()`, but the
   /// recognized text opens the translation card instead of going to the clipboard.
   func captureTranslate() {
-    if case .unavailable(let reason) = TranslationEngineResolver().resolve(), !isOCRProcessing {
+    let resolver = TranslationEngineResolver()
+    let routes = resolver.enabledSelections().map(resolver.resolve(_:))
+    if !routes.isEmpty,
+       routes.allSatisfy({ if case .unavailable = $0 { return true } else { return false } }),
+       case .unavailable(let reason) = routes[0],
+       !isOCRProcessing {
       DiagnosticLogger.shared.log(.info, .ocr, "Translate capture unavailable", context: ["reason": "\(reason)"])
+      TranslationCardManager.shared.cancelResnipIfNeeded()
       TranslationCardManager.shared.presentUnavailable(reason)
       return
     }
@@ -2679,6 +2685,13 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
 
     // Set flag BEFORE delay to close the race window
     isAreaSelectionActive = true
+    let capturedFrontmostAppName: String? = {
+      guard let app = NSWorkspace.shared.frontmostApplication,
+            app.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
+        return nil
+      }
+      return app.localizedName
+    }()
     DiagnosticLogger.shared.log(.info, .ocr, "OCR capture flow started", context: ["purpose": purpose.rawValue])
     let excludeDesktopIcons = DesktopIconManager.shared.isIconHidingEnabled
     let excludeDesktopWidgets = DesktopIconManager.shared.isWidgetHidingEnabled
@@ -2729,6 +2742,9 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           guard let selection else {
             isAreaSelectionActive = false
             hiddenWindowSession.restore()
+            if purpose == .translate {
+              TranslationCardManager.shared.cancelResnipIfNeeded()
+            }
             DiagnosticLogger.shared.log(.info, .ocr, "OCR capture cancelled")
             return
           }
@@ -2818,17 +2834,31 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
               let processingStartTime = CFAbsoluteTimeGetCurrent()
               slowNotice.start()
               let axDirectText = AccessibilityTextReader.extractText(inAppKitRect: selectedRect)
-              async let qrResultTask = self.detectQRCodes(in: image)
               let textOutcome: OCRTextOutcome
               let usedAccessibilityDirectRead: Bool
-              if let axDirectText {
-                textOutcome = .recognized(axDirectText)
-                usedAccessibilityDirectRead = true
+              var optionalQRResult: QRCodeDetectionResult?
+
+              if purpose == .translate {
+                let visionOutcome = await self.recognizeOCRText(in: image)
+                let visionTextCount = visionOutcome.text?.count ?? 0
+                if let axDirectText, axDirectText.count >= visionTextCount, axDirectText.count > 0 {
+                  textOutcome = .recognized(axDirectText)
+                  usedAccessibilityDirectRead = true
+                } else {
+                  textOutcome = visionOutcome
+                  usedAccessibilityDirectRead = false
+                }
               } else {
-                textOutcome = await self.recognizeOCRText(in: image)
-                usedAccessibilityDirectRead = false
+                async let qrResultTask = self.detectQRCodes(in: image)
+                if let axDirectText {
+                  textOutcome = .recognized(axDirectText)
+                  usedAccessibilityDirectRead = true
+                } else {
+                  textOutcome = await self.recognizeOCRText(in: image)
+                  usedAccessibilityDirectRead = false
+                }
+                optionalQRResult = await qrResultTask
               }
-              let qrResult = await qrResultTask
               slowNotice.stop()
               let recognizedText = textOutcome.text
               let processingDuration = CFAbsoluteTimeGetCurrent() - processingStartTime
@@ -2844,6 +2874,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                   "totalMs": totalDurationMs,
                 ]
                 if let failure = textOutcome.failure {
+                  TranslationCardManager.shared.cancelResnipIfNeeded()
                   if let progressToast {
                     AppToastManager.shared.update(
                       progressToast,
@@ -2861,6 +2892,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                 }
                 guard let recognizedText,
                       !recognizedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                  TranslationCardManager.shared.cancelResnipIfNeeded()
                   if let progressToast {
                     AppToastManager.shared.update(
                       progressToast,
@@ -2887,17 +2919,26 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                 DiagnosticLogger.shared.log(.info, .ocr, "Translate capture recognized text", context: context)
                 if OCRDeliveryPolicy.shouldHoldTranslation(elapsed: processingDuration) {
                   OCRPendingResultPrompt.shared.showTranslation(sourceText: recognizedText) {
-                    TranslationCardManager.shared.present(sourceText: recognizedText, anchorRect: selectedRect)
+                    TranslationCardManager.shared.present(
+                      sourceText: recognizedText,
+                      anchorRect: selectedRect,
+                      sourceAppName: capturedFrontmostAppName
+                    )
                   }
                   if OCRResultNotifier.isEnabled() {
                     QuickAccessSound.complete.play()
                   }
                 } else {
-                  TranslationCardManager.shared.present(sourceText: recognizedText, anchorRect: selectedRect)
+                  TranslationCardManager.shared.present(
+                    sourceText: recognizedText,
+                    anchorRect: selectedRect,
+                    sourceAppName: capturedFrontmostAppName
+                  )
                 }
                 return
               }
 
+              let qrResult = optionalQRResult ?? QRCodeDetectionResult(detections: [], unsupportedPayloadCount: 0)
               let clipboardText = OCRQRPayloadComposer.compose(
                 recognizedText: recognizedText,
                 qrDetections: qrResult.detections,
@@ -2913,6 +2954,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
 
               guard let clipboardText else {
                 if let failure = textOutcome.failure {
+                  TranslationCardManager.shared.cancelResnipIfNeeded()
                   if let progressToast {
                     AppToastManager.shared.update(
                       progressToast,

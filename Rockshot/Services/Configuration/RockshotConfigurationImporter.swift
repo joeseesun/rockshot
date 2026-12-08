@@ -305,6 +305,12 @@ enum RockshotConfigurationImporter {
       defaults.set($0, forKey: PreferencesKeys.ocrSelectedModel)
     }
     collectCustomOCRModels(&reader, defaults: defaults, keychainStore: keychainStore, mutations: &mutations)
+    collectString(&reader, "capture", "translate", "primary_language", mutations: &mutations) {
+      TranslationLanguage.storePrimaryRaw($0, defaults: defaults)
+    }
+    collectString(&reader, "capture", "translate", "secondary_language", mutations: &mutations) {
+      TranslationLanguage.storeSecondaryRaw($0, defaults: defaults)
+    }
     collectString(&reader, "capture", "translate", "target_language", mutations: &mutations) {
       if $0.isEmpty {
         defaults.removeObject(forKey: PreferencesKeys.translateTargetLanguage)
@@ -312,8 +318,26 @@ enum RockshotConfigurationImporter {
         defaults.set($0, forKey: PreferencesKeys.translateTargetLanguage)
       }
     }
+    let hasExplicitSelectedEngine = reader.document.value(at: "capture", "translate", "selected_engine") != nil
     collectString(&reader, "capture", "translate", "selected_engine", mutations: &mutations) {
+      defaults.set(true, forKey: PreferencesKeys.translateMigratedDefaultToFreeGoogleV1)
       defaults.set($0, forKey: PreferencesKeys.translateSelectedEngine)
+    }
+    if let enabledEngines = reader.stringArray("capture", "translate", "enabled_engines") {
+      mutations.append {
+        defaults.set(true, forKey: PreferencesKeys.translateMigratedDefaultToFreeGoogleV1)
+        let cleaned = enabledEngines
+          .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+          .filter { !$0.isEmpty }
+        if cleaned.isEmpty {
+          defaults.removeObject(forKey: PreferencesKeys.translateEnabledEngines)
+        } else {
+          defaults.set(cleaned, forKey: PreferencesKeys.translateEnabledEngines)
+          if !hasExplicitSelectedEngine {
+            defaults.set(cleaned[0], forKey: PreferencesKeys.translateSelectedEngine)
+          }
+        }
+      }
     }
     collectBool(&reader, "capture", "object_cutout", "auto_crop", mutations: &mutations) {
       defaults.set($0, forKey: PreferencesKeys.backgroundCutoutAutoCropEnabled)

@@ -201,8 +201,10 @@ final class SuperPinStateTests: XCTestCase {
     XCTAssertEqual(QuickAccessPinKeyCommand.resolve(characters: "]", modifiers: []), .opacityUp)
     XCTAssertEqual(QuickAccessPinKeyCommand.resolve(characters: "e", modifiers: []), .collapse)
     XCTAssertEqual(QuickAccessPinKeyCommand.resolve(characters: "o", modifiers: []), .recognizeText)
+    XCTAssertEqual(QuickAccessPinKeyCommand.resolve(characters: "t", modifiers: []), .translateText)
+    XCTAssertEqual(QuickAccessPinKeyCommand.resolve(characters: "T", modifiers: []), .translateText)
 
-    XCTAssertNil(QuickAccessPinKeyCommand.resolve(characters: "t", modifiers: []))
+    XCTAssertNil(QuickAccessPinKeyCommand.resolve(characters: "x", modifiers: []))
     XCTAssertNil(QuickAccessPinKeyCommand.resolve(characters: "T", modifiers: [.command, .shift]))
     XCTAssertNil(QuickAccessPinKeyCommand.resolve(characters: "o", modifiers: [.command]))
     XCTAssertNil(QuickAccessPinKeyCommand.resolve(characters: "b", modifiers: [.control]))

@@ -153,6 +153,95 @@ extension ClipboardPanelViewModel {
     }
   }
 
+  func canTranslateClipItem(_ item: ClipFeedItem) -> Bool {
+    if ClipVisualStyle.isImage(item) { return true }
+    if ClipVisualStyle.isVideo(item) { return false }
+    guard let plain = ClipPasteService.plainText(of: item)?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+      return false
+    }
+    return !plain.isEmpty
+  }
+
+  /// 一键把剪贴板中的文本/代码/富文本或图片/截图送入 Bob 式悬浮翻译窗。
+  /// 文本类剪贴 0ms 直开；图片类已有 OCR 索引时 0ms 直开，否则即时跑 Vision OCR。
+  func translateClipItem(_ item: ClipFeedItem? = nil) {
+    guard let target = item ?? focusedItem else { return }
+    let pointer = NSEvent.mouseLocation
+    let anchor = CGRect(x: pointer.x, y: pointer.y, width: 1, height: 1)
+    let appName = target.sourceAppName
+
+    if !ClipVisualStyle.isImage(target) {
+      guard let plain = ClipPasteService.plainText(of: target)?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !plain.isEmpty else { return }
+      closeRequests.send()
+      TranslationCardManager.shared.present(sourceText: plain, anchorRect: anchor, sourceAppName: appName)
+      return
+    }
+
+    let existingText: String?
+    switch target {
+    case .clip(let record):
+      existingText = record.ocrText
+    case .capture(_, let recognizedText, _):
+      existingText = recognizedText
+    }
+    if let existingText {
+      let trimmed = existingText.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmed.isEmpty {
+        closeRequests.send()
+        TranslationCardManager.shared.present(sourceText: trimmed, anchorRect: anchor, sourceAppName: appName)
+        return
+      }
+    }
+
+    let payloads = ClipLibraryStore.shared.payloads
+    Task { @MainActor in
+      let cgImage: CGImage? = await Task.detached(priority: .userInitiated) {
+        switch target {
+        case .capture(let record, _, _):
+          guard let source = CGImageSourceCreateWithURL(record.fileURL as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+            return nil
+          }
+          return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary)
+        case .clip(let record):
+          if let firstFile = record.fileURLs.first,
+             let src = CGImageSourceCreateWithURL(firstFile as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+             let img = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCache: false] as CFDictionary) {
+            return img
+          }
+          for url in payloads.imageRepresentationURLs(id: record.id) {
+            if let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+               let img = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCache: false] as CFDictionary) {
+              return img
+            }
+          }
+          return nil
+        }
+      }.value
+
+      guard let cgImage else {
+        AppToastManager.shared.show(message: "无法读取该图片", style: .warning, duration: 1.6, variant: .compact)
+        return
+      }
+
+      let recognized = (try? await OCRService.shared.recognizeWithVision(OCRRequest(image: cgImage)).text)?
+        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      guard !recognized.isEmpty else {
+        AppToastManager.shared.show(message: L10n.OCR.noTextFound, style: .info, duration: 1.6, variant: .compact)
+        return
+      }
+
+      switch target {
+      case .clip(let record):
+        ClipLibraryStore.shared.setOCRText(recognized, for: record.id)
+      case .capture(let record, _, _):
+        ClipLibraryStore.shared.setCaptureText(recognized, for: record.id)
+      }
+      self.closeRequests.send()
+      TranslationCardManager.shared.present(sourceText: recognized, anchorRect: anchor, sourceAppName: appName)
+    }
+  }
+
   /// 物化单条图片/截图的本地文件 URL（供 Bento 拼图对比与长图切片共用）。
   func materializedImageURL(for item: ClipFeedItem) -> URL? {
     switch item {
@@ -329,8 +418,15 @@ struct ClipSmartInsightView: View {
           }
         }
         if ClipVisualStyle.isImage(item) {
+          actionPill(icon: "translate", title: L10n.Translate.quickAccessActionTitle, tint: .indigo) {
+            viewModel.translateClipItem(item)
+          }
           actionPill(icon: "text.viewfinder", title: "提取图中文字", tint: .cyan) {
             viewModel.extractAndCopyImageText(item)
+          }
+        } else if viewModel.canTranslateClipItem(item) {
+          actionPill(icon: "translate", title: L10n.Translate.quickAccessActionTitle, tint: .indigo) {
+            viewModel.translateClipItem(item)
           }
         }
         if insight.isTallSlicableImage {
