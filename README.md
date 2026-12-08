@@ -52,7 +52,7 @@
 
 | 模块 | 你能直接得到什么 |
 | :--- | :--- |
-| **全场景截图、超级钉图与临时中转架** | 全屏、区域、应用窗口、第三方菜单栏弹窗、UI 智能元素、丝滑去重滚动长截图；`⇧⌘8` 直钉桌面，滚轮缩放低至 `5%`，支持 **Hover 顶部移动控制条**、按住 `Space` 抓手拖窗、**三档响应式精简控件**、Live Text 划词取字、边框美化开关与**右侧统一临时中转架（Drop Shelf）**（菜单栏拖入 / 右缘磁吸唤醒 / 锁定复用 / 多文件 Stack / 一键 ZIP） |
+| **全场景截图、超级钉图与统一临时中转浮岛** | 全屏、区域、应用窗口、第三方菜单栏弹窗、UI 智能元素、丝滑去重滚动长截图；`⇧⌘8` 直钉桌面，滚轮缩放低至 `5%`，支持 **Hover 顶部移动控制条**、按住 `Space` 抓手拖窗、**三档响应式精简控件**、Live Text 划词取字、边框美化开关与**统一便携临时中转浮岛（Drop Shelf）**（拖起文件即出 / 晃两下或按空格唤回手边 / 顶部菜单栏 Dropzone 提前滑出，统一提供寄存框 + 标注 / 拼图 / 翻译 / 压缩、Finder 自然排序、任意拖位与一键收边） |
 | **结构化 OCR / 取色 / 抠图 / 标尺** | 框选表格直接还原行列粘进飞书/Excel/Markdown；框选代码自动去行号保缩进；Snipaste 式实时放大镜取色（`X` 切格式 / `C` 即拷即退）、主体抠图、像素级标尺 |
 | **剪贴板融合面板与防膨胀护栏** | 文本/链接/代码/颜色/图片/音视频/文件自动分类（截图历史合一、双层中性卡片与列表分栏检查器）；原生 AppKit 文件拖出与微信 PNG 物化；`1/7/30天/永久` 四档保留与跨应用语义去重；斜杠秒筛、即敲即算/净链/脱敏灵动动作、连续粘贴栈与三档防膨胀护栏 |
 | **标注美化与多图同画布拼接** | 25 款丝绸流体渐变与默认四边等宽自动平衡留白、macOS/Arc 窗口顶栏外框、一键隐私脱敏与聊天头像昵称打码、原位擦字重写、焦点放大卡，支持多图拖入与「从剪贴板添加拼接图片」同画布自由排布 |
@@ -371,7 +371,7 @@ Most of the time, the screenshot you just took and the snippet of code, URL, or 
 ### 10. Quick Access Cards, Super Pins & Unified Drop Shelf
 - Act immediately after capture (`⌘C` copy, `⌘S` save, `⌘E` edit, `⌘U` upload, `⌘P` pin, or drag-and-drop).
 - **Super Pins (`⇧⌘8`)**: Capture & Pin straight to the desktop (`⇧⌘8` globally or `⌘T` / `T` in selection), or pin clipboard images, color swatches, and text/code reference cards. Features GPU-smooth `5%–400%` window-follows-image zoom, a **hover top Move Control Bar** and hold-`Space` hand-drag mode that bypass Live Text for effortless repositioning, **3-tier responsive controls** (`Full` / `Compact` / `Micro`, auto-pausing Live Text when tiny so the whole micro thumbnail drags cleanly), optional **border beautify toggle** (default OFF, persisted), quick in-place annotation (`A`), and double-click to close.
-- **Unified Right-Edge Drop Shelf**: Merges Pin Shelf with a Yoink-style staging shelf for any files, web images, or text—drop onto the menu bar icon (`⌥` for automations, `⇧` to stack), drag to the right screen edge to wake the shelf, or press `⌘⇧E` from the clipboard panel. Supports lock-to-reuse vs. auto-clear on drag-out, multi-file stacks, one-click ZIP packaging, ordered multi-select (`1/2/3`), native batch drag-out to X/WeChat/Finder, and one-click merge into Annotate or Bento Studio.
+- **Unified Floating Drop Shelf & Menu Bar Dropzone**: Start dragging any file, folder, image, or text to pop up a cursor-adjacent floating drop box (`28pt` right of pointer, auto-flipping near the screen edge; shake twice or tap `Space` anytime to summon it back, or approach the menu bar icon's expanded 96pt Dropzone). Both share the same **Stash + Annotate / Collage / Translate / Compress** actions, Finder natural file ordering, draggable positioning, lock-to-reuse vs. auto-clear on drag-out, one-click minimal right-edge docking, and `⌘⇧E` stashing from the clipboard panel.
 
 ### 11. Automations & 12. Bring-Your-Own-Cloud Uploads
 - Chain capture, style preset, resize, format conversion, metadata stripping, OCR/translation, cloud upload, and templated link copying behind a single shortcut.

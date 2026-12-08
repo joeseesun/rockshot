@@ -54,6 +54,18 @@ enum ReleaseNotesCatalog {
 
   nonisolated static let bundledEntries: [ReleaseNoteEntry] = [
     ReleaseNoteEntry(
+      version: "2.9.0",
+      build: "263",
+      date: "2026-12-08",
+      headline: "统一临时中转浮岛（拖起即出 / 晃两下唤出）· 标注/拼图/翻译/压缩四合一 · 修复 Codex 账号登录与系统热键接管",
+      highlights: [
+        "统一便携中转浮岛：拖起任意文件、文件夹、图片或文本即在光标右侧 28pt 弹出（左右晃两下或按空格随时召回手边），与顶部菜单栏 Dropzone 统一内置「寄存框 + 标注 / 拼图 / 翻译 / 压缩」4 大核心动作；支持任意拖动位置、Finder 自然排序、首击 × 移出、单条/整组拖出与一键动画收边成右缘最小胶囊。",
+        "顶部菜单栏 Dropzone 提前感应：扩展至菜单栏下方 96pt 提前滑出并按指针实时高亮，自然避开 macOS 顶边多桌面手势；右侧停靠架阴影与弹出/收回手感全面精修并严格单窗互斥。",
+        "修复 Codex / ChatGPT 账号登录测试报错与钥匙串 -25293：对齐 Codex Responses 协议与合法空 SSE 完成判定，账号登录改用纯文本探针；钥匙串 ACL 冲突自动重建并具备 0600 本地兜底。",
+        "修复系统截图快捷键冲突漏检与接管：改为读取 WindowServer 实时状态（CGSIsSymbolicHotKeyEnabled），单次批量接管并在引导完成时自动启用全局快捷键。"
+      ]
+    ),
+    ReleaseNoteEntry(
       version: "2.8.0",
       build: "262",
       date: "2026-12-08",

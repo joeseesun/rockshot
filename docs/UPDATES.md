@@ -2,7 +2,7 @@
 
 Sparkle-based app updates, local diagnostic logging, crash detection, and the manual problem-report bundle. No telemetry anywhere — logs stay on the user's Mac.
 
-Verified against `Rockshot/Services/Updates/UpdaterManager.swift`, `Rockshot/Features/Updates/`, `Rockshot/Services/Diagnostics/`, `Rockshot/Features/CrashReport/`, `Rockshot/Resources/Info.plist`, and `appcast.xml` at HEAD (`v2.8.0`).
+Verified against `Rockshot/Services/Updates/UpdaterManager.swift`, `Rockshot/Features/Updates/`, `Rockshot/Services/Diagnostics/`, `Rockshot/Features/CrashReport/`, `Rockshot/Resources/Info.plist`, and `appcast.xml` at HEAD (`v2.9.0`).
 
 ## Sparkle updates
 
