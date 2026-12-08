@@ -117,8 +117,11 @@ struct ReleaseNotesView: View {
       Divider()
       ScrollView {
         VStack(alignment: .leading, spacing: 14) {
-          ForEach(Array(viewModel.entries.enumerated()), id: \.element.id) { index, entry in
-            ReleaseNoteCard(entry: entry, isLatest: index == 0)
+          ForEach(viewModel.entries) { entry in
+            ReleaseNoteCard(
+              entry: entry,
+              badge: ReleaseNotesCatalog.badge(for: entry)
+            )
           }
         }
         .padding(20)
@@ -183,20 +186,22 @@ struct ReleaseNotesView: View {
 
 private struct ReleaseNoteCard: View {
   let entry: ReleaseNoteEntry
-  let isLatest: Bool
+  let badge: ReleaseNoteBadge?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(alignment: .firstTextBaseline, spacing: 8) {
         Text(verbatim: "v\(entry.version)")
           .font(.system(size: 15, weight: .bold).monospacedDigit())
-        if isLatest {
-          Text("当前版本")
+        if let badge {
+          let label = badge == .current ? "当前版本" : "有新版本"
+          let tint: Color = badge == .current ? Color.accentColor : Color.green
+          Text(label)
             .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(tint)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(Capsule(style: .continuous).fill(Color.accentColor.opacity(0.12)))
+            .background(Capsule(style: .continuous).fill(tint.opacity(0.12)))
         }
         Spacer()
         if !entry.date.isEmpty {

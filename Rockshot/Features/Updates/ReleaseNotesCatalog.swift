@@ -3,7 +3,7 @@
 //  Rockshot
 //
 //  [INPUT]: Bundle Info.plist、appcast.xml（本地缓存或远端 SUFeedURL）、UserDefaults（lastSeenAppVersion）
-//  [OUTPUT]: ReleaseNoteEntry、ReleaseNotesCatalog（解析 appcast、内置日志、升级提示决策、上游与 README 谱系链接）
+//  [OUTPUT]: ReleaseNoteEntry、ReleaseNoteBadge、ReleaseNotesCatalog（解析 appcast、语义版本排序合并、版本徽章判定、内置日志、升级提示决策、上游与 README 谱系链接）
 //  [POS]: Features/Updates 的更新说明数据源，供 ReleaseNotesWindowController、UpdaterManager 与关于页读取
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
@@ -18,6 +18,11 @@ nonisolated struct ReleaseNoteEntry: Identifiable, Equatable, Sendable {
   let highlights: [String]
 
   var id: String { "\(version)-\(build)" }
+}
+
+nonisolated enum ReleaseNoteBadge: Equatable, Sendable {
+  case current
+  case newerAvailable
 }
 
 enum ReleaseNotesCatalog {
@@ -167,34 +172,99 @@ enum ReleaseNotesCatalog {
   // MARK: - Appcast XML 解析与在线热同步
   // ============================================================
 
-  /// 解析 Sparkle `appcast.xml` 中的版本说明，并按版本号合并内置兜底条目。
-  nonisolated static func mergedEntries(appcastData: Data?) -> [ReleaseNoteEntry] {
-    guard let appcastData, !appcastData.isEmpty else { return bundledEntries }
+  /// 解析 Sparkle `appcast.xml` 中的版本说明，按版本号合并内置兜底条目并严格按语义版本降序排列。
+  nonisolated static func mergedEntries(
+    appcastData: Data?,
+    bundled: [ReleaseNoteEntry] = bundledEntries
+  ) -> [ReleaseNoteEntry] {
+    guard let appcastData, !appcastData.isEmpty else { return sortEntriesDescending(bundled) }
     let parsed = parseAppcastXML(appcastData)
-    guard !parsed.isEmpty else { return bundledEntries }
+    guard !parsed.isEmpty else { return sortEntriesDescending(bundled) }
 
     var seenVersions: Set<String> = []
     var result: [ReleaseNoteEntry] = []
     for entry in parsed {
-      if seenVersions.insert(entry.version).inserted {
-        // 如果内置条目有更具体的 headline，用内置 headline 补足
-        if let bundled = bundledEntries.first(where: { $0.version == entry.version }), entry.headline.isEmpty {
+      let key = normalizedVersionKey(entry.version)
+      if seenVersions.insert(key).inserted {
+        if let matched = bundled.first(where: { normalizedVersionKey($0.version) == key }),
+           entry.headline.isEmpty || entry.highlights.isEmpty {
           result.append(ReleaseNoteEntry(
             version: entry.version,
-            build: entry.build,
-            date: bundled.date,
-            headline: bundled.headline,
-            highlights: entry.highlights.isEmpty ? bundled.highlights : entry.highlights
+            build: entry.build.isEmpty ? matched.build : entry.build,
+            date: entry.date.isEmpty ? matched.date : entry.date,
+            headline: entry.headline.isEmpty ? matched.headline : entry.headline,
+            highlights: entry.highlights.isEmpty ? matched.highlights : entry.highlights
           ))
         } else {
           result.append(entry)
         }
       }
     }
-    for bundled in bundledEntries where seenVersions.insert(bundled.version).inserted {
-      result.append(bundled)
+    for item in bundled where seenVersions.insert(normalizedVersionKey(item.version)).inserted {
+      result.append(item)
     }
-    return result
+    return sortEntriesDescending(result)
+  }
+
+  /// 按当前运行版本号计算某条更新日志的徽章，避免把非当前版本误标为「当前版本」。
+  nonisolated static func badge(
+    for entry: ReleaseNoteEntry,
+    currentVersion: String = currentShortVersion
+  ) -> ReleaseNoteBadge? {
+    switch compareVersions(entry.version, currentVersion) {
+    case .orderedSame:
+      return .current
+    case .orderedDescending:
+      return .newerAvailable
+    case .orderedAscending:
+      return nil
+    }
+  }
+
+  nonisolated static func compareVersions(_ lhs: String, _ rhs: String) -> ComparisonResult {
+    let leftParts = numericVersionParts(lhs)
+    let rightParts = numericVersionParts(rhs)
+    let count = max(leftParts.count, rightParts.count)
+    for index in 0..<count {
+      let left = index < leftParts.count ? leftParts[index] : 0
+      let right = index < rightParts.count ? rightParts[index] : 0
+      if left != right {
+        return left < right ? .orderedAscending : .orderedDescending
+      }
+    }
+    return .orderedSame
+  }
+
+  private nonisolated static func sortEntriesDescending(_ entries: [ReleaseNoteEntry]) -> [ReleaseNoteEntry] {
+    entries.sorted { lhs, rhs in
+      let versionOrder = compareVersions(lhs.version, rhs.version)
+      if versionOrder != .orderedSame {
+        return versionOrder == .orderedDescending
+      }
+      let leftBuild = Int(lhs.build.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+      let rightBuild = Int(rhs.build.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+      return leftBuild > rightBuild
+    }
+  }
+
+  private nonisolated static func numericVersionParts(_ raw: String) -> [Int] {
+    let trimmed = raw
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+      .trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+    let core = trimmed.split(separator: "-", maxSplits: 1).first.map(String.init) ?? trimmed
+    let parts = core.split(separator: ".").map { segment -> Int in
+      let digits = segment.prefix(while: { $0.isNumber })
+      return Int(digits) ?? 0
+    }
+    return parts.isEmpty ? [0] : parts
+  }
+
+  private nonisolated static func normalizedVersionKey(_ raw: String) -> String {
+    var parts = numericVersionParts(raw)
+    while parts.count > 1 && parts.last == 0 {
+      parts.removeLast()
+    }
+    return parts.map(String.init).joined(separator: ".")
   }
 
   nonisolated static func parseAppcastXML(_ data: Data) -> [ReleaseNoteEntry] {
