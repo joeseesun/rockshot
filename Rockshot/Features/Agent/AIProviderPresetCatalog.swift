@@ -3,15 +3,16 @@
 //  Rockshot
 //
 /**
- * [INPUT]: depends on Foundation, CustomOCRModel, EndpointProtocolKind, OpenAICompatibleChatClient, PreferencesKeys, AgentProviderSelection, TranslationEngineSelection, TranslationEngineResolver, CloudASRConfigurationStore, L10n, and URLSessionProtocol
- * [OUTPUT]: provides AIProviderPresetGroup, AIProviderPreset, LocalServerProbeStatus, and AIProviderPresetCatalog (complete SubCast/Capwise preset directory, popular beginner preset lookup, protocol-aware model discovery, 1.2s local server probe, and 1-click multi-surface wiring)
- * [POS]: unified provider catalog inside Features/Agent; powers Settings › AI, Settings › Translate, and Custom OCR Endpoint sheets across relay gateways, official providers, local servers, and custom protocols
+ * [INPUT]: depends on Foundation, CustomOCRModel, EndpointProtocolKind, AIProviderOAuthFlow, AIProviderOAuthService, OpenAIResponsesOAuthAdapter, OpenAICompatibleChatClient, OCRKeychainStoring, PreferencesKeys, AgentProviderSelection, TranslationEngineSelection, TranslationEngineResolver, CloudASRConfigurationStore, L10n, and URLSessionProtocol
+ * [OUTPUT]: provides AIProviderPresetGroup, AIProviderPreset, LocalServerProbeStatus, and AIProviderPresetCatalog (complete SubCast/Capwise preset directory with OAuth flows, live-first popular preset ordering, protocol/OAuth-aware model discovery, 1.2s local server probe, and 1-click multi-surface wiring)
+ * [POS]: unified provider catalog inside Features/Agent; powers Settings › AI, Settings › Translate, and Custom OCR Endpoint sheets across account sign-ins, relay gateways, official providers, local servers, and custom protocols
  * [PROTOCOL]: Update this header on change, then check CLAUDE.md
  */
 
 import Foundation
 
 nonisolated enum AIProviderPresetGroup: String, CaseIterable, Identifiable, Sendable {
+  case account
   case relay
   case provider
   case local
@@ -19,13 +20,16 @@ nonisolated enum AIProviderPresetGroup: String, CaseIterable, Identifiable, Send
 
   var id: String { rawValue }
 
-  static let sidebarOrder: [AIProviderPresetGroup] = [.relay, .local, .provider, .custom]
+  static let sidebarOrder: [AIProviderPresetGroup] = [.account, .relay, .local, .provider, .custom]
 
   var localizedTitle: String {
     let raw = (L10n.overrideLocaleIdentifier ?? Locale.preferredLanguages.first ?? "en").lowercased()
     let isHant = raw.hasPrefix("zh-hant") || raw.hasPrefix("zh-tw") || raw.hasPrefix("zh-hk") || raw.hasPrefix("zh-mo")
     let isZh = raw.hasPrefix("zh")
     switch self {
+    case .account:
+      if isHant { return "帳號登錄 · 免填 API Key" }
+      return isZh ? "账号登录 · 免填 API Key" : "Account Sign-In · No API Key"
     case .relay:
       if isHant { return "中轉平台 · 一個 Key 用多家模型" }
       return isZh ? "中转平台 · 一个 Key 用多家模型" : "Relay Gateways · One Key, Many Models"
@@ -53,6 +57,7 @@ nonisolated struct AIProviderPreset: Identifiable, Equatable, Sendable {
   let visionModels: [String]
   let apiKeyURL: String?
   let requiresKey: Bool
+  let oauthFlow: AIProviderOAuthFlow?
   let matchingCloudASRID: String?
   let noteZh: String
   let noteEn: String
@@ -80,6 +85,7 @@ nonisolated struct AIProviderPreset: Identifiable, Equatable, Sendable {
     visionModels: [String] = [],
     apiKeyURL: String? = nil,
     requiresKey: Bool = true,
+    oauthFlow: AIProviderOAuthFlow? = nil,
     matchingCloudASRID: String? = nil,
     noteZh: String,
     noteEn: String
@@ -94,6 +100,7 @@ nonisolated struct AIProviderPreset: Identifiable, Equatable, Sendable {
     self.visionModels = visionModels
     self.apiKeyURL = apiKeyURL
     self.requiresKey = requiresKey
+    self.oauthFlow = oauthFlow
     self.matchingCloudASRID = matchingCloudASRID
     self.noteZh = noteZh
     self.noteEn = noteEn
@@ -109,13 +116,23 @@ nonisolated struct LocalServerProbeStatus: Equatable, Sendable {
 }
 
 enum AIProviderPresetCatalog {
+  nonisolated static let localPriorityOrder: [String] = [
+    "magpie",
+    "ollama",
+    "lmstudio",
+    "mlx-local",
+    "vllm-local",
+  ]
+
   nonisolated static let popularPresetIDs: [String] = [
-    "deepseek",
     "tokendance",
+    "openrouter",
+    "deepseek",
     "siliconflow",
+    "codex-oauth",
+    "chatgpt-oauth",
     "openai",
     "anthropic",
-    "ollama",
   ]
 
   nonisolated static func preset(id: String?) -> AIProviderPreset? {
@@ -125,20 +142,69 @@ enum AIProviderPresetCatalog {
     return presets.first { $0.id == id }
   }
 
+  nonisolated static func liveLocalPresets(
+    in localStatuses: [String: LocalServerProbeStatus]
+  ) -> [(preset: AIProviderPreset, status: LocalServerProbeStatus)] {
+    var seen = Set<String>()
+    var live: [(preset: AIProviderPreset, status: LocalServerProbeStatus)] = []
+
+    for id in localPriorityOrder {
+      if let item = preset(id: id),
+         let status = localStatuses[id],
+         status.isRunning,
+         seen.insert(id).inserted {
+        live.append((item, status))
+      }
+    }
+    for item in presets where item.group == .local {
+      if let status = localStatuses[item.id],
+         status.isRunning,
+         seen.insert(item.id).inserted {
+        live.append((item, status))
+      }
+    }
+    return live
+  }
+
+  nonisolated static func preferredLiveLocalPreset(
+    in localStatuses: [String: LocalServerProbeStatus]
+  ) -> (preset: AIProviderPreset, status: LocalServerProbeStatus)? {
+    liveLocalPresets(in: localStatuses).first
+  }
+
+  nonisolated static func unconfiguredLiveLocalPresets(
+    in localStatuses: [String: LocalServerProbeStatus],
+    existingModels: [CustomOCRModel]
+  ) -> [(preset: AIProviderPreset, status: LocalServerProbeStatus)] {
+    let configuredOrigins = Set(existingModels.compactMap { normalizedLoopbackOrigin($0.baseURL) })
+    return liveLocalPresets(in: localStatuses).filter { entry in
+      guard let origin = normalizedLoopbackOrigin(entry.preset.baseURL) else { return true }
+      return !configuredOrigins.contains(origin)
+    }
+  }
+
+  private nonisolated static func normalizedLoopbackOrigin(_ rawURL: String) -> String? {
+    let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard let url = URL(string: trimmed), let rawHost = url.host else { return nil }
+    let host = (rawHost == "localhost" || rawHost == "::1") ? "127.0.0.1" : rawHost
+    let port = url.port ?? (url.scheme == "https" ? 443 : 80)
+    return "\(host):\(port)"
+  }
+
   nonisolated static func popularPresets(
     localStatuses: [String: LocalServerProbeStatus] = [:]
   ) -> [AIProviderPreset] {
     var seen = Set<String>()
     var result: [AIProviderPreset] = []
 
-    for id in popularPresetIDs {
-      if let item = preset(id: id), seen.insert(item.id).inserted {
-        result.append(item)
+    for live in liveLocalPresets(in: localStatuses) {
+      if seen.insert(live.preset.id).inserted {
+        result.append(live.preset)
       }
     }
 
-    for item in presets where item.group == .local && localStatuses[item.id]?.isRunning == true {
-      if seen.insert(item.id).inserted {
+    for id in popularPresetIDs {
+      if let item = preset(id: id), seen.insert(item.id).inserted {
         result.append(item)
       }
     }
@@ -147,13 +213,28 @@ enum AIProviderPresetCatalog {
   }
 
   nonisolated static let presets: [AIProviderPreset] = [
+    AIProviderPreset(id: "codex-oauth", nameZh: "Codex (账号登录)", nameEn: "Codex (Account Sign-In)", group: .account,
+                     baseURL: "https://chatgpt.com/backend-api/codex",
+                     recommendedModels: ["gpt-5.3-codex", "codex-mini-latest", "gpt-5"],
+                     visionModels: ["gpt-5.3-codex", "gpt-5"],
+                     oauthFlow: .codexAccount,
+                     noteZh: "使用 OpenAI / ChatGPT 账号浏览器一键登录，免填 API Key，自动续期并调用 Codex 与 GPT-5 模型。",
+                     noteEn: "One-click browser sign-in with your OpenAI / ChatGPT account for Codex & GPT-5 models; tokens refresh automatically."),
+    AIProviderPreset(id: "chatgpt-oauth", nameZh: "ChatGPT (账号登录)", nameEn: "ChatGPT (Account Sign-In)", group: .account,
+                     baseURL: "https://api.openai.com/v1",
+                     recommendedModels: ["gpt-5", "gpt-4.1", "gpt-4o-mini"],
+                     visionModels: ["gpt-5", "gpt-4.1", "gpt-4o-mini"],
+                     oauthFlow: .chatGPTAccount,
+                     noteZh: "使用 ChatGPT 订阅账号浏览器一键授权直连 OpenAI 模型，免填 API Key。",
+                     noteEn: "One-click browser sign-in with your ChatGPT account to access OpenAI models without an API key."),
+
     // Relay Gateways
     AIProviderPreset(id: "tokendance", nameZh: "词元跳动 (TokenDance)", nameEn: "TokenDance (词元跳动)", group: .relay,
                      baseURL: "https://tokendance.space/gateway/v1",
                      recommendedModels: ["deepseek-chat", "deepseek-v4-flash", "qwen3.8-flash", "kimi-k3"],
-                     apiKeyURL: "https://tokendance.space/keys",
-                     noteZh: "国内高速聚合网关，一个 Key 调用 DeepSeek、Qwen、Kimi 等主流模型。",
-                     noteEn: "Unified low-latency gateway for DeepSeek, Qwen, and Kimi models with a single key."),
+                     apiKeyURL: "https://tokendance.space/keys", oauthFlow: .tokenDance,
+                     noteZh: "国内高速聚合网关，支持一键网页授权获取 Key，调用 DeepSeek、Qwen、Kimi 等主流模型。",
+                     noteEn: "Unified low-latency gateway for DeepSeek, Qwen, and Kimi with 1-click browser key sign-in."),
     AIProviderPreset(id: "siliconflow", nameZh: "硅基流动 (SiliconFlow)", nameEn: "SiliconFlow (硅基流动)", group: .relay,
                      baseURL: "https://api.siliconflow.cn/v1",
                      recommendedModels: ["deepseek-ai/DeepSeek-V3", "Qwen/Qwen3-32B", "Qwen/Qwen2.5-VL-72B-Instruct"],
@@ -165,9 +246,9 @@ enum AIProviderPresetCatalog {
                      baseURL: "https://openrouter.ai/api/v1",
                      recommendedModels: ["anthropic/claude-sonnet-4", "google/gemini-2.5-flash", "openai/gpt-4.1-mini"],
                      visionModels: ["anthropic/claude-sonnet-4", "google/gemini-2.5-flash", "openai/gpt-4.1-mini"],
-                     apiKeyURL: "https://openrouter.ai/settings/keys",
-                     noteZh: "聚合全球 300+ Claude、Gemini、GPT 与开源模型的统一路由。",
-                     noteEn: "Unified router to 300+ Claude, Gemini, OpenAI, and open-weight models."),
+                     apiKeyURL: "https://openrouter.ai/settings/keys", oauthFlow: .openRouter,
+                     noteZh: "聚合全球 300+ Claude、Gemini、GPT 与开源模型，支持一键网页授权自动获取 Key。",
+                     noteEn: "Unified router to 300+ Claude, Gemini, OpenAI, and open-weight models with 1-click browser sign-in."),
     AIProviderPreset(id: "opencode-go", nameZh: "OpenCode Go", group: .relay,
                      baseURL: "https://opencode.ai/zen/go/v1",
                      recommendedModels: ["deepseek-v4.1-flash", "glm-5.3-flash", "kimi-k3", "longcat-2.0", "mimo-v2.6-flash"],
@@ -399,6 +480,8 @@ enum AIProviderPresetCatalog {
     baseURL: String,
     apiKey: String?,
     protocolKind: EndpointProtocolKind? = nil,
+    modelID: UUID? = nil,
+    keychainStore: OCRKeychainStoring? = nil,
     session: URLSessionProtocol = URLSession.shared,
     timeout: TimeInterval = 15,
     environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -406,6 +489,17 @@ enum AIProviderPresetCatalog {
   ) async throws -> [String] {
     let trimmedURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmedURL.isEmpty else { throw URLError(.badURL) }
+
+    if let apiKey, AIProviderOAuthService.isEncodedCredentials(apiKey) {
+      return try await OpenAIResponsesOAuthAdapter.discoverModels(
+        storedCredentials: apiKey,
+        baseURL: trimmedURL,
+        modelID: modelID,
+        keychainStore: keychainStore,
+        session: session,
+        timeout: timeout
+      )
+    }
 
     let effectiveProtocol = protocolKind ?? EndpointProtocolKind.inferred(fromBaseURL: trimmedURL)
 
@@ -572,7 +666,9 @@ enum AIProviderPresetCatalog {
     }
 
     if let asrID = preset?.matchingCloudASRID,
-       let key = rawAPIKey?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+       let key = rawAPIKey?.trimmingCharacters(in: .whitespacesAndNewlines),
+       !key.isEmpty,
+       !AIProviderOAuthService.isEncodedCredentials(key) {
       try? CloudASRConfigurationStore.shared.update(providerID: asrID, apiKey: key)
     }
   }

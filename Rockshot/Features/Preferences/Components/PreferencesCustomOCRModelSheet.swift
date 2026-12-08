@@ -3,9 +3,9 @@
 //  Rockshot
 //
 /**
- * [INPUT]: depends on SwiftUI, CustomOCRModelStore, CustomOCRModel, EndpointProtocolKind, AIProviderPresetCatalog, RemoteOCRProvider, OCRKeychainStore, and L10n
- * [OUTPUT]: provides PreferencesCustomOCRModelSheet (add/edit sheet for custom OpenAI-compatible & Anthropic Messages endpoints with 1-click SubCast/Capwise preset fill and live model discovery)
- * [POS]: endpoint configuration modal inside Features/Preferences/Components; shared by Capture › OCR and Settings › Translate
+ * [INPUT]: depends on SwiftUI, CustomOCRModelStore, CustomOCRModel, EndpointProtocolKind, AIProviderPresetCatalog, AIProviderOAuthFlow, AIProviderOAuthService, AIProviderOAuthController, AIOAuthAccountSignInCard, AIOAuthRelayAuthorizeButton, RemoteOCRProvider, OCRKeychainStore, and L10n
+ * [OUTPUT]: provides PreferencesCustomOCRModelSheet (add/edit sheet for custom OpenAI-compatible, OpenAI Responses OAuth, & Anthropic Messages endpoints with 1-click SubCast/Capwise preset fill, browser OAuth sign-in, and live model discovery)
+ * [POS]: endpoint configuration modal inside Features/Preferences/Components; shared by Capture › OCR, Settings › AI Models, and Settings › Translate
  * [PROTOCOL]: Update this header on change, then check CLAUDE.md
  */
 
@@ -16,11 +16,14 @@ struct PreferencesCustomOCRModelSheet: View {
   let editing: CustomOCRModel?
   let onDismiss: () -> Void
 
+  @StateObject private var oauthController = AIProviderOAuthController()
   @State private var name: String
   @State private var protocolKind: EndpointProtocolKind
   @State private var baseURL: String
   @State private var modelIdentifier: String
   @State private var apiKey = ""
+  @State private var storedExistingKey: String?
+  @State private var explicitOAuthFlow: AIProviderOAuthFlow?
   @State private var prompt: String
   @State private var recommendedModels: [String] = []
   @State private var fetchedModels: [String] = []
@@ -104,12 +107,30 @@ struct PreferencesCustomOCRModelSheet: View {
           }
         }
 
-        field(L10n.PreferencesCapture.ocrModelSheetAPIKey) {
-          SecureField("", text: $apiKey)
-          if editing?.hasAPIKey == true {
-            Text(L10n.PreferencesCapture.ocrModelSheetAPIKeyKeepHint)
-              .font(.system(size: 11))
-              .foregroundColor(.secondary)
+        if let flow = resolvedOAuthFlow, flow.isAccountSignIn {
+          field(L10n.Translate.oauthFieldAccountLabel) {
+            AIOAuthAccountSignInCard(
+              storedKey: effectiveCredentialKey,
+              controller: oauthController,
+              onTriggerSignIn: { startBrowserOAuth(flow) }
+            )
+          }
+        } else {
+          field(L10n.PreferencesCapture.ocrModelSheetAPIKey) {
+            HStack(spacing: 8) {
+              SecureField("", text: $apiKey)
+              if let flow = resolvedOAuthFlow {
+                AIOAuthRelayAuthorizeButton(
+                  controller: oauthController,
+                  onTriggerAuthorize: { startBrowserOAuth(flow) }
+                )
+              }
+            }
+            if editing?.hasAPIKey == true {
+              Text(L10n.PreferencesCapture.ocrModelSheetAPIKeyKeepHint)
+                .font(.system(size: 11))
+                .foregroundColor(.secondary)
+            }
           }
         }
 
@@ -175,11 +196,13 @@ struct PreferencesCustomOCRModelSheet: View {
         Spacer()
 
         Button(L10n.Common.cancel) {
+          oauthController.cancel()
           onDismiss()
         }
         .keyboardShortcut(.escape, modifiers: [])
 
         Button(L10n.Common.save) {
+          oauthController.cancel()
           save()
         }
         .buttonStyle(.borderedProminent)
@@ -189,11 +212,19 @@ struct PreferencesCustomOCRModelSheet: View {
     }
     .padding(22)
     .frame(width: 460)
+    .onAppear {
+      if storedExistingKey == nil, let editing {
+        storedExistingKey = OCRKeychainStore().readKey(for: editing.id)
+      }
+    }
+    .onDisappear {
+      oauthController.cancel()
+    }
   }
 
   private var presetQuickFillMenu: some View {
     Menu {
-      ForEach(AIProviderPresetGroup.allCases) { group in
+      ForEach(AIProviderPresetGroup.sidebarOrder) { group in
         Section(group.localizedTitle) {
           ForEach(AIProviderPresetCatalog.presets.filter { $0.group == group }) { preset in
             Button(preset.name) {
@@ -220,7 +251,29 @@ struct PreferencesCustomOCRModelSheet: View {
     return (fetchedModels + recommendedModels).filter { !$0.isEmpty && seen.insert($0).inserted }
   }
 
+  private var effectiveCredentialKey: String? {
+    let typed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    return typed.isEmpty ? storedExistingKey : typed
+  }
+
+  private var resolvedOAuthFlow: AIProviderOAuthFlow? {
+    if let explicitOAuthFlow {
+      return explicitOAuthFlow
+    }
+    return AIProviderOAuthFlow.inferred(
+      fromBaseURL: baseURL,
+      name: name,
+      apiKey: effectiveCredentialKey
+    )
+  }
+
   private func applyPreset(_ preset: AIProviderPreset) {
+    oauthController.cancel()
+    explicitOAuthFlow = preset.oauthFlow
+    if preset.oauthFlow?.isAccountSignIn == true,
+       AIProviderOAuthService.decodeCredentials(effectiveCredentialKey) == nil {
+      apiKey = ""
+    }
     name = preset.name
     baseURL = preset.baseURL
     protocolKind = preset.protocolKind
@@ -234,6 +287,28 @@ struct PreferencesCustomOCRModelSheet: View {
     if preset.group == .local {
       fetchModels()
     }
+  }
+
+  private func startBrowserOAuth(_ flow: AIProviderOAuthFlow) {
+    testSucceeded = nil
+    testMessage = nil
+    oauthController.authorize(
+      flow: flow,
+      onSignedIn: { acquiredKey in
+        apiKey = acquiredKey
+        testSucceeded = true
+        if let creds = AIProviderOAuthService.decodeCredentials(acquiredKey) {
+          testMessage = L10n.Translate.oauthAccountSignedInSuccess(creds.displayLabel)
+        } else {
+          testMessage = L10n.Translate.oauthKeyAcquiredSuccess
+        }
+        fetchModels()
+      },
+      onError: { errorText in
+        testSucceeded = false
+        testMessage = errorText
+      }
+    )
   }
 
   private func fetchModels() {
@@ -280,9 +355,15 @@ struct PreferencesCustomOCRModelSheet: View {
   }
 
   private var isInputValid: Bool {
-    !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      && !modelIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      && Self.isValidBaseURL(baseURL)
+    guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+          !modelIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+          Self.isValidBaseURL(baseURL) else {
+      return false
+    }
+    if let flow = resolvedOAuthFlow, flow.isAccountSignIn {
+      return AIProviderOAuthService.decodeCredentials(effectiveCredentialKey) != nil
+    }
+    return true
   }
 
   static func isValidBaseURL(_ string: String) -> Bool {

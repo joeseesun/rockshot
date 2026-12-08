@@ -67,14 +67,16 @@ struct TranslateSettingsContentView: View {
       advancedDisclosure
     }
     .sheet(item: $presetSheetRequest) { request in
-      AIProviderPresetSheet(initialPresetID: request.initialPresetID) { addedModel in
-        let selection = TranslationEngineSelection.custom(addedModel.id)
+      AIProviderPresetSheet(initialPresetID: request.initialPresetID) { addedModel, appliedAsDefault in
         let resolver = TranslationEngineResolver()
         if isParallelModeEnabled {
+          let selection = TranslationEngineSelection.custom(addedModel.id)
           let current = resolver.enabledSelections()
           enabledSelections = current.contains(selection) ? current : resolver.toggleEngine(selection)
+        } else if appliedAsDefault {
+          enabledSelections = resolver.enabledSelections()
         } else {
-          resolver.selectSingleEngine(selection)
+          resolver.selectSingleEngine(.custom(addedModel.id))
           enabledSelections = resolver.enabledSelections()
         }
       }

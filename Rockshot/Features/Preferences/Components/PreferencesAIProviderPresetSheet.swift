@@ -3,8 +3,8 @@
 //  Rockshot
 //
 /**
- * [INPUT]: depends on SwiftUI, AIProviderPresetCatalog, CustomOCRModelStore, CustomOCRModel, EndpointProtocolKind, OpenAICompatibleChatClient, OCRKeychainStoring, and L10n
- * [OUTPUT]: provides AIProviderPresetSheetRequest and AIProviderPresetSheet (progressive-disclosure provider onboarding modal with Popular presets section, 1.2s local server probe, single model picker with manual fallback, and collapsed advanced URL/protocol fields)
+ * [INPUT]: depends on SwiftUI, AIProviderPresetCatalog, AIProviderOAuthFlow, AIProviderOAuthService, AIProviderOAuthController, AIOAuthAccountSignInCard, AIOAuthRelayAuthorizeButton, CustomOCRModelStore, CustomOCRModel, EndpointProtocolKind, OpenAICompatibleChatClient, OCRKeychainStoring, and L10n
+ * [OUTPUT]: provides AIProviderPresetSheetRequest and AIProviderPresetSheet (progressive-disclosure provider onboarding modal with live-first Popular presets, auto-selection of live local servers, 1-click browser OAuth/PKCE sign-in, single model picker, and collapsed advanced URL/protocol fields)
  * [POS]: shared provider onboarding sheet inside Features/Preferences/Components; presented from both Settings › AI Models and Settings › Snip Translate
  * [PROTOCOL]: Update this header on change, then check CLAUDE.md
  */
@@ -17,10 +17,12 @@ struct AIProviderPresetSheetRequest: Identifiable, Equatable {
 }
 
 struct AIProviderPresetSheet: View {
-  let onEndpointAdded: ((CustomOCRModel) -> Void)?
+  let initialPresetID: String?
+  let onEndpointAdded: ((CustomOCRModel, Bool) -> Void)?
 
   @Environment(\.dismiss) private var dismiss
   @ObservedObject private var endpointStore = CustomOCRModelStore.shared
+  @StateObject private var oauthController = AIProviderOAuthController()
 
   @State private var searchQuery: String = ""
   @State private var selectedPreset: AIProviderPreset
@@ -32,6 +34,7 @@ struct AIProviderPresetSheet: View {
   @State private var fetchedModels: [String] = []
   @State private var localServerStatuses: [String: LocalServerProbeStatus] = [:]
   @State private var isManualModelInput: Bool
+  @State private var hasUserEditedDraft = false
   @State private var showAdvancedFields = false
   @State private var setAsDefaultModel = true
   @State private var isFetchingModels = false
@@ -43,8 +46,9 @@ struct AIProviderPresetSheet: View {
 
   init(
     initialPresetID: String? = nil,
-    onEndpointAdded: ((CustomOCRModel) -> Void)? = nil
+    onEndpointAdded: ((CustomOCRModel, Bool) -> Void)? = nil
   ) {
+    self.initialPresetID = initialPresetID
     self.onEndpointAdded = onEndpointAdded
     let initial = AIProviderPresetCatalog.preset(id: initialPresetID)
       ?? AIProviderPresetCatalog.popularPresets().first
@@ -77,6 +81,13 @@ struct AIProviderPresetSheet: View {
     .task {
       let statuses = await AIProviderPresetCatalog.probeLocalServers()
       localServerStatuses = statuses
+      if initialPresetID == nil,
+         !hasUserEditedDraft,
+         !oauthController.isAuthorizing,
+         let live = AIProviderPresetCatalog.preferredLiveLocalPreset(in: statuses) {
+        selectPreset(live.preset, isUserInitiated: false)
+        return
+      }
       if selectedPreset.group == .local,
          let probe = statuses[selectedPreset.id],
          probe.isRunning,
@@ -87,6 +98,9 @@ struct AIProviderPresetSheet: View {
           modelID = probe.models[0]
         }
       }
+    }
+    .onDisappear {
+      oauthController.cancel()
     }
   }
 
@@ -159,7 +173,7 @@ struct AIProviderPresetSheet: View {
     let isLiveLocal = preset.group == .local && probe?.isRunning == true
 
     return Button {
-      selectPreset(preset)
+      selectPreset(preset, isUserInitiated: true)
     } label: {
       HStack(spacing: 6) {
         if preset.group == .local {
@@ -229,11 +243,25 @@ struct AIProviderPresetSheet: View {
 
   @ViewBuilder
   private var apiKeyOrZeroConfigRow: some View {
-    if selectedPreset.requiresKey {
+    if let flow = selectedPreset.oauthFlow, flow.isAccountSignIn {
+      LabeledContent(L10n.Translate.oauthFieldAccountLabel) {
+        AIOAuthAccountSignInCard(
+          storedKey: apiKey,
+          controller: oauthController,
+          onTriggerSignIn: { startBrowserOAuth(flow) }
+        )
+      }
+    } else if selectedPreset.requiresKey {
       LabeledContent(L10n.Translate.presetFieldAPIKey) {
         HStack(spacing: 8) {
-          SecureField(L10n.AnnotateAI.hubAPIKeyPlaceholder, text: $apiKey)
+          SecureField(L10n.AnnotateAI.hubAPIKeyPlaceholder, text: userEditedBinding($apiKey))
             .textFieldStyle(.roundedBorder)
+          if let flow = selectedPreset.oauthFlow {
+            AIOAuthRelayAuthorizeButton(
+              controller: oauthController,
+              onTriggerAuthorize: { startBrowserOAuth(flow) }
+            )
+          }
           if let urlStr = selectedPreset.apiKeyURL, let url = URL(string: urlStr) {
             Link(L10n.Translate.presetGetKeyLink, destination: url)
               .font(.caption)
@@ -241,13 +269,25 @@ struct AIProviderPresetSheet: View {
         }
       }
     } else {
+      let probe = localServerStatuses[selectedPreset.id]
+      let isLiveLocal = selectedPreset.group == .local && probe?.isRunning == true
+      let loadedCount = max(fetchedModels.count, probe?.modelCount ?? 0)
       HStack(spacing: 8) {
-        Image(systemName: "checkmark.shield.fill")
-          .font(.system(size: 12.5))
-          .foregroundStyle(.green)
-        Text(L10n.Translate.presetZeroKeyBadge)
-          .font(.system(size: 12, weight: .medium))
-          .foregroundStyle(.primary)
+        if isLiveLocal {
+          Circle()
+            .fill(Color.green)
+            .frame(width: 8, height: 8)
+          Text(verbatim: L10n.Translate.presetLocalLiveReadyBanner(loadedCount))
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.primary)
+        } else {
+          Image(systemName: "checkmark.shield.fill")
+            .font(.system(size: 12.5))
+            .foregroundStyle(.green)
+          Text(L10n.Translate.presetZeroKeyBadge)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.primary)
+        }
         Spacer(minLength: 0)
       }
       .padding(.horizontal, 10)
@@ -288,7 +328,7 @@ struct AIProviderPresetSheet: View {
         }
 
         if isManualModelInput || catalogModelChoices.isEmpty {
-          TextField(L10n.Translate.presetModelIDPlaceholder, text: $modelID)
+          TextField(L10n.Translate.presetModelIDPlaceholder, text: userEditedBinding($modelID))
             .textFieldStyle(.roundedBorder)
         }
       }
@@ -322,7 +362,7 @@ struct AIProviderPresetSheet: View {
           endpointIdentityFields
           if !selectedPreset.requiresKey {
             LabeledContent(L10n.Translate.presetFieldAPIKey) {
-              SecureField(L10n.Translate.presetNoKeyRequiredHint, text: $apiKey)
+              SecureField(L10n.Translate.presetNoKeyRequiredHint, text: userEditedBinding($apiKey))
                 .textFieldStyle(.roundedBorder)
             }
           }
@@ -343,12 +383,12 @@ struct AIProviderPresetSheet: View {
   @ViewBuilder
   private var endpointIdentityFields: some View {
     LabeledContent(L10n.Translate.presetFieldName) {
-      TextField("", text: $displayName)
+      TextField("", text: userEditedBinding($displayName))
         .textFieldStyle(.roundedBorder)
     }
 
     LabeledContent(L10n.Translate.presetFieldProtocol) {
-      Picker("", selection: $protocolKind) {
+      Picker("", selection: userEditedBinding($protocolKind)) {
         Text(L10n.Translate.presetProtocolOpenAI).tag(EndpointProtocolKind.openAICompatible)
         Text(L10n.Translate.presetProtocolAnthropic).tag(EndpointProtocolKind.anthropicMessages)
       }
@@ -357,14 +397,17 @@ struct AIProviderPresetSheet: View {
     }
 
     LabeledContent(L10n.Translate.presetFieldBaseURL) {
-      TextField("", text: $baseURL)
+      TextField("", text: userEditedBinding($baseURL))
         .textFieldStyle(.roundedBorder)
     }
   }
 
   private var footerBar: some View {
     HStack(spacing: 10) {
-      Button(L10n.Common.cancel) { dismiss() }
+      Button(L10n.Common.cancel) {
+        oauthController.cancel()
+        dismiss()
+      }
         .keyboardShortcut(.escape, modifiers: [])
 
       Button(isTestingConnection ? L10n.Translate.presetTestingConnection : L10n.Translate.presetTestConnectionButton) {
@@ -379,8 +422,9 @@ struct AIProviderPresetSheet: View {
         .controlSize(.small)
 
       Button(L10n.Translate.presetSaveAndEnableButton) {
+        oauthController.cancel()
         let added = saveEndpoint(applyEverywhere: setAsDefaultModel)
-        onEndpointAdded?(added)
+        onEndpointAdded?(added, setAsDefaultModel)
         dismiss()
       }
       .buttonStyle(.borderedProminent)
@@ -390,8 +434,16 @@ struct AIProviderPresetSheet: View {
   }
 
   private var canSubmit: Bool {
-    !baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      && !modelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    guard !baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+          !modelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      return false
+    }
+    if let flow = selectedPreset.oauthFlow, flow.isAccountSignIn {
+      guard let creds = AIProviderOAuthService.decodeCredentials(apiKey) else { return false }
+      return (flow == .codexAccount && creds.kind == .codex)
+        || (flow == .chatGPTAccount && creds.kind == .chatgpt)
+    }
+    return true
   }
 
   private var catalogModelChoices: [String] {
@@ -411,6 +463,7 @@ struct AIProviderPresetSheet: View {
         return catalogModelChoices.first ?? Self.manualModelTag
       },
       set: { newValue in
+        hasUserEditedDraft = true
         if newValue == Self.manualModelTag {
           isManualModelInput = true
         } else {
@@ -434,7 +487,30 @@ struct AIProviderPresetSheet: View {
     }
   }
 
-  private func selectPreset(_ preset: AIProviderPreset) {
+  private func userEditedBinding<T>(_ binding: Binding<T>) -> Binding<T> {
+    Binding(
+      get: { binding.wrappedValue },
+      set: { newValue in
+        hasUserEditedDraft = true
+        binding.wrappedValue = newValue
+      }
+    )
+  }
+
+  private func selectPreset(_ preset: AIProviderPreset, isUserInitiated: Bool) {
+    if isUserInitiated {
+      hasUserEditedDraft = true
+    }
+    oauthController.cancel()
+    if let existingCreds = AIProviderOAuthService.decodeCredentials(apiKey) {
+      let matchesTargetAccount = (preset.oauthFlow == .codexAccount && existingCreds.kind == .codex)
+        || (preset.oauthFlow == .chatGPTAccount && existingCreds.kind == .chatgpt)
+      if !matchesTargetAccount {
+        apiKey = ""
+      }
+    } else if preset.oauthFlow?.isAccountSignIn == true {
+      apiKey = ""
+    }
     selectedPreset = preset
     displayName = preset.name
     protocolKind = preset.protocolKind
@@ -452,11 +528,33 @@ struct AIProviderPresetSheet: View {
         fetchedModels = probe.models
         modelID = probe.models[0]
         isManualModelInput = false
-        statusMessage = L10n.Translate.presetLoadedModelsCount(probe.models.count)
       } else {
         fetchRemoteModels()
       }
     }
+  }
+
+  private func startBrowserOAuth(_ flow: AIProviderOAuthFlow) {
+    hasUserEditedDraft = true
+    statusMessage = nil
+    statusIsError = false
+    oauthController.authorize(
+      flow: flow,
+      onSignedIn: { acquiredKey in
+        apiKey = acquiredKey
+        statusIsError = false
+        if let creds = AIProviderOAuthService.decodeCredentials(acquiredKey) {
+          statusMessage = L10n.Translate.oauthAccountSignedInSuccess(creds.displayLabel)
+        } else {
+          statusMessage = L10n.Translate.oauthKeyAcquiredSuccess
+        }
+        fetchRemoteModels()
+      },
+      onError: { errorText in
+        statusIsError = true
+        statusMessage = errorText
+      }
+    )
   }
 
   private func fetchRemoteModels() {

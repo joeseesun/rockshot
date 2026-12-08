@@ -72,6 +72,7 @@ macOS 15.4+ 读剪贴板需「始终允许」。ClipboardMonitor 只在已始终
 超级钉图与滚动截图（Features/QuickAccess + Services/Capture/ScrollingCapture）：钉图默认图窗 GPU 等比缩放并支持四边四角手调大小、边框美化开关与共享样式预设（默认关并记住上次选择，自动剥离默认预设边框）、Live Text 划词取字（L 切换 / 按住 ⌘ 拖选）、就地快速标注（A）、25%–400% 滚轮缩放与 ≥300% 像素网格、右侧统一堆叠收纳栈（多选、批量原生拖出到外部应用、一键合入同画布编辑/Bento 拼图）与即时 OCR；滚动截图支持毛玻璃吸顶栏结构边缘检测与右下悬浮按钮剔除。
 零翻车专业录屏与回溯录制（Features/Recording + Services/Capture/InstantReplay）：默认开启麦克风与 Studio 录制（支持录完进编辑器或自动运镜直出）、录前实时试音电平、5 秒静音防翻车提醒、可跳过 3·2·1 倒计时、⌘⇧R 一键重录、零闪烁壁纸遮罩隐藏桌面图标，以及全版本 macOS 13+ 内存环形 GOP 回溯录制（含密码管理器/锁屏隐私熔断与电池暂停）。
 大片级录屏剪辑与字幕（Features/VideoEditor + Services/Media/ASR & Translation）：解析二阶弹簧运镜、丝滑光标轨迹、平移+缩放动态模糊、边缘采样内补边（inset）与同款背景美化面板、SubCast 四套视觉预设/开源中文字体/主副双语层级/预览拖拽定位，以及本地 Qwen3-ASR 与非阻塞双语翻译（Apple Translation 已装直连，未装自动无缝切 FreeWebTranslator）；云分享支持 S3 / R2 / WebDAV / Google Drive / Imgbb / Custom HTTP，并兼容 CleanShot X URL Scheme 迁移命令。
+AI 服务商接入（Features/Agent/AIProviderPresetCatalog + Services/Networking）：本机 Magpie / Ollama / LM Studio / MLX / vLLM 在线即绿点置顶并自动选中加载模型，一键保存同时生效于截图翻译与 AI 标注；TokenDance / OpenRouter 浏览器 PKCE 授权换 Key，Codex / ChatGPT 账号登录存 `oauth:<base64>` 并走 Responses SSE（AIProviderOAuthService、OAuthLoopbackServer、OpenAIResponsesOAuthAdapter），协议见 docs/spec/CROSS_PLATFORM.md。
 </capabilities>
 
 <perf>

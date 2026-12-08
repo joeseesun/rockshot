@@ -554,21 +554,19 @@ final class BobTranslationCardTests: XCTestCase {
     XCTAssertEqual(decodedModels.first?.effectiveProtocolKind, .anthropicMessages)
   }
 
-  func testPopularPresets_returnsSixBeginnerChoicesAndAppendsRunningLocalServersWithoutDuplicates() {
-    XCTAssertEqual(
-      AIProviderPresetCatalog.popularPresetIDs,
-      ["deepseek", "tokendance", "siliconflow", "openai", "anthropic", "ollama"]
-    )
+  func testPopularPresets_returnsBeginnerChoicesAndPrependsRunningLocalServersWithoutDuplicates() {
+    let beginnerIDs = [
+      "tokendance", "openrouter", "deepseek", "siliconflow",
+      "codex-oauth", "chatgpt-oauth", "openai", "anthropic",
+    ]
+    XCTAssertEqual(AIProviderPresetCatalog.popularPresetIDs, beginnerIDs)
     XCTAssertEqual(AIProviderPresetCatalog.preset(id: "deepseek")?.id, "deepseek")
     XCTAssertEqual(AIProviderPresetCatalog.preset(id: "tokendance")?.id, "tokendance")
     XCTAssertNil(AIProviderPresetCatalog.preset(id: "nonexistent"))
     XCTAssertNil(AIProviderPresetCatalog.preset(id: nil))
 
     let defaultPopular = AIProviderPresetCatalog.popularPresets()
-    XCTAssertEqual(
-      defaultPopular.map(\.id),
-      ["deepseek", "tokendance", "siliconflow", "openai", "anthropic", "ollama"]
-    )
+    XCTAssertEqual(defaultPopular.map(\.id), beginnerIDs)
 
     let liveStatuses: [String: LocalServerProbeStatus] = [
       "ollama": LocalServerProbeStatus(presetID: "ollama", isRunning: true, models: ["qwen3:8b"]),
@@ -576,10 +574,7 @@ final class BobTranslationCardTests: XCTestCase {
       "lmstudio": LocalServerProbeStatus(presetID: "lmstudio", isRunning: false, models: []),
     ]
     let livePopular = AIProviderPresetCatalog.popularPresets(localStatuses: liveStatuses)
-    XCTAssertEqual(
-      livePopular.map(\.id),
-      ["deepseek", "tokendance", "siliconflow", "openai", "anthropic", "ollama", "magpie"]
-    )
+    XCTAssertEqual(livePopular.map(\.id), ["magpie", "ollama"] + beginnerIDs)
 
     XCTAssertFalse(L10n.Translate.settingsAdvancedDisclosureTitle.isEmpty)
     XCTAssertFalse(L10n.Translate.aiAdvancedDisclosureTitle.isEmpty)

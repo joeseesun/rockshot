@@ -69,6 +69,7 @@ macOS 新增或改动核心功能时，同步更新本表。
 | 图像调整 | 亮度、对比度、饱和度、色温、暗角与九个滤镜（mac 预设的子集），进撤销栈 | v0.3 |
 | 拼图工作室（`⌥⇧B` → `Ctrl+Alt+Shift+B`）：拼接、前后对比、Bento、步骤流程、长图切片 + 剪贴板图片选择器 + 全格式拖放 | 布局与切片算法照抄 CombineImagesLayout、BentoComposerEngine、SmartImageSlicerService；v0.5 新增全局热键、剪贴板历史选图器与剪贴板/标注拼接互导；`rockshot://open/combine|bento|slicer` | v0.3，v0.5 快捷键与剪贴板选图 |
 | AI 提示 | — | 以后 |
+| AI 服务商浏览器一键授权与本机在线自动点亮 | 照抄 CROSS_PLATFORM.md「SubCast / Capwise 全量 API」：HttpListener 绑 127.0.0.1 回调、PKCE S256、`oauth:<base64>` 凭据与 Responses SSE；本机服务探测置顶并一键跨翻译与 AI 标注保存 | 以后 |
 
 ## 剪贴板资料库（核心：截图是一种 Clip）
 

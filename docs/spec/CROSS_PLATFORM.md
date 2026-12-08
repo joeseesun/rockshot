@@ -221,3 +221,11 @@ Windows 安装包与更新源在 rockshot-windows 的 GitHub Releases，不进�
     - **中转平台**：词元跳动（TokenDance）、硅基流动（SiliconFlow）、OpenRouter、OpenCode Go（自动附带 `x-opencode-session` 会话头）。
     - **官方服务商与套餐**：DeepSeek、OpenAI、Claude（Anthropic 原生 `/v1/messages` 协议）、Google Gemini、Kimi（月之暗面及 Kimi Code 套餐）、智谱 GLM（及 Coding Plan / Z.ai）、通义千问（阿里百炼国内/国际及 Token Plan）、豆包（火山方舟及 Coding Plan）、MiniMax、阶跃星辰、百度千帆、腾讯混元、小米 MiMo、xAI Grok、Mistral、Groq、Perplexity、NVIDIA NIM、Together AI、Fireworks AI、Cerebras、B 站 Index-Translate 35B（免费免 Key）。
     - **本机运行（免 Key，自动探测存活状态）**：Magpie 本机网关（`127.0.0.1:3425`，空 Key 自动补 `Bearer magpie`）、Ollama（`127.0.0.1:11434`，兼容 `/v1/models` 与 `/api/tags`）、LM Studio（`127.0.0.1:1234`）、MLX / llama.cpp（`127.0.0.1:8080`）、vLLM（`127.0.0.1:8000`），以及 macOS 已装本机智能体 CLI / ACP（Claude Code、Codex、Antigravity、Gemini CLI、Qwen Code、Kimi Code、OpenCode）。
+    - **本机在线自动点亮**：添加服务商弹窗打开即探测本机服务；在线服务显示绿点与模型数，按 Magpie → Ollama → LM Studio → MLX → vLLM 顺序置顶「常用推荐」，其后依次为 TokenDance、OpenRouter、DeepSeek、硅基流动、Codex 账号、ChatGPT 账号、OpenAI、Claude。用户未手动改动时自动选中首个在线服务、填入实时模型列表并选首个模型；AI 模型页对未保存的在线本机服务显示一键添加横幅。
+    - **一键保存跨功能生效**：「保存并启用」同时写入全局默认 `aiGlobalDefaultProvider = endpoint:<uuid>`、AI 标注 `annotateAgentProvider = global`、截图翻译单引擎 `global`；截图翻译页添加时同样遵循该开关。
+    - **浏览器一键授权（OAuth + RFC 7636 PKCE S256）**：回调监听仅绑定 `127.0.0.1`，路径 `/auth/callback`，其余路径回 404，取消或关闭弹窗立即释放端口。
+      - TokenDance：临时端口，`https://tokendance.space/auth` → `POST /portal/api/v1/auth/keys` 换取普通 API Key。
+      - OpenRouter：临时端口 + `state` 校验，`https://openrouter.ai/auth` → `POST /api/v1/auth/keys` 换取普通 API Key。
+      - Codex 账号（`codex-oauth`）：端口 1455，`redirect_uri = http://localhost:1455/auth/callback`，`client_id = app_EMoamEEZ73f0CkXaXp7hrann`，请求走 `chatgpt.com/backend-api/codex/responses` SSE。
+      - ChatGPT 账号（`chatgpt-oauth`）：端口 1455，`dynamic_agent_client` + 持久 `ai.chatgptAgentHostID`（`urn:uuid:`），校验 `iss`/`aud`/`nonce` 与 `chatgpt.tokens.use.direct` 授权，请求走 `api.openai.com/v1/responses` SSE。
+      - 账号凭据存为 `oauth:<base64 JSON>`（字段 `kind`/`client_id`/`access`/`refresh`/`expires` 毫秒/`account_id`/`email`/`plan`），与 API Key 同一钥匙串槽位；距过期 ≤ 180 秒时串行刷新并写回。

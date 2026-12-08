@@ -3,9 +3,9 @@
 //  Rockshot
 //
 /**
- * [INPUT]: depends on AppKit, SwiftUI, PreferencesKeys, PreferencesNavigationState, CustomOCRModelStore, AnnotateAgentCLIDetector, AIProviderPresetCatalog, TranslateSettingsContentView, AIFeatureOverrideRoutingSection, AISpeechSettingsPaneView, AISettingsCLIRow, AIProviderPresetSheet, and PreferencesCustomOCRModelSheet
+ * [INPUT]: depends on AppKit, SwiftUI, PreferencesKeys, PreferencesNavigationState, CustomOCRModelStore, AnnotateAgentCLIDetector, AIProviderPresetCatalog, AILiveLocalDiscoveryBanner, TranslateSettingsContentView, AIFeatureOverrideRoutingSection, AISpeechSettingsPaneView, AISettingsCLIRow, AIProviderPresetSheet, and PreferencesCustomOCRModelSheet
  * [OUTPUT]: provides AISettingsPane, AISettingsView, AISettingsStatusDot, AISettingsSectionHeader, and AISettingsFooter
- * [POS]: unified 3-tab segmented Settings › AI & Translate view (`截图翻译` · `AI 模型` · `语音字幕`) inside Features/Preferences/Components; applies progressive disclosure so first-time users see calm 2-card screens while power users retain all advanced controls
+ * [POS]: unified 3-tab segmented Settings › AI & Translate view (`截图翻译` · `AI 模型` · `语音字幕`) inside Features/Preferences/Components; applies progressive disclosure and surfaces live local server auto-discovery pills
  * [PROTOCOL]: Update this header on change, then check CLAUDE.md
  */
 
@@ -57,6 +57,7 @@ struct AISettingsView: View {
   @State private var consentCount = 0
   @State private var presetSheetRequest: AIProviderPresetSheetRequest?
   @State private var editingEndpoint: CustomOCRModel?
+  @State private var localServerStatuses: [String: LocalServerProbeStatus] = [:]
   @State private var preferredLocalPresetID = "ollama"
 
   var body: some View {
@@ -98,8 +99,9 @@ struct AISettingsView: View {
       consentCount = AnnotateAgentAISettings.consentedProviderCount()
       detector.refresh(includeVersions: true)
       let localStatuses = await AIProviderPresetCatalog.probeLocalServers()
-      if localStatuses["magpie"]?.isRunning == true, localStatuses["ollama"]?.isRunning != true {
-        preferredLocalPresetID = "magpie"
+      localServerStatuses = localStatuses
+      if let live = AIProviderPresetCatalog.preferredLiveLocalPreset(in: localStatuses) {
+        preferredLocalPresetID = live.preset.id
       }
     }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -179,8 +181,28 @@ struct AISettingsView: View {
     )
   }
 
+  private var unconfiguredLiveLocalServers: [(preset: AIProviderPreset, status: LocalServerProbeStatus)] {
+    AIProviderPresetCatalog.unconfiguredLiveLocalPresets(
+      in: localServerStatuses,
+      existingModels: endpointStore.models
+    )
+  }
+
   private var endpointSection: some View {
     PrefSection {
+      if !unconfiguredLiveLocalServers.isEmpty {
+        VStack(alignment: .leading, spacing: 6) {
+          ForEach(unconfiguredLiveLocalServers, id: \.preset.id) { entry in
+            AILiveLocalDiscoveryBanner(
+              preset: entry.preset,
+              status: entry.status
+            ) {
+              presetSheetRequest = AIProviderPresetSheetRequest(initialPresetID: entry.preset.id)
+            }
+          }
+        }
+      }
+
       if endpointStore.models.isEmpty {
         emptyEndpointsCardContent
       } else {

@@ -151,6 +151,7 @@ curl -fsSL https://raw.githubusercontent.com/joeseesun/rockshot/master/reset-per
 
 - **自然语言驱动画布（`⌘K`）**：在标注编辑器按下 `⌘K`，输入诸如「圈出登录按钮，给三个操作步骤编号，把邮箱打码」，AI 直接调用 Rockshot 原生标注工具完成绘制——生成的每一处都是普通可编辑图层，一句话对应一步 `⌘Z` 撤销。
 - **全生态 38 套云端与本机模型预设 + 渐进披露三栏设置**：除本机 **Apple Intelligence** 与自动探测的 **Claude Code、Codex、OpenCode、Gemini CLI、Kimi CLI、Qwen CLI、Antigravity** 外，内置 **词元跳动、硅基流动、OpenRouter、OpenCode Go** 4 大聚合中转，**DeepSeek、OpenAI、原生 Claude Anthropic、Google Gemini、Kimi / Kimi Code、智谱 GLM / Coding Plan、通义千问 / 百炼、豆包火山方舟、MiniMax、Groq、B 站 Index-Translate** 等 27+ 服务商，以及 **Magpie、Ollama、LM Studio、MLX / llama.cpp、vLLM** 5 套本机免 Key 服务（实时端口探测与一键拉取模型列表）；所有配置按「截图翻译 · AI 模型 · 语音字幕」三栏渐进披露，普通用户开箱零配置，进阶玩法按需展开。
+- **浏览器一键授权与本机自动发现**：词元跳动、OpenRouter 点「一键网页授权」自动取回 Key；Codex 与 ChatGPT 支持账号登录免填 Key；本机运行 Magpie 或 Ollama 时，「添加服务商」自动亮绿点、选中并带出模型列表，一键保存即同时用于截图翻译与标注问答。
 - **一键发送到桌面 AI**：在截图快速访问卡片或剪贴板面板右键选择「发送到 AI」，自动发现本机已装的 **Claude、ChatGPT、Antigravity、Cursor、Cherry Studio、Windsurf、豆包**，将图片智能压缩至 `≤1568px` 唤起目标应用并自动粘贴（终端 Agent CLI 支持一键复制 `@路径`）。
 
 ### 6. 长图语义切片与 Bento 拼图工作室
@@ -347,6 +348,7 @@ Most of the time, the screenshot you just took and the snippet of code, URL, or 
 
 ### 5. AI Markup (`⌘K`) & One-Click Send to AI Apps
 - **Natural-language canvas editing**: Press `⌘K` in the Annotate or Video editor and type *"circle the Sign in button, number the three steps, blur the email"*. The agent uses Rockshot's native tools so every output is a standard, selectable annotation with single-step `⌘Z` undo. Supports on-device **Apple Intelligence**, **38 built-in cloud & key-free local model presets** (`TokenDance`, `SiliconFlow`, `OpenRouter`, `OpenCode Go`, `DeepSeek`, `OpenAI`, native `Anthropic Claude`, `Gemini`, `Kimi`, `GLM`, `Qwen`, `Doubao`, `Ollama`, `Magpie`, `LM Studio`, `MLX`, `vLLM` with live port probing & `/v1/models` discovery), and local **Claude Code, Codex, OpenCode, Gemini, Kimi, and Qwen** CLIs—all organized in a calm, progressive 3-tab **AI & Translate** settings hub.
+- **Browser sign-in & local auto-discovery**: One-click browser sign-in fetches TokenDance and OpenRouter keys over PKCE, and Codex or ChatGPT accounts sign in without a key. When Magpie or Ollama runs on your Mac, **Add Provider** shows it with a green online dot, selects it, and loads its models; one save wires it into both Screenshot Translation and AI Markup.
 - **Send to AI Desktop Apps**: Right-click any Quick Access card or clipboard item and pick **Send to AI** to downscale (`≤1568px`), activate **Claude, ChatGPT, Antigravity, Cursor, Cherry Studio, or Windsurf**, and paste automatically (or copy `@path` for terminal agents).
 
 ### 6. Long-Image Semantic Slicer & Bento Studio (`⌥⇧B`)

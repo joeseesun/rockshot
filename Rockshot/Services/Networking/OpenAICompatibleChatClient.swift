@@ -3,8 +3,8 @@
 //  Rockshot
 //
 /**
- * [INPUT]: depends on Foundation, CustomOCRModel, EndpointProtocolKind, OCRKeychainStoring, URLSessionProtocol, ChatCompletionMessage, and RemoteOCRError
- * [OUTPUT]: provides OpenAICompatibleChatClient (unified OpenAI Chat Completions + Anthropic Messages transport, OpenCode Go session header, Magpie bearer token, and environment API key fallback)
+ * [INPUT]: depends on Foundation, CustomOCRModel, EndpointProtocolKind, AIProviderOAuthService, OpenAIResponsesOAuthAdapter, OCRKeychainStoring, URLSessionProtocol, ChatCompletionMessage, and RemoteOCRError
+ * [OUTPUT]: provides OpenAICompatibleChatClient (unified OpenAI Chat Completions, OpenAI Responses OAuth SSE, and Anthropic Messages transport, OpenCode Go session header, Magpie bearer token, and environment API key fallback)
  * [POS]: shared LLM/VLM HTTP transport in Services/Networking; consumed by RemoteOCRProvider, RemoteTranslationProvider, AnnotateAgentEndpointProbe, AgentEndpointProvider, and preset connection testing
  * [PROTOCOL]: Update this header on change, then check CLAUDE.md
  */
@@ -71,6 +71,17 @@ struct OpenAICompatibleChatClient {
   }
 
   func send(jsonBody: Data) async throws -> Data {
+    if let explicitKey = keychainStore.readKey(for: model.id),
+       AIProviderOAuthService.isEncodedCredentials(explicitKey) {
+      return try await OpenAIResponsesOAuthAdapter.sendChatCompletionsBody(
+        jsonBody,
+        storedCredentials: explicitKey,
+        model: model,
+        keychainStore: keychainStore,
+        session: session,
+        timeout: timeout
+      )
+    }
     if model.effectiveProtocolKind == .anthropicMessages,
        let root = (try? JSONSerialization.jsonObject(with: jsonBody)) as? [String: Any],
        root["max_tokens"] == nil {
@@ -145,8 +156,11 @@ struct OpenAICompatibleChatClient {
       return URL(string: normalized + "/v1/messages")
 
     case .openAICompatible:
-      if normalized.hasSuffix("/chat/completions") {
+      if normalized.hasSuffix("/chat/completions") || normalized.hasSuffix("/responses") {
         return URL(string: normalized)
+      }
+      if normalized.lowercased().contains("chatgpt.com/backend-api/codex") {
+        return URL(string: normalized + "/responses")
       }
       if hasVersionedAPISuffix(normalized) || isPerplexityRoot(normalized) {
         return URL(string: normalized + "/chat/completions")

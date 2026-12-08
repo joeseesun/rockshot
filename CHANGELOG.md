@@ -11,6 +11,9 @@
   - 内置 **4 家聚合中转**（词元跳动 TokenDance、硅基流动 SiliconFlow、OpenRouter、带会话头适配的 OpenCode Go）、**27+ 官方服务商与 Coding Plan**（DeepSeek、OpenAI、原生 Claude Anthropic `/v1/messages`、Google Gemini、Kimi 与 Kimi Code、智谱 GLM / Coding Plan / Z.ai、通义千问 / 百炼 Token Plan、豆包火山方舟 / Coding Plan、MiniMax、阶跃星辰、百度千帆、腾讯混元、小米 MiMo、xAI、Mistral、Groq、Perplexity、NVIDIA NIM、Together AI、Fireworks AI、Cerebras、零密钥免费 B 站 Index-Translate 35B）以及 **5 套本机免 Key 推理服务**（`Magpie :3425`、`Ollama :11434`、`LM Studio :1234`、`MLX / llama.cpp :8080`、`vLLM :8000`）。
   - 支持本机端口 1.2 秒实时在线探测、`/v1/models`（及 Ollama `/api/tags`）一键拉取模型列表，以及 14 项常见环境变量（`DEEPSEEK_API_KEY`、`ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 等）免填自动回退。
 
+- **浏览器一键授权与账号登录（对齐 SubCast）**：`词元跳动` 与 `OpenRouter` 在添加服务商面板点「一键网页授权」即可经 PKCE 回调自动取回 API Key；新增 `Codex（账号登录）` 与 `ChatGPT（账号登录）`，浏览器登录后免填 Key，自动拉取账号可用模型，令牌临近过期自动续期并存入钥匙串；取消授权或关闭面板立即释放本机回调端口。
+- **本机模型在线自动发现**：本机运行 Magpie（`127.0.0.1:3425`）或 Ollama（`127.0.0.1:11434`）等服务时，「添加服务商」自动亮起绿色在线标记并置顶、自动选中、带出模型列表；AI 模型页同步提示「检测到本机服务在线 · 一键添加」，保存后同时用于截图翻译与标注问答。
+
 ### Improved & Fixed
 - **渐进披露三栏「AI 与翻译」设置中心**：重构为 `截图翻译` · `AI 模型` · `语音字幕` 三个清晰分栏，首屏仅保留两张核心卡片，多引擎对照、单功能模型覆盖、终端 Agent CLI 与自定义 Base URL 统一收纳至「高级选项」折叠区；修复翻译悬浮卡右上角 `⚙` 设置按钮被焦点恢复逻辑拦截的问题，点击即在当前屏幕前置打开翻译设置。
 - **截图翻译完整选区识字无漏字**：移除 `AccessibilityTextReader` 9 点稀疏命中导致的子控件漏字短路，`.translate` 固定走全选区高精度 OCR 并跳过无关二维码扫描耗时；修复 `FreeWebTranslator` 备用通道 280 字符截断问题，完整保留长段落与换行结构。
