@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.9.0</title>
+      <sparkle:version>263</sparkle:version>
+      <sparkle:shortVersionString>2.9.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Tue, 08 Dec 2026 17:53:43 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>统一便携临时中转浮岛、菜单栏 Dropzone 提前感应与 OAuth / 快捷键接管修复（v2.9.0）</h3><ul><li><strong>统一便携临时中转浮岛（拖起即出 + 晃两下/按空格随手唤出）</strong>：拖起任意文件、文件夹、图片或文本时直接在光标右侧 28pt 弹出统一圆角中转盒（靠右缘自动翻左，拖离或松手未用自动收回），拖动中晃两下或按空格可随时召回手边，消除双中转重叠；已存浮岛支持按住顶栏拖动、Finder 自然排序、首击 <code>×</code> 移出与 <code>0.16s</code> 顺滑收边至右缘最小胶囊。</li><li><strong>中转浮岛与顶部菜单栏 Dropzone 统一 4 大快捷动作</strong>：主寄存框下方均配备<strong>标注 / 拼图 / 翻译 / 压缩</strong>（单图进标注、多图进画布或 Bento 拼图、图片/文本直出 Bob 风格翻译卡、任意文件或文件夹一键打包 ZIP 并复制）；菜单栏 Dropzone 提前感应区下扩至菜单栏下方约 58pt，避免误撞顶边多桌面手势。</li><li><strong>修复 Codex / ChatGPT 账号登录测试连接与钥匙串 <code>-25293</code> 报错</strong>：补齐 Codex Responses API 默认 <code>instructions</code> 与图片 <code>detail: "auto"</code>，账号登录测试改用纯文本探针；钥匙串旧签名冲突时自动删旧重建并在仍拒写时安全降级到 <code>0600</code> 本地凭据文件。</li><li><strong>修复系统截图快捷键实时检测与一键接管</strong>：改为优先读取 WindowServer 实时开关（<code>CGSIsSymbolicHotKeyEnabled</code>），解决未改过的系统快捷键冲突漏检并在接管后同步启用全局快捷键。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.9.0/Rockshot-v2.9.0.dmg"
+        sparkle:edSignature="fN3Y01lEJqPF2y8UTbNjMnGigBCk0kWmzx9Hm3KDRMoGV3GiFcWxtPyrhkXBdSgxQwmmVkkaz7JHlSRPnC/gDA=="
+        length="92294125"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.9.0/Rockshot-262-to-263.delta"
+          sparkle:deltaFrom="262"
+          length="4515126"
+          type="application/octet-stream"
+          sparkle:edSignature="uWxtVDkIYU7N47maZlQa2vwzBZuTRieZtK2zzWsQBRQzDgG2Ttldy9BfTJ7upp7dAUcEfnnR+4mItDE8YbrFAA=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.8.0</title>
       <sparkle:version>262</sparkle:version>
       <sparkle:shortVersionString>2.8.0</sparkle:shortVersionString>
