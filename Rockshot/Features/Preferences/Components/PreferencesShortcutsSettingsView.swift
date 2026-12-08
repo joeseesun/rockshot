@@ -4,8 +4,9 @@
 //
 //  [INPUT]: KeyboardShortcutManager、ShortcutValidationService、SystemScreenshotShortcutManager、PrefForm/PrefSection
 //  [OUTPUT]: ShortcutsSettingsView（偏好设置 ▸ 快捷键）
-//  [POS]: 全部全局与局部快捷键的编辑页。顶栏冲突徽章的弹窗提供一键接管 macOS 截图快捷键与一键还原，
-//         与引导第 3 步的接管横幅走同一个 SystemScreenshotShortcutManager。
+//  [POS]: 全部全局与局部快捷键的编辑页。开启“启用快捷键”时自动接管撞键的 macOS 系统截图快捷键；
+//         若仍存在系统快捷键冲突，页首直接展示内联提示卡并提供“一键交给 Rockshot”与“打开系统设置”，
+//         顶栏徽章弹窗同时支持一键接管与一键还原，与引导第 3 步走同一个 SystemScreenshotShortcutManager。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -174,6 +175,7 @@ struct ShortcutsSettingsView: View {
               SystemShortcutConflictBadge(
                 hasConflict: hasSystemConflict,
                 isRefreshing: isRefreshingConflict,
+                onTakeOver: takeOverSystemShortcuts,
                 onRefresh: refreshSystemConflict
               )
             }
@@ -186,6 +188,12 @@ struct ShortcutsSettingsView: View {
     }
     .onChange(of: shortcutsEnabled) { newValue in
       if newValue {
+        let wasEnabled = manager.isEnabled
+        if !wasEnabled,
+           SystemScreenshotShortcutManager.shared.canTakeOver,
+           SystemScreenshotShortcutManager.shared.hasConflictingSystemShortcuts() {
+          SystemScreenshotShortcutManager.shared.takeOverConflictingSystemShortcuts()
+        }
         manager.enable()
         // Re-check system conflicts when enabling
         hasSystemConflict =
@@ -217,6 +225,15 @@ struct ShortcutsSettingsView: View {
     }
     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
       accessibilityGranted = AXIsProcessTrusted()
+      Task {
+        hasSystemConflict = await SystemScreenshotShortcutManager.shared.checkHasConflictingSystemShortcuts()
+      }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+      accessibilityGranted = AXIsProcessTrusted()
+      Task {
+        hasSystemConflict = await SystemScreenshotShortcutManager.shared.checkHasConflictingSystemShortcuts()
+      }
     }
   }
 
@@ -226,6 +243,41 @@ struct ShortcutsSettingsView: View {
   private var overview: some View {
 
     if shortcutsEnabled {
+      if hasSystemConflict {
+        PrefSection {
+          HStack(alignment: .center, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+              .font(.system(size: 14))
+              .foregroundColor(.orange)
+
+            VStack(alignment: .leading, spacing: 2) {
+              Text(L10n.PreferencesShortcuts.systemConflictTitle)
+                .font(.system(size: 12, weight: .semibold))
+              Text(L10n.PreferencesShortcuts.systemConflictDescription)
+                .font(.system(size: 11))
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 8)
+
+            if SystemScreenshotShortcutManager.shared.canTakeOver {
+              Button(L10n.RockshotSetup.takeoverAction) {
+                takeOverSystemShortcuts()
+              }
+              .buttonStyle(.borderedProminent)
+              .controlSize(.regular)
+            }
+
+            Button(L10n.Common.openSettings) {
+              SystemScreenshotShortcutManager.shared.openSystemScreenshotSettings()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.regular)
+          }
+        }
+      }
+
       if showsFnAccessibilityHint {
         PrefSection {
           if showsFnAccessibilityHint {
@@ -1176,6 +1228,17 @@ struct ShortcutsSettingsView: View {
     hasSystemConflict = SystemScreenshotShortcutManager.shared.hasConflictingSystemShortcuts()
   }
 
+  /// 一键接管撞键的系统截图快捷键并同步刷新注册与冲突状态。
+  private func takeOverSystemShortcuts() {
+    SystemScreenshotShortcutManager.shared.takeOverConflictingSystemShortcuts()
+    if manager.isEnabled {
+      manager.refreshShortcutRegistration()
+    }
+    withAnimation(.easeInOut(duration: 0.2)) {
+      hasSystemConflict = SystemScreenshotShortcutManager.shared.hasConflictingSystemShortcuts()
+    }
+  }
+
   /// Re-check system shortcut conflict status with spinner animation
   private func refreshSystemConflict() {
     isRefreshingConflict = true
@@ -1831,6 +1894,7 @@ private enum ShortcutsPage: String, CaseIterable, Identifiable {
 private struct SystemShortcutConflictBadge: View {
   let hasConflict: Bool
   let isRefreshing: Bool
+  let onTakeOver: () -> Void
   let onRefresh: () -> Void
 
   @State private var isPresented = false
@@ -1901,8 +1965,7 @@ private struct SystemShortcutConflictBadge: View {
         if hasConflict {
           if SystemScreenshotShortcutManager.shared.canTakeOver {
             Button {
-              SystemScreenshotShortcutManager.shared.takeOverConflictingSystemShortcuts()
-              onRefresh()
+              onTakeOver()
             } label: {
               Label(L10n.RockshotSetup.takeoverAction, systemImage: "bolt.fill")
             }
