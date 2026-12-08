@@ -620,9 +620,30 @@ final class QuickAccessPinShelfController {
     )
   }
 
+  var isPanelVisible: Bool { panel != nil }
+
+  /// 仅收起右缘停靠窗口但保留 store 数据（当切换为圆角浮岛展示时调用，严格保证屏幕最多只存在一个中转窗）。
+  func hidePanelKeepingItems() {
+    cancelEmptyTeardown()
+    cancelExpandIntentTimer()
+    cancelCollapseTimer()
+    cancelPeekCollapseTimer()
+    removeHoverMonitors()
+    store.isExpanded = false
+    store.isPinnedOpen = false
+    store.isDropTargetHighlighted = false
+    store.isEdgeWakePreviewing = false
+    panel?.close()
+    panel = nil
+  }
+
   private func ensurePanelVisible() {
     guard managesWindow else { return }
     cancelEmptyTeardown()
+    // 严格互斥：打开右缘停靠架前先关闭圆角浮岛，绝不同屏叠加两个中转窗。
+    if DropShelfFloatingIslandController.shared.isVisible {
+      DropShelfFloatingIslandController.shared.dismiss(removeItemsFromShelf: false)
+    }
     guard panel == nil else { panel?.orderFrontRegardless(); return }
     let screen = currentScreen()
     let frame = updateLayoutMetrics(for: screen)

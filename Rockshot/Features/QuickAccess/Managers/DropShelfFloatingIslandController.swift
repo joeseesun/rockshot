@@ -271,9 +271,28 @@ final class DropShelfFloatingIslandController {
     let screen = NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) }) ?? ScreenUtility.activeScreen()
     let visibleFrame = screen.visibleFrame
 
+    // 严格互斥：唤起统一浮岛时自动接管并隐藏右缘停靠架，绝不同时弹出两个中转窗口。
+    let shelf = QuickAccessPinShelfController.shared
+    if shelf.isPanelVisible {
+      shelf.hidePanelKeepingItems()
+      syncAllShelfItemsIntoIsland(shelf.store.items)
+    }
+
     // 浮岛里已有暂存文件时保持原位并置前，直接接受追加拖入，不打断用户已摆好的位置。
     if let panel, store.phase == .stashed, !store.itemIDs.isEmpty {
       panel.orderFrontRegardless()
+      return
+    }
+    if !store.itemIDs.isEmpty {
+      store.phase = .stashed
+      let frame = DropShelfFloatingIslandLayout.rightSideStashedFrame(
+        anchorY: mouseLocation.y,
+        itemCount: store.itemIDs.count,
+        visibleFrame: visibleFrame
+      )
+      ensurePanel(frame: frame)
+      panel?.setFrame(frame, display: true)
+      panel?.orderFrontRegardless()
       return
     }
     // 已处于光标旁接收态时，不强制拉回右缘。
@@ -299,6 +318,11 @@ final class DropShelfFloatingIslandController {
   func presentStashedFromExternal(_ added: [QuickAccessPinShelfItem], near anchorPoint: CGPoint? = nil) {
     guard !added.isEmpty else { return }
     cancelAutoDockTimer()
+    let shelf = QuickAccessPinShelfController.shared
+    if shelf.isPanelVisible {
+      shelf.hidePanelKeepingItems()
+    }
+    syncAllShelfItemsIntoIsland(shelf.store.items)
     let existing = Set(store.itemIDs)
     let newIDs = added.map(\.id).filter { !existing.contains($0) }
     if !newIDs.isEmpty {
@@ -330,17 +354,25 @@ final class DropShelfFloatingIslandController {
   /// 晃两下或拖动按空格触发：将同一个圆角浮岛顺手召唤至光标右侧 28pt 处（靠右边缘自动翻左），不挡视线。
   func presentReceptor(at mouseLocation: NSPoint) {
     cancelAutoDockTimer()
+    let shelf = QuickAccessPinShelfController.shared
+    if shelf.isPanelVisible {
+      shelf.hidePanelKeepingItems()
+      syncAllShelfItemsIntoIsland(shelf.store.items)
+    }
     let screen = NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) }) ?? ScreenUtility.activeScreen()
     let visibleFrame = screen.visibleFrame
 
-    if let panel, store.phase == .stashed, !store.itemIDs.isEmpty {
+    if !store.itemIDs.isEmpty {
+      store.phase = .stashed
       let target = DropShelfFloatingIslandLayout.stashedFrame(
         beside: mouseLocation,
         itemCount: store.itemIDs.count,
         visibleFrame: visibleFrame
       )
-      panel.setFrame(target, display: true, animate: true)
-      panel.orderFrontRegardless()
+      let wasVisible = (panel != nil)
+      ensurePanel(frame: target)
+      panel?.setFrame(target, display: true, animate: wasVisible)
+      panel?.orderFrontRegardless()
       NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
       return
     }
@@ -523,6 +555,9 @@ final class DropShelfFloatingIslandController {
   }
 
   private func ensurePanel(frame: CGRect) {
+    if QuickAccessPinShelfController.shared.isPanelVisible {
+      QuickAccessPinShelfController.shared.hidePanelKeepingItems()
+    }
     if panel != nil { return }
     let window = DropShelfFloatingIslandPanel(contentRect: frame)
     let view = DropShelfFloatingIslandView(
@@ -565,6 +600,14 @@ final class DropShelfFloatingIslandController {
     hosting.autoresizingMask = [.width, .height]
     window.contentView = hosting
     panel = window
+  }
+
+  private func syncAllShelfItemsIntoIsland(_ shelfItems: [QuickAccessPinShelfItem]) {
+    let existing = Set(store.itemIDs)
+    let missing = shelfItems.map(\.id).filter { !existing.contains($0) }
+    if !missing.isEmpty {
+      store.itemIDs.append(contentsOf: missing)
+    }
   }
 
   private func islandItems() -> [QuickAccessPinShelfItem] {

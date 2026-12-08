@@ -336,8 +336,8 @@ final class DropShelfEdgeWakeMonitor {
     installSpaceWakeMonitorsIfNeeded()
 
     // 统一浮岛样式：拖起文件/图片/文本即在屏幕右侧留边弹出与晃动完全一致的圆角浮岛；
-    // 拖动中左右晃两下或按空格会把这同一个浮岛直接召到光标旁，彻底避免两套割裂样式。
-    if isAutoShowOnDragEnabled {
+    // 若用户之前已主动「收边」停靠在右缘，则保持右缘停靠架（不再叠加第二个浮岛），晃两下可随时拉出浮岛接管。
+    if isAutoShowOnDragEnabled, !QuickAccessPinShelfController.shared.isPanelVisible {
       DropShelfFloatingIslandController.shared.presentAtRightEdge(
         at: NSEvent.mouseLocation,
         playHaptic: false
@@ -403,7 +403,7 @@ final class DropShelfEdgeWakeMonitor {
       }
     }
 
-    // 3. 右侧边缘唤起统一圆角浮岛；若右缘已有用户主动收边/钉图停靠架，靠近右缘时自动展开方便追加投入。
+    // 3. 右缘仅在「用户已主动收边且当前未显示浮岛」时展开停靠架，绝不凭空再弹第二个窗口与浮岛重叠。
     let otherFrames = screens.filter { $0 !== activeScreen }.map(\.frame)
     let nearRightEdge = Self.isNearExposedRightEdge(
       mouseLocation: mouseLocation,
@@ -411,10 +411,10 @@ final class DropShelfEdgeWakeMonitor {
       otherScreenFrames: otherFrames,
       wakeDistance: isAutoShowOnDragEnabled ? Self.rightEdgeExpandDistance : Self.rightEdgeWakeDistance
     )
-    if !shelf.store.isEmpty, nearRightEdge {
+    if shelf.isPanelVisible, !island.isVisible, nearRightEdge {
       shelf.activateEdgeDragReceptor(at: mouseLocation, playHaptic: false, expandExistingDrawer: true)
       shelf.updateExternalDragPointer(at: mouseLocation)
-    } else if !isAutoShowOnDragEnabled, isEdgeWakeEnabled, nearRightEdge, !island.isVisible {
+    } else if !isAutoShowOnDragEnabled, isEdgeWakeEnabled, nearRightEdge, !island.isVisible, !shelf.isPanelVisible {
       island.presentAtRightEdge(at: mouseLocation, playHaptic: true)
     }
   }
