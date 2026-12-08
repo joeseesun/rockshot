@@ -2,11 +2,12 @@
 //  SystemScreenshotShortcutManager.swift
 //  Rockshot
 //
-//  [INPUT]: KeyboardShortcutManager（Rockshot 当前全局快捷键）；SystemSymbolicHotKeys（开关系统快捷键）；
-//           com.apple.symbolichotkeys 偏好（读冲突）
-//  [OUTPUT]: SystemScreenshotShortcutControlling 协议；SystemScreenshotShortcutManager（冲突检测 Conflicts、按类开关、一键接管、一键还原、打开系统设置）
-//  [POS]: 引导第 3 步演示窗与偏好设置 ▸ 快捷键共用的唯一入口。接管只关与 Rockshot 撞键的那几个系统快捷键，
-//         并记住关了哪些，还原时只打开这些。私有接口不可用时回落到打开系统设置。
+//  [INPUT]: KeyboardShortcutManager（Rockshot 当前全局快捷键）；SystemSymbolicHotKeys（WindowServer 实时状态与开关）；
+//           com.apple.symbolichotkeys 偏好（读自定义键位与回退状态）
+//  [OUTPUT]: SystemScreenshotShortcutControlling 协议；SystemScreenshotShortcutManager（实时冲突检测 Conflicts、按类开关、单次批量一键接管、一键还原、打开系统设置）
+//  [POS]: 引导第 3 步演示窗与偏好设置 ▸ 快捷键共用的唯一入口。冲突判断优先查 WindowServer 实时状态（CGSIsSymbolicHotKeyEnabled），
+//         防止 macOS 未改动过的默认截图快捷键缺席 plist 时漏检；接管只关与 Rockshot 撞键的那几个系统快捷键并记住实际关掉的 ID，
+//         还原时只打开这些。私有接口不可用时回落到偏好读取与打开系统设置。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -35,6 +36,55 @@ extension SystemScreenshotShortcutManager: SystemScreenshotShortcutControlling {
 final class SystemScreenshotShortcutManager {
 
   static let shared = SystemScreenshotShortcutManager()
+
+  /// 单条 `com.apple.symbolichotkeys` 偏好的纯数据视图，便于跨线程与单测传递。
+  nonisolated struct RawPlistEntry: Sendable, Equatable {
+    let enabled: Bool?
+    let keyCode: Int?
+    let systemFlags: UInt64?
+
+    init(enabled: Bool? = nil, keyCode: Int? = nil, systemFlags: UInt64? = nil) {
+      self.enabled = enabled
+      self.keyCode = keyCode
+      self.systemFlags = systemFlags
+    }
+  }
+
+  /// 底层系统热键后端，便于单测注入而不触碰真实系统设置。
+  nonisolated struct Backend: Sendable {
+    let isAvailable: @Sendable () -> Bool
+    let isLiveEnabled: @Sendable (Int) -> Bool?
+    let setEnabled: @Sendable (Bool, [Int]) -> Bool
+    let readPlistEntries: @Sendable () -> [Int: RawPlistEntry]?
+
+    static let live = Backend(
+      isAvailable: { SystemSymbolicHotKeys.isAvailable },
+      isLiveEnabled: { SystemSymbolicHotKeys.isEnabled($0) },
+      setEnabled: { SystemSymbolicHotKeys.setEnabled($0, ids: $1) },
+      readPlistEntries: { SystemScreenshotShortcutManager.readSystemHotkeyPlistEntries() }
+    )
+  }
+
+  private let backend: Backend
+  private let userDefaults: UserDefaults
+  private let shortcutProvider: @MainActor (GlobalShortcutKind) -> ShortcutConfig?
+  private let shortcutEnabledProvider: @MainActor (GlobalShortcutKind) -> Bool
+
+  init(
+    backend: Backend = .live,
+    userDefaults: UserDefaults = .standard,
+    shortcutProvider: @escaping @MainActor (GlobalShortcutKind) -> ShortcutConfig? = {
+      KeyboardShortcutManager.shared.shortcut(for: $0)
+    },
+    shortcutEnabledProvider: @escaping @MainActor (GlobalShortcutKind) -> Bool = {
+      KeyboardShortcutManager.shared.isShortcutEnabled(for: $0)
+    }
+  ) {
+    self.backend = backend
+    self.userDefaults = userDefaults
+    self.shortcutProvider = shortcutProvider
+    self.shortcutEnabledProvider = shortcutEnabledProvider
+  }
 
   // MARK: - Symbolic Hotkey IDs
 
@@ -93,36 +143,31 @@ final class SystemScreenshotShortcutManager {
 
   /// Whether the user has already been prompted to disable system shortcuts
   var hasSeenDisablePrompt: Bool {
-    get { UserDefaults.standard.bool(forKey: promptSeenKey) }
-    set { UserDefaults.standard.set(newValue, forKey: promptSeenKey) }
+    get { userDefaults.bool(forKey: promptSeenKey) }
+    set { userDefaults.set(newValue, forKey: promptSeenKey) }
   }
 
-  /// Check if any enabled macOS screenshot shortcuts conflict with the
-  /// currently-enabled Rockshot fullscreen/area/recording shortcuts.
-  ///
-  /// Reads `com.apple.symbolichotkeys` via UserDefaults(suiteName:),
-  /// which requires the shared-preference.read-only entitlement in sandbox.
-  /// Async conflict check: reads `com.apple.symbolichotkeys` off the main thread so
-  /// opening the Shortcuts preferences pane never stalls first paint.
+  /// Async conflict check: reads WindowServer state and `com.apple.symbolichotkeys` off the main thread
+  /// so opening the Shortcuts preferences pane never stalls first paint.
   func checkHasConflictingSystemShortcuts() async -> Bool {
     let activeShortcuts: [(kind: GlobalShortcutKind, config: ShortcutConfig)] = GlobalShortcutKind.allCases
       .filter(\.isSystemConflictRelevant)
       .compactMap { kind in
-        guard KeyboardShortcutManager.shared.isShortcutEnabled(for: kind),
-              let config = KeyboardShortcutManager.shared.shortcut(for: kind) else { return nil }
+        guard shortcutEnabledProvider(kind),
+              let config = shortcutProvider(kind) else { return nil }
         return (kind, config)
       }
     guard !activeShortcuts.isEmpty else { return false }
 
+    let backend = self.backend
     let snapshots = await Task.detached(priority: .utility) {
-      Self.readSymbolicHotkeySnapshots()
+      Self.buildSnapshots(using: backend)
     }.value
 
     guard let snapshots else { return false }
 
     for (kind, rockshotShortcut) in activeShortcuts {
-      let relevantIDs = relevantSystemHotkeys(for: kind)
-      for hotkeyID in relevantIDs {
+      for hotkeyID in relevantSystemHotkeys(for: kind) {
         guard let snapshot = snapshots[hotkeyID.rawValue], snapshot.enabled else { continue }
         let systemShortcut = snapshot.parsedConfig ?? hotkeyID.fallbackShortcut
         if systemShortcut == rockshotShortcut {
@@ -134,20 +179,20 @@ final class SystemScreenshotShortcutManager {
   }
 
   func hasConflictingSystemShortcuts() -> Bool {
-    guard let hotkeys = readHotkeys() else {
-      // Can't read — assume NO conflicts (don't nag user if we can't verify)
+    guard let snapshots = Self.buildSnapshots(using: backend) else {
+      // Can't read live state or plist — assume NO conflicts (don't nag user if we can't verify)
       DiagnosticLogger.shared.log(
         .warning, .action,
-        "Cannot read com.apple.symbolichotkeys — assuming no conflicts"
+        "Cannot read system symbolic hotkeys — assuming no conflicts"
       )
       return false
     }
 
     for kind in GlobalShortcutKind.allCases where kind.isSystemConflictRelevant {
-      guard KeyboardShortcutManager.shared.isShortcutEnabled(for: kind) else { continue }
-      guard let rockshotShortcut = KeyboardShortcutManager.shared.shortcut(for: kind) else { continue }
+      guard shortcutEnabledProvider(kind) else { continue }
+      guard let rockshotShortcut = shortcutProvider(kind) else { continue }
 
-      if !matchingSystemHotkeys(for: kind, shortcut: rockshotShortcut, in: hotkeys).isEmpty {
+      if !matchingSystemHotkeys(for: kind, shortcut: rockshotShortcut, in: snapshots).isEmpty {
         return true
       }
     }
@@ -161,8 +206,9 @@ final class SystemScreenshotShortcutManager {
 
   /// Return human-readable system shortcut names that currently conflict with a proposed Rockshot shortcut.
   func conflictDescriptions(for kind: GlobalShortcutKind, shortcut: ShortcutConfig) -> [String] {
-    guard kind.isSystemConflictRelevant, let hotkeys = readHotkeys() else { return [] }
-    return matchingSystemHotkeys(for: kind, shortcut: shortcut, in: hotkeys)
+    guard kind.isSystemConflictRelevant,
+          let snapshots = Self.buildSnapshots(using: backend) else { return [] }
+    return matchingSystemHotkeys(for: kind, shortcut: shortcut, in: snapshots)
       .map(\.displayName)
   }
 
@@ -177,11 +223,11 @@ final class SystemScreenshotShortcutManager {
   private let takenOverIDsKey = "systemShortcutsTakenOverIDs"
 
   /// 本机能否一键接管（私有接口可用）。不可用时界面只给“打开系统设置”。
-  var canTakeOver: Bool { SystemSymbolicHotKeys.isAvailable }
+  var canTakeOver: Bool { backend.isAvailable() }
 
   /// 被 Rockshot 关掉、可以还原的系统快捷键。
   var hasTakenOver: Bool {
-    !(UserDefaults.standard.array(forKey: takenOverIDsKey) as? [Int] ?? []).isEmpty
+    !(userDefaults.array(forKey: takenOverIDsKey) as? [Int] ?? []).isEmpty
   }
 
   /// 三类截图各自是否仍被系统快捷键抢走。引导第 3 步的演示窗按它回显真实状态。
@@ -193,47 +239,80 @@ final class SystemScreenshotShortcutManager {
   }
 
   func currentConflicts() -> Conflicts {
-    guard let hotkeys = readHotkeys() else { return Conflicts(fullscreen: false, area: false, recording: false) }
+    guard let snapshots = Self.buildSnapshots(using: backend) else {
+      return Conflicts(fullscreen: false, area: false, recording: false)
+    }
     func conflict(_ kind: GlobalShortcutKind) -> Bool {
-      guard KeyboardShortcutManager.shared.isShortcutEnabled(for: kind),
-            let shortcut = KeyboardShortcutManager.shared.shortcut(for: kind) else { return false }
-      return !matchingSystemHotkeys(for: kind, shortcut: shortcut, in: hotkeys).isEmpty
+      guard shortcutEnabledProvider(kind),
+            let shortcut = shortcutProvider(kind) else { return false }
+      return !matchingSystemHotkeys(for: kind, shortcut: shortcut, in: snapshots).isEmpty
     }
     return Conflicts(fullscreen: conflict(.fullscreen), area: conflict(.area), recording: conflict(.recording))
   }
 
-  /// 关掉与 Rockshot 当前快捷键撞键的全部系统截图快捷键。之后无冲突返回 true。
+  /// 一次性关掉与 Rockshot 当前快捷键撞键的全部系统截图快捷键。之后无冲突返回 true。
   @discardableResult
   func takeOverConflictingSystemShortcuts() -> Bool {
-    for kind in GlobalShortcutKind.allCases where kind.isSystemConflictRelevant {
-      setSystemShortcutsEnabled(false, for: kind)
-    }
     hasSeenDisablePrompt = true
-    return !currentConflicts().any
+    guard let snapshots = Self.buildSnapshots(using: backend) else { return false }
+
+    var idsToDisable = Set<Int>()
+    for kind in GlobalShortcutKind.allCases where kind.isSystemConflictRelevant {
+      guard shortcutEnabledProvider(kind),
+            let shortcut = shortcutProvider(kind) else { continue }
+      for hotkeyID in matchingSystemHotkeys(for: kind, shortcut: shortcut, in: snapshots) {
+        idsToDisable.insert(hotkeyID.rawValue)
+      }
+    }
+
+    let sortedIDs = idsToDisable.sorted()
+    if !sortedIDs.isEmpty {
+      let ok = backend.setEnabled(false, sortedIDs)
+      let disabledIDs = appliedIDs(afterSettingEnabled: false, ids: sortedIDs, overallSucceeded: ok)
+      if !disabledIDs.isEmpty {
+        var takenOver = Set(userDefaults.array(forKey: takenOverIDsKey) as? [Int] ?? [])
+        takenOver.formUnion(disabledIDs)
+        userDefaults.set(takenOver.sorted(), forKey: takenOverIDsKey)
+      }
+      DiagnosticLogger.shared.log(
+        ok ? .info : .warning, .action,
+        "Took over conflicting system screenshot shortcuts",
+        context: ["ids": sortedIDs.map(String.init).joined(separator: ","), "ok": "\(ok)"]
+      )
+    }
+
+    return !hasConflictingSystemShortcuts()
   }
 
   /// 开关某一类截图对应的系统快捷键。
   /// 关：只关与 Rockshot 撞键的那几个，并记进可还原清单。开：打开这一类的系统快捷键，移出清单。
   @discardableResult
   func setSystemShortcutsEnabled(_ enabled: Bool, for kind: GlobalShortcutKind) -> Bool {
-    guard let shortcut = KeyboardShortcutManager.shared.shortcut(for: kind),
-          let hotkeys = readHotkeys() else { return true }
+    guard let shortcut = shortcutProvider(kind),
+          let snapshots = Self.buildSnapshots(using: backend) else { return true }
     let ids: [Int]
     if enabled {
       // 打开：键位与这一类相同的系统快捷键，不管它现在开没开
       ids = relevantSystemHotkeys(for: kind)
-        .filter { shortcutConfig(for: $0, in: hotkeys) == shortcut }
+        .filter { (snapshots[$0.rawValue]?.parsedConfig ?? $0.fallbackShortcut) == shortcut }
         .map(\.rawValue)
     } else {
-      guard KeyboardShortcutManager.shared.isShortcutEnabled(for: kind) else { return true }
-      ids = matchingSystemHotkeys(for: kind, shortcut: shortcut, in: hotkeys).map(\.rawValue)
+      guard shortcutEnabledProvider(kind) else { return true }
+      ids = matchingSystemHotkeys(for: kind, shortcut: shortcut, in: snapshots).map(\.rawValue)
     }
     guard !ids.isEmpty else { return true }
 
-    let ok = SystemSymbolicHotKeys.setEnabled(enabled, ids: ids)
-    var takenOver = Set(UserDefaults.standard.array(forKey: takenOverIDsKey) as? [Int] ?? [])
-    if enabled { takenOver.subtract(ids) } else { takenOver.formUnion(ids) }
-    UserDefaults.standard.set(takenOver.sorted(), forKey: takenOverIDsKey)
+    let ok = backend.setEnabled(enabled, ids)
+    let changedIDs = appliedIDs(afterSettingEnabled: enabled, ids: ids, overallSucceeded: ok)
+    if !changedIDs.isEmpty {
+      var takenOver = Set(userDefaults.array(forKey: takenOverIDsKey) as? [Int] ?? [])
+      if enabled { takenOver.subtract(changedIDs) } else { takenOver.formUnion(changedIDs) }
+      if takenOver.isEmpty {
+        userDefaults.removeObject(forKey: takenOverIDsKey)
+      } else {
+        userDefaults.set(takenOver.sorted(), forKey: takenOverIDsKey)
+      }
+    }
     DiagnosticLogger.shared.log(
       ok ? .info : .warning, .action,
       enabled ? "Enabled system screenshot shortcuts" : "Took over system screenshot shortcuts",
@@ -244,13 +323,20 @@ final class SystemScreenshotShortcutManager {
 
   /// 打开之前被 Rockshot 关掉的系统截图快捷键。
   func restoreSystemShortcuts() {
-    let ids = UserDefaults.standard.array(forKey: takenOverIDsKey) as? [Int] ?? []
+    let ids = userDefaults.array(forKey: takenOverIDsKey) as? [Int] ?? []
     guard !ids.isEmpty else { return }
-    SystemSymbolicHotKeys.setEnabled(true, ids: ids)
-    UserDefaults.standard.removeObject(forKey: takenOverIDsKey)
+    let ok = backend.setEnabled(true, ids)
+    let restoredIDs = appliedIDs(afterSettingEnabled: true, ids: ids, overallSucceeded: ok)
+    var remaining = Set(ids)
+    remaining.subtract(restoredIDs)
+    if remaining.isEmpty {
+      userDefaults.removeObject(forKey: takenOverIDsKey)
+    } else {
+      userDefaults.set(remaining.sorted(), forKey: takenOverIDsKey)
+    }
     DiagnosticLogger.shared.log(
-      .info, .action, "Restored system screenshot shortcuts",
-      context: ["ids": ids.map(String.init).joined(separator: ",")]
+      ok ? .info : .warning, .action, "Restored system screenshot shortcuts",
+      context: ["ids": ids.map(String.init).joined(separator: ","), "ok": "\(ok)"]
     )
   }
 
@@ -302,32 +388,60 @@ final class SystemScreenshotShortcutManager {
     }
   }
 
-  nonisolated private static func readSymbolicHotkeySnapshots() -> [Int: SymbolicHotkeySnapshot]? {
+  nonisolated private static func buildSnapshots(using backend: Backend) -> [Int: SymbolicHotkeySnapshot]? {
+    let plistEntries = backend.readPlistEntries()
+    let hasLiveAPI = backend.isAvailable()
+    guard hasLiveAPI || plistEntries != nil else { return nil }
+
+    let ids = SystemSymbolicHotKeys.screenshotIDs
+    var result: [Int: SymbolicHotkeySnapshot] = [:]
+    for id in ids {
+      let entry = plistEntries?[id]
+      let enabled: Bool
+      if let liveEnabled = backend.isLiveEnabled(id) {
+        enabled = liveEnabled
+      } else if let entry {
+        enabled = entry.enabled ?? true
+      } else {
+        // macOS 13+ ships screenshot hotkeys 28/29/30/31/184 enabled by default even before
+        // System Settings writes an entry into com.apple.symbolichotkeys.plist.
+        enabled = true
+      }
+
+      result[id] = SymbolicHotkeySnapshot(
+        enabled: enabled,
+        keyCode: entry?.keyCode,
+        systemFlags: entry?.systemFlags
+      )
+    }
+    return result
+  }
+
+  /// Read `AppleSymbolicHotKeys` directly from cfprefsd (avoiding stale UserDefaults caches).
+  nonisolated private static func readSystemHotkeyPlistEntries() -> [Int: RawPlistEntry]? {
+    let domain = "com.apple.symbolichotkeys" as CFString
+    CFPreferencesAppSynchronize(domain)
     let rawHotkeys: [String: Any]?
-    if let prefs = UserDefaults(suiteName: "com.apple.symbolichotkeys"),
-       let dict = prefs.dictionary(forKey: "AppleSymbolicHotKeys") {
-      rawHotkeys = dict
-    } else if let value = CFPreferencesCopyAppValue(
-      "AppleSymbolicHotKeys" as CFString,
-      "com.apple.symbolichotkeys" as CFString
-    ) as? [String: Any] {
+    if let value = CFPreferencesCopyAppValue("AppleSymbolicHotKeys" as CFString, domain) as? [String: Any] {
       rawHotkeys = value
+    } else if let prefs = UserDefaults(suiteName: "com.apple.symbolichotkeys"),
+              let hotkeys = prefs.dictionary(forKey: "AppleSymbolicHotKeys") {
+      rawHotkeys = hotkeys
     } else {
       rawHotkeys = nil
     }
     guard let rawHotkeys else { return nil }
 
-    let ids = [28, 29, 30, 31, 184]
-    var result: [Int: SymbolicHotkeySnapshot] = [:]
-    for id in ids {
+    var entries: [Int: RawPlistEntry] = [:]
+    for id in SystemSymbolicHotKeys.screenshotIDs {
       guard let entry = rawHotkeys[String(id)] as? [String: Any] else { continue }
-      let enabled: Bool
+      let enabled: Bool?
       if let boolVal = entry["enabled"] as? Bool {
         enabled = boolVal
       } else if let numVal = entry["enabled"] as? NSNumber {
         enabled = numVal.boolValue
       } else {
-        enabled = true
+        enabled = nil
       }
 
       var extractedKeyCode: Int?
@@ -335,96 +449,28 @@ final class SystemScreenshotShortcutManager {
       if let value = entry["value"] as? [String: Any],
          let parameters = value["parameters"] as? [Any],
          parameters.count >= 3 {
-        if let n1 = parameters[1] as? NSNumber { extractedKeyCode = n1.intValue }
-        else if let i1 = parameters[1] as? Int { extractedKeyCode = i1 }
-        if let n2 = parameters[2] as? NSNumber { extractedFlags = n2.uint64Value }
-        else if let i2 = parameters[2] as? Int { extractedFlags = UInt64(i2) }
+        extractedKeyCode = Self.integerValue(parameters[1])
+        extractedFlags = Self.uint64Value(parameters[2])
       }
-      result[id] = SymbolicHotkeySnapshot(
+      entries[id] = RawPlistEntry(
         enabled: enabled,
         keyCode: extractedKeyCode,
         systemFlags: extractedFlags
       )
     }
-    return result
+    return entries
   }
 
-  /// Read the AppleSymbolicHotKeys dictionary from the system preferences domain.
-  private func readHotkeys() -> [String: Any]? {
-    // Method 1: UserDefaults(suiteName:) — works with shared-preference entitlement
-    if let prefs = UserDefaults(suiteName: "com.apple.symbolichotkeys"),
-      let hotkeys = prefs.dictionary(forKey: "AppleSymbolicHotKeys")
-    {
-      DiagnosticLogger.shared.log(
-        .info, .action,
-        "Read \(hotkeys.count) symbolic hotkeys via UserDefaults"
-      )
-      return hotkeys
-    }
-
-    // Method 2: CFPreferences API — lower level, may work where UserDefaults doesn't
-    if let value = CFPreferencesCopyAppValue(
-      "AppleSymbolicHotKeys" as CFString,
-      "com.apple.symbolichotkeys" as CFString
-    ) {
-      if let hotkeys = value as? [String: Any] {
-        DiagnosticLogger.shared.log(
-          .info, .action,
-          "Read \(hotkeys.count) symbolic hotkeys via CFPreferences"
-        )
-        return hotkeys
+  private func appliedIDs(afterSettingEnabled enabled: Bool, ids: [Int], overallSucceeded: Bool) -> [Int] {
+    ids.filter { id in
+      if let liveEnabled = backend.isLiveEnabled(id) {
+        return liveEnabled == enabled
       }
+      return overallSucceeded
     }
-
-    DiagnosticLogger.shared.log(
-      .warning, .action,
-      "All methods failed to read com.apple.symbolichotkeys"
-    )
-    return nil
   }
 
-  /// Check if a specific symbolic hotkey is enabled
-  private func isHotkeyEnabled(id: Int, in hotkeys: [String: Any]) -> Bool {
-    guard let entry = hotkeys[String(id)] as? [String: Any] else {
-      // Entry missing — shortcut may not exist on this macOS version
-      return false
-    }
-
-    // The "enabled" key — try Bool first, then NSNumber
-    if let enabled = entry["enabled"] as? Bool {
-      return enabled
-    }
-    if let enabled = entry["enabled"] as? NSNumber {
-      return enabled.boolValue
-    }
-
-    // If no "enabled" key, assume enabled by default (macOS default behavior)
-    return true
-  }
-
-  private func shortcutConfig(for id: SystemHotkeyID, in hotkeys: [String: Any]) -> ShortcutConfig? {
-    guard let entry = hotkeys[String(id.rawValue)] as? [String: Any] else {
-      return id.fallbackShortcut
-    }
-    return parseShortcutConfig(from: entry) ?? id.fallbackShortcut
-  }
-
-  private func parseShortcutConfig(from entry: [String: Any]) -> ShortcutConfig? {
-    guard let value = entry["value"] as? [String: Any],
-          let parameters = value["parameters"] as? [Any],
-          parameters.count >= 3,
-          let keyCode = integerValue(parameters[1]),
-          let flags = integerValue(parameters[2]) else {
-      return nil
-    }
-
-    return ShortcutConfig(
-      keyCode: UInt32(keyCode),
-      modifiers: carbonModifiers(fromSystemFlags: UInt64(flags))
-    )
-  }
-
-  private func integerValue(_ value: Any) -> Int? {
+  nonisolated private static func integerValue(_ value: Any) -> Int? {
     switch value {
     case let number as NSNumber:
       return number.intValue
@@ -441,36 +487,31 @@ final class SystemScreenshotShortcutManager {
     }
   }
 
-  private func carbonModifiers(fromSystemFlags flags: UInt64) -> UInt32 {
-    var modifiers: UInt32 = 0
-
-    if flags & UInt64(NSEvent.ModifierFlags.command.rawValue) != 0 {
-      modifiers |= UInt32(cmdKey)
+  nonisolated private static func uint64Value(_ value: Any) -> UInt64? {
+    switch value {
+    case let number as NSNumber:
+      return number.uint64Value
+    case let uint as UInt64:
+      return uint
+    case let int as Int where int >= 0:
+      return UInt64(int)
+    case let uint as UInt32:
+      return UInt64(uint)
+    default:
+      return nil
     }
-    if flags & UInt64(NSEvent.ModifierFlags.shift.rawValue) != 0 {
-      modifiers |= UInt32(shiftKey)
-    }
-    if flags & UInt64(NSEvent.ModifierFlags.option.rawValue) != 0 {
-      modifiers |= UInt32(optionKey)
-    }
-    if flags & UInt64(NSEvent.ModifierFlags.control.rawValue) != 0 {
-      modifiers |= UInt32(controlKey)
-    }
-
-    return modifiers
   }
 
   private func matchingSystemHotkeys(
     for kind: GlobalShortcutKind,
     shortcut: ShortcutConfig,
-    in hotkeys: [String: Any]
+    in snapshots: [Int: SymbolicHotkeySnapshot]
   ) -> [SystemHotkeyID] {
     relevantSystemHotkeys(for: kind).filter { hotkeyID in
-      guard isHotkeyEnabled(id: hotkeyID.rawValue, in: hotkeys),
-            let systemShortcut = shortcutConfig(for: hotkeyID, in: hotkeys) else {
+      guard let snapshot = snapshots[hotkeyID.rawValue], snapshot.enabled else {
         return false
       }
-
+      let systemShortcut = snapshot.parsedConfig ?? hotkeyID.fallbackShortcut
       let matches = systemShortcut == shortcut
       if matches {
         DiagnosticLogger.shared.log(
@@ -486,7 +527,4 @@ final class SystemScreenshotShortcutManager {
   private func relevantSystemHotkeys(for kind: GlobalShortcutKind) -> [SystemHotkeyID] {
     kind.isSystemConflictRelevant ? SystemHotkeyID.allCases : []
   }
-
-
-  private init() {}
 }

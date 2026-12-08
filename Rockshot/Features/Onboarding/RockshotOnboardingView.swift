@@ -473,6 +473,9 @@ struct RockshotOnboardingView: View {
     UserDefaults.standard.removeObject(forKey: PreferencesKeys.onboardingActiveStep)
 
     let isUnderXCTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    if !isUnderXCTest, UserDefaults.standard.object(forKey: PreferencesKeys.shortcutsEnabled) == nil {
+      KeyboardShortcutManager.shared.enable()
+    }
     let requiresRelaunch = !isUnderXCTest && ScreenCaptureManager.shared.requiresRelaunchToActivate
     onboardingLocalization.commitLanguageSelection()
 

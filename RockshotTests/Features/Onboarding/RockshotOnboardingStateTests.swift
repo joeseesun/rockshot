@@ -16,8 +16,14 @@ final class RockshotOnboardingStateTests: XCTestCase {
   private static var retainedStates: [RockshotOnboardingState] = []
   private static var retainedLocalizationControllers: [OnboardingLocalizationController] = []
 
-  private func makeState(systemShortcuts: FakeSystemShortcuts? = nil) -> RockshotOnboardingState {
-    let state = RockshotOnboardingState(systemShortcuts: systemShortcuts ?? FakeSystemShortcuts())
+  private func makeState(
+    systemShortcuts: FakeSystemShortcuts? = nil,
+    enableGlobalShortcuts: @escaping @MainActor () -> Void = {}
+  ) -> RockshotOnboardingState {
+    let state = RockshotOnboardingState(
+      systemShortcuts: systemShortcuts ?? FakeSystemShortcuts(),
+      enableGlobalShortcuts: enableGlobalShortcuts
+    )
     Self.retainedStates.append(state)
     return state
   }
@@ -222,7 +228,10 @@ final class RockshotOnboardingStateTests: XCTestCase {
 
   func testStep3ShortcutConflictResolution() {
     let fake = FakeSystemShortcuts()
-    let state = makeState(systemShortcuts: fake)
+    var enabledGlobalShortcutsCount = 0
+    let state = makeState(systemShortcuts: fake, enableGlobalShortcuts: {
+      enabledGlobalShortcutsCount += 1
+    })
     state.transition(to: .shortcuts)
     XCTAssertEqual(state.currentStep, .shortcuts)
     XCTAssertTrue(state.hasConflict)
@@ -265,6 +274,7 @@ final class RockshotOnboardingStateTests: XCTestCase {
 
     // 5. Resolve all at once via helper
     state.resolveShortcutConflicts()
+    XCTAssertEqual(enabledGlobalShortcutsCount, 1)
     XCTAssertFalse(fake.didOpenSettings)
     XCTAssertFalse(state.hasConflict)
     XCTAssertFalse(state.hasFullscreenConflict)

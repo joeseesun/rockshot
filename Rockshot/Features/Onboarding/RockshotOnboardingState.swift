@@ -80,12 +80,16 @@ final class RockshotOnboardingState: ObservableObject {
 
   /// 第 3 步读写系统截图快捷键的入口。测试注入假实现，避免改动测试机的系统设置。
   private let systemShortcuts: SystemScreenshotShortcutControlling
+  /// 接管系统快捷键后启用 Rockshot 全局快捷键；测试注入空闭包避免注册真实热键。
+  private let enableGlobalShortcuts: @MainActor () -> Void
 
   init(
     restoreSavedStep: Bool = true,
-    systemShortcuts: SystemScreenshotShortcutControlling = SystemScreenshotShortcutManager.shared
+    systemShortcuts: SystemScreenshotShortcutControlling = SystemScreenshotShortcutManager.shared,
+    enableGlobalShortcuts: @escaping @MainActor () -> Void = { KeyboardShortcutManager.shared.enable() }
   ) {
     self.systemShortcuts = systemShortcuts
+    self.enableGlobalShortcuts = enableGlobalShortcuts
     if restoreSavedStep,
        let savedStepRaw = UserDefaults.standard.string(forKey: PreferencesKeys.onboardingActiveStep),
        let savedStep = RockshotOnboardingStep(rawValue: savedStepRaw) {
@@ -597,9 +601,11 @@ final class RockshotOnboardingState: ObservableObject {
     syncShortcutConflictsFromSystem()
   }
 
-  /// 一键解决：真正关掉撞键的系统快捷键。私有接口不可用或仍有冲突时，打开系统设置让用户手动取消勾选。
+  /// 一键解决：真正关掉撞键的系统快捷键并开启 Rockshot 全局快捷键。
+  /// 私有接口不可用或仍有冲突时，打开系统设置让用户手动取消勾选。
   func resolveShortcutConflicts() {
     let resolved = systemShortcuts.takeOverConflictingSystemShortcuts()
+    enableGlobalShortcuts()
     syncShortcutConflictsFromSystem()
     if !resolved {
       systemShortcuts.openSystemScreenshotSettings()
