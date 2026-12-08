@@ -54,6 +54,18 @@ enum ReleaseNotesCatalog {
 
   nonisolated static let bundledEntries: [ReleaseNoteEntry] = [
     ReleaseNoteEntry(
+      version: "2.8.0",
+      build: "262",
+      date: "2026-12-08",
+      headline: "统一临时中转架 · 剪贴板双层结构与四档保留 · 滚动截图流畅度升级",
+      highlights: [
+        "统一右侧临时中转架（Drop Shelf）：与钉图暂存架合一，支持拖文件/图片/文本到菜单栏图标、屏幕右缘拖拽磁吸唤醒与剪贴板 ⌘⇧E 放入，提供锁定复用 vs 拖出即焚、多文件 Stack 合并/拆分与一键打包 ZIP。",
+        "剪贴板双层视觉与列表分栏检查器：中性实底卡片与描边悬停反馈、全宽大色块色卡、底栏状态条、列表右侧检查器；支持原生 AppKit 文件拖出（自动物化微信朋友圈兼容 PNG）与 ⌘R 在访达中显示。",
+        "1 天 / 7 天 / 30 天 / 永久四档历史保留与性能大提速：实时自动淘汰过期条目并豁免收藏；列表虚拟化 + 单窗口指针追踪 + 后台磁盘扫描 + 跨应用语义纯文本去重。",
+        "滚动截图更丝滑：新增预览切片缓存，自动滚动步间停顿由 300ms 降至 50ms，减少 HUD 冗余重绘。"
+      ]
+    ),
+    ReleaseNoteEntry(
       version: "2.7.1",
       build: "261",
       date: "2026-12-07",

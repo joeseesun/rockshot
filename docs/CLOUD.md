@@ -2,7 +2,7 @@
 
 Bring-your-own-storage cloud uploads for captures: AWS S3, Cloudflare R2, Google Drive, the imgbb image host, and user-defined HTTP uploaders (ShareX `.sxcu` compatible). No Rockshot servers, no telemetry — files go straight from the Mac to the user's bucket, drive, imgbb account, or server.
 
-Verified against `Rockshot/Services/Cloud/`, `Rockshot/Features/Preferences/Components/PreferencesCloud*.swift`, and upload call sites at HEAD (`v2.7.1`).
+Verified against `Rockshot/Services/Cloud/`, `Rockshot/Features/Preferences/Components/PreferencesCloud*.swift`, and upload call sites at HEAD (`v2.8.0`).
 
 ## Current state (as of `dd4ccd5`)
 

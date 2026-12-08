@@ -52,9 +52,9 @@
 
 | 模块 | 你能直接得到什么 |
 | :--- | :--- |
-| **全场景截图与超级钉图暂存架** | 全屏、区域、应用窗口、第三方菜单栏弹窗、UI 智能元素、去重滚动长截图；`⇧⌘8` 直钉桌面，滚轮缩放低至 `5%`，支持 **Hover 顶部移动控制条**、按住 `Space` 抓手拖窗、**三档响应式精简控件**、默认开启 Live Text 划词取字、边框美化开关与右侧磁吸弹簧画廊暂存架（多选批量拖出/一键合入画布） |
+| **全场景截图、超级钉图与临时中转架** | 全屏、区域、应用窗口、第三方菜单栏弹窗、UI 智能元素、丝滑去重滚动长截图；`⇧⌘8` 直钉桌面，滚轮缩放低至 `5%`，支持 **Hover 顶部移动控制条**、按住 `Space` 抓手拖窗、**三档响应式精简控件**、Live Text 划词取字、边框美化开关与**右侧统一临时中转架（Drop Shelf）**（菜单栏拖入 / 右缘磁吸唤醒 / 锁定复用 / 多文件 Stack / 一键 ZIP） |
 | **结构化 OCR / 取色 / 抠图 / 标尺** | 框选表格直接还原行列粘进飞书/Excel/Markdown；框选代码自动去行号保缩进；Snipaste 式实时放大镜取色（`X` 切格式 / `C` 即拷即退）、主体抠图、像素级标尺 |
-| **剪贴板融合面板与防膨胀护栏** | 文本/链接/代码/颜色/图片/音视频/文件自动分类（截图历史彻底合一，零悬停抖动卡片）；斜杠秒筛与即敲即算/净链/脱敏灵动动作；连续粘贴栈；全量/轻量/按需三档采集模式、配额与按应用过滤图片，支持任意图片直接拖进拼图/切图/画布 |
+| **剪贴板融合面板与防膨胀护栏** | 文本/链接/代码/颜色/图片/音视频/文件自动分类（截图历史合一、双层中性卡片与列表分栏检查器）；原生 AppKit 文件拖出与微信 PNG 物化；`1/7/30天/永久` 四档保留与跨应用语义去重；斜杠秒筛、即敲即算/净链/脱敏灵动动作、连续粘贴栈与三档防膨胀护栏 |
 | **标注美化与多图同画布拼接** | 25 款丝绸流体渐变与默认四边等宽自动平衡留白、macOS/Arc 窗口顶栏外框、一键隐私脱敏与聊天头像昵称打码、原位擦字重写、焦点放大卡，支持多图拖入与「从剪贴板添加拼接图片」同画布自由排布 |
 | **AI 标注、一键发送 AI 与 38 套模型预设** | 编辑器内 `⌘K` 一句话调用本机 Apple Intelligence / 38 套云端与本机免 Key 模型（DeepSeek、词元跳动、硅基流动、OpenRouter、OpenCode Go、Claude Anthropic、Ollama、Magpie、LM Studio、MLX 等）/ Claude Code / Codex 动手标注；卡片右键一键发给桌面 AI 应用 |
 | **Bob 式悬浮截图翻译（`⌥⇧2`）** | 即用即走悬浮窗（点外部自动收起、`⌘P` 钉住置顶、`⌘R` 重截、`⌘↩` 复制并关闭）；默认中英自动双向互译，支持 PDF 断行合并（`⌘⇧J`）、自然神经语音朗读译文与多引擎并排对照；快速访问卡片、钉图（`T`）与剪贴板右键均可一键唤起 |
@@ -131,11 +131,11 @@ curl -fsSL https://raw.githubusercontent.com/joeseesun/rockshot/master/reset-per
 ### 3. 剪贴板历史与截图融合面板
 <img src="docs/assets/clipboard-grid.webp" width="760" alt="剪贴板面板分类与卡片网格" />
 
-- **一处收纳全部记录**：截图历史与剪贴板历史合为同一面板，自动采集每次复制，按**文本、链接、代码、颜色、图片、视频、音频、文件**分类并按天分组（微信等应用写入的特殊图片表示亦自动回退生成缩略图）。
-- **无感唤出与极速回贴**：`⌘⇧V` 唤出面板但**不抢当前应用焦点**，回车或双击直接粘回原处；按住快捷键连按可循环切条，松开即复制；`⌘1`–`⌘9` 直选前九条，空格大屏预览。
+- **一处收纳全部记录**：截图历史与剪贴板历史合为同一面板，采用双层中性卡片与列表分栏检查器（Inspector），自动采集每次复制并按**文本、链接、代码、颜色、图片、视频、音频、文件**分类及按天分组；跨应用文本按语义去重，支持原生 AppKit 文件/图片拖出（含微信朋友圈 PNG 自动物化）与 `⌘R` 在访达中显示。
+- **无感唤出与极速回贴**：`⌘⇧V` 唤出面板但**不抢当前应用焦点**，列表虚拟化与单窗口指针追踪确保大库流畅滚动，回车或双击直接粘回原处；按住快捷键连按可循环切条，松开即复制；`⌘1`–`⌘9` 直选前九条，空格大屏预览，`⌘⇧E` 一键放入中转架。
 - **斜杠令牌与图片内文字检索**：输入 `/shot` `/img` `/code` `/link` `/color` `/fav` `/today` 秒筛，支持 `#标签`、`app:微信`、`from:`、`>1000` 像素尺寸过滤；所有截图与图片均由本机 Vision 建立离线文字索引，搜图内词句即刻命中。
 - **连续粘贴栈与收集篮**：一次勾选多条按正序（FIFO）或倒序（LIFO）连按 `⌘V` 逐条吐出；或开启「收集篮」边逛边复制，最后一次性粘贴。
-- **12 种文本变换、灵动意图与防膨胀护栏**：内置即敲即算结果条、追踪参数净链、API Key 一键脱敏、Unix 时间戳/JWT 离线解析与全色域工作台；提供**全量 / 轻量 / 仅收集**三档采集模式、单条与总磁盘配额上限、自动剥离微信/Office 伴随冗余位图、按应用过滤图片及 30 分钟定时暂停；「复制给 AI」自动将大图等比缩至长边 `≤1568px`。
+- **12 种文本变换、四档保留与防膨胀护栏**：内置即敲即算结果条、追踪参数净链、API Key 一键脱敏、Unix 时间戳/JWT 离线解析与全宽色卡工作台；支持 **1 天 / 7 天 / 30 天 / 永久**四档实时淘汰（收藏豁免）、**全量 / 轻量 / 仅收集**三档采集模式、单条与总磁盘配额上限、自动剥离微信/Office 伴随冗余位图、按应用过滤图片及 30 分钟定时暂停；「复制给 AI」自动将大图等比缩至长边 `≤1568px`。
 
 ### 4. 标注、丝绸背景美化与聊天隐私打码
 <img src="docs/assets/annotate-redact.webp" width="760" alt="一键聊天打码与磨砂骨架块" />
@@ -173,9 +173,10 @@ curl -fsSL https://raw.githubusercontent.com/joeseesun/rockshot/master/reset-per
 - **即用即走悬浮卡片**：遇到外文界面、PDF 论文或报错，按 `⌥⇧2` 框选文字即刻在光标旁弹出悬浮译文卡，**不污染当前剪贴板**（保留 `⇧⌘2` 为纯 OCR 直拷）；点击外部窗口自动收起，按 `⌘P` 钉住置顶对照、`⌘R` 重新框选、`⌘↩` 一键复制译文并关闭；快速访问卡片（`⌘T`）、超级钉图（`T`）与剪贴板条目右键均可直接发起翻译。
 - **自动双向互译与多引擎对照**：默认开启 `跟随系统（简体中文）⇄ English` 双向自动互译（中文自动译英、外文自动译中，卡片内临时切换目标语不覆盖全局默认，同语种智能引导切换）；内置 `合并换行`（`⌘⇧J`）一键修复 PDF 硬回车断句，支持流式 **自然神经人声朗读译文**（原文朗读独立收纳于原文抽屉），并可同时勾选免费 Web 翻译、Apple 翻译、38 套云端/本机大模型与 Agent CLI 并排对照。
 
-### 10. 快速访问悬浮卡与超级钉图
+### 10. 快速访问悬浮卡、超级钉图与统一临时中转架（Drop Shelf）
 - **快速访问卡片**：截完在屏幕角落浮出轻量卡片，悬停即按 `⌘C` 复制、`⌘S` 保存、`⌘E` 编辑、`⌘U` 上传、`⌘P` 钉图、`⌘⌫` 删除，或直接拖进微信、飞书、邮件与 Finder。
-- **超级钉图（Super Pins）**：按 `⇧⌘8` 一键区域截图并钉到桌面（或选区内按 `⌘T`/`T`），亦支持把剪贴板里的图片、色值或代码片段直接贴到桌面；支持滚轮 `5%–400%` 窗口随图像缩放（≥`300%` 显示像素网格）、**Hover 顶部专属移动控制条**与按住 `Space` 临时抓手拖窗、随尺寸自动切换的**全功能 / 紧凑 / 微缩三档响应式控件**（微缩态自动暂停 Live Text 整图可拖）、贴边磁吸暂存架、边框美化开关与双击快速关闭。
+- **超级钉图（Super Pins）**：按 `⇧⌘8` 一键区域截图并钉到桌面（或选区内按 `⌘T`/`T`），亦支持把剪贴板里的图片、色值或代码片段直接贴到桌面；支持滚轮 `5%–400%` 窗口随图像缩放（≥`300%` 显示像素网格）、**Hover 顶部专属移动控制条**与按住 `Space` 临时抓手拖窗、随尺寸自动切换的**全功能 / 紧凑 / 微缩三档响应式控件**（微缩态自动暂停 Live Text 整图可拖）、边框美化开关与双击快速关闭。
+- **右侧统一临时中转架（Drop Shelf）**：与钉图暂存架合一，支持将桌面钉图与任意格式文件/网页图/文本拖到菜单栏图标（按住 `⌥` 触发自动化、`⇧` 建 Stack）、拖向屏幕右缘磁吸唤醒放入，或从剪贴板按 `⌘⇧E` 送入；支持锁定无限复用 vs 未锁定拖出自动销毁、多文件 Stack 合并/拆分、一键打包 ZIP 与微信兼容 PNG 转换。
 
 ### 11. 自动化流水线（Automations）
 - 一个快捷键串起完整动作链：内置**快速复制、云端分享、文档截图、发送到 AI、GIF 分享、截图翻译**预设；也可自由拼装「套用样式预设 → 缩放尺寸 → 转换格式 → 剥离 EXIF 元数据 → OCR / 翻译 → 上传云端 → 按 Markdown/HTML 模板复制链接 → 存盘通知」，上传偶发失败时图片照常进剪贴板并在通知里提供一键重试。
@@ -333,11 +334,11 @@ Most of the time, the screenshot you just took and the snippet of code, URL, or 
 - **Subject Cutout (`⇧⌘1`) & Screen Ruler (`⌥⇧M`)**: Lift subjects from backgrounds with safe transparent-edge auto-crop; measure pixel/point gaps between UI edges with content snapping and exportable guides.
 
 ### 3. Unified Clipboard & Capture History (`⌘⇧V`)
-- **One unified timeline**: Every copy and screenshot is organized into **Text, Links, Code, Colors, Images, Video, Audio, and Files**, grouped by day.
-- **Zero focus theft**: `⌘⇧V` opens the panel without stealing focus from your active app—press `Return` to paste right back, `⌘1`–`⌘9` for quick slots, or `Space` to preview.
+- **One unified timeline**: Every copy and screenshot sits in a calm two-tier panel with a split list inspector, neutral solid cards, full-width color swatches, native AppKit file/image drag-out (auto-materializing PNGs for WeChat), and `⌘R` Reveal in Finder—organized into **Text, Links, Code, Colors, Images, Video, Audio, and Files** by day.
+- **Zero focus theft & virtualized speed**: `⌘⇧V` opens without stealing focus; virtualized list rows, a single-window pointer tracker, background disk reconciliation, and cross-app semantic text deduplication keep large histories smooth. Press `Return` to paste back, `⌘1`–`⌘9` for quick slots, `Space` to preview, or `⌘⇧E` to send to Drop Shelf.
 - **Slash filters & on-device image text index**: Filter instantly with `/shot`, `/img`, `/code`, `/link`, `/color`, `/fav`, `/today`, `#tag`, `app:Safari`, or `>1000` dimension queries; text inside images and screenshots is indexed locally with Vision.
 - **Paste Stack & Collection Basket**: Queue multiple items and paste them sequentially (FIFO or LIFO) with `⌘V`, or open a collection basket as you copy across apps.
-- **Smart Intents, Capture Guardrails & Copy for AI**: Inline math evaluation, tracking-URL cleaner, API-key redaction, Unix timestamp/JWT decoder, and multi-space color workbench; **All / Light / Collect-only** capture modes, item & total storage MB quotas, automatic WeChat/Office companion-bitmap stripping, per-app image rules, and `≤1568px` AI downscaling.
+- **Smart Intents, Retention Tiers & Guardrails**: Inline math evaluation, tracking-URL cleaner, API-key redaction, Unix timestamp/JWT decoder, and multi-space color workbench; **1d / 7d / 30d / Unlimited** retention tiers with live eviction (favorites exempt), **All / Light / Collect-only** capture modes, storage MB quotas, companion-bitmap stripping, per-app image rules, and `≤1568px` AI downscaling.
 
 ### 4. Annotate, Silk Beautify & Chat Privacy Redaction
 - **Rich tools, customizable toolbar & open-source typography**: Arrows, shapes, counters, highlighter, pixelate, spotlight, watermarks, and review stickers (`Approved`, `LGTM`, `Bug`); customize which tools stay pinned on the toolbar or tuck into `...` via drag-and-drop (hidden tools keep their single-key shortcuts), and choose above or below placement for the `⇧⌘7` Capture Markup toolbar; 6 bundled open-source fonts (**LXGW WenKai, Noto Serif SC, Noto Sans SC, Smiley Sans, Caveat, JetBrains Mono**) rendered identically on canvas and export.
@@ -367,10 +368,10 @@ Most of the time, the screenshot you just took and the snippet of code, URL, or 
 - **Ephemeral floating translation window**: Draw around any on-screen text (`⌥⇧2`, or press `⌘T` / `T` on Quick Access cards, Super Pins, and Clipboard items) to read instant translations in a cursor-anchored floating card without overwriting your clipboard (leaving `⇧⌘2` untouched for silent OCR copy). Click outside to auto-dismiss, or press `⌘P` to pin on top, `⌘R` to re-snip, and `⌘↩` to copy & close.
 - **Bidirectional auto-pair, PDF line merger & neural TTS**: Automatically translates between your **Primary ⇄ Secondary** languages (`System Language ⇄ English` by default) with interactive target-language guidance, one-click `Merge Line Breaks` (`⌘⇧J`) for hard-wrapped PDFs, natural streaming **Neural TTS** reading the translation result, and parallel multi-engine comparison cards across zero-key web translation, Apple Translation, 38 cloud/local LLM presets, and local agent CLIs.
 
-### 10. Quick Access Cards, Super Pins & Right-Edge Pin Shelf
+### 10. Quick Access Cards, Super Pins & Unified Drop Shelf
 - Act immediately after capture (`⌘C` copy, `⌘S` save, `⌘E` edit, `⌘U` upload, `⌘P` pin, or drag-and-drop).
 - **Super Pins (`⇧⌘8`)**: Capture & Pin straight to the desktop (`⇧⌘8` globally or `⌘T` / `T` in selection), or pin clipboard images, color swatches, and text/code reference cards. Features GPU-smooth `5%–400%` window-follows-image zoom, a **hover top Move Control Bar** and hold-`Space` hand-drag mode that bypass Live Text for effortless repositioning, **3-tier responsive controls** (`Full` / `Compact` / `Micro`, auto-pausing Live Text when tiny so the whole micro thumbnail drags cleanly), optional **border beautify toggle** (default OFF, persisted), quick in-place annotation (`A`), and double-click to close.
-- **Magnetic Right-Edge Pin Shelf**: Drag pins to the right screen edge (or press `E`) to tuck them into a spring-animated stacked photo dock; hover to glide open the visual gallery drawer for ordered multi-select (`1/2/3`), native batch drag-out to X/WeChat/Finder, or one-click merge into a single Annotate canvas or Bento Studio.
+- **Unified Right-Edge Drop Shelf**: Merges Pin Shelf with a Yoink-style staging shelf for any files, web images, or text—drop onto the menu bar icon (`⌥` for automations, `⇧` to stack), drag to the right screen edge to wake the shelf, or press `⌘⇧E` from the clipboard panel. Supports lock-to-reuse vs. auto-clear on drag-out, multi-file stacks, one-click ZIP packaging, ordered multi-select (`1/2/3`), native batch drag-out to X/WeChat/Finder, and one-click merge into Annotate or Bento Studio.
 
 ### 11. Automations & 12. Bring-Your-Own-Cloud Uploads
 - Chain capture, style preset, resize, format conversion, metadata stripping, OCR/translation, cloud upload, and templated link copying behind a single shortcut.

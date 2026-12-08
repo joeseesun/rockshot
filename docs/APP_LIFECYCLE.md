@@ -2,7 +2,7 @@
 
 How Rockshot launches, runs onboarding, lives in the menu bar, and shuts down. Covers `Rockshot/App/`, splash/onboarding, app identity, theme, data migrations, and the entitlements/Info.plist contract.
 
-Current as of HEAD (`v2.7.1`, build 261, macOS 13.0+ deployment target).
+Current as of HEAD (`v2.8.0`, build 262, macOS 13.0+ deployment target).
 
 ## Platform shape
 
