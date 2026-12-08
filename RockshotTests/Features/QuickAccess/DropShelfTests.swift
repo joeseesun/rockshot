@@ -435,6 +435,14 @@ final class DropShelfTests: XCTestCase {
         screenFrame: screen
       )
     )
+    // 提前感应区：鼠标在菜单栏下方 ~60pt 即可呼出 Dropzone，无需顶到屏幕上沿触发多桌面
+    XCTAssertTrue(
+      DropShelfEdgeWakeMonitor.isNearMenuBarDropzone(
+        mouseLocation: CGPoint(x: 1180, y: 900),
+        statusItemFrame: statusItemFrame,
+        screenFrame: screen
+      )
+    )
     XCTAssertFalse(
       DropShelfEdgeWakeMonitor.isNearMenuBarDropzone(
         mouseLocation: CGPoint(x: 500, y: 960),

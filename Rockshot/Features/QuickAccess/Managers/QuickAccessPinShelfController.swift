@@ -332,7 +332,11 @@ final class QuickAccessPinShelfController {
     expandDrawer()
   }
 
-  func activateEdgeDragReceptor(at mouseLocation: NSPoint) {
+  func activateEdgeDragReceptor(
+    at mouseLocation: NSPoint,
+    playHaptic: Bool = true,
+    expandExistingDrawer: Bool = true
+  ) {
     guard !store.isDraggingOut else { return }
     cancelEmptyTeardown()
     let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) }) ?? ScreenUtility.activeScreen()
@@ -342,12 +346,14 @@ final class QuickAccessPinShelfController {
       let wasPreviewing = store.isEdgeWakePreviewing
       if !wasPreviewing {
         store.isEdgeWakePreviewing = true
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
+        if playHaptic {
+          NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
+        }
       }
       if managesWindow { ensurePanelVisible(); syncEnvelopeGeometry() }
     } else if managesWindow {
       ensurePanelVisible()
-      if !store.isExpanded { expandDrawer() }
+      if expandExistingDrawer && !store.isExpanded { expandDrawer() }
     }
   }
 

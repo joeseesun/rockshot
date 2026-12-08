@@ -408,6 +408,7 @@ enum PreferencesKeys {
 
   // Drop Shelf (Temporary File Staging Shelf)
   nonisolated static let dropShelfDefaultLocked = "dropShelf.defaultLocked"
+  nonisolated static let dropShelfAutoShowOnDragEnabled = "dropShelf.autoShowOnDragEnabled"
   nonisolated static let dropShelfEdgeWakeEnabled = "dropShelf.edgeWakeEnabled"
   nonisolated static let dropShelfShakeToWakeEnabled = "dropShelf.shakeToWakeEnabled"
   nonisolated static let dropShelfSpaceToWakeEnabled = "dropShelf.spaceToWakeEnabled"

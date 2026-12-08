@@ -24,6 +24,7 @@ struct QuickAccessSettingsView: View {
   @AppStorage(PreferencesKeys.quickAccessPlaySounds) private var playSounds = true
   @AppStorage(PreferencesKeys.quickAccessOpenInFinderAfterSave) private var openInFinderAfterSave = true
   @AppStorage(PreferencesKeys.quickAccessPinLiveTextEnabled) private var pinLiveTextEnabled = true
+  @AppStorage(PreferencesKeys.dropShelfAutoShowOnDragEnabled) private var dropShelfAutoShowOnDragEnabled = true
   @AppStorage(PreferencesKeys.dropShelfShakeToWakeEnabled) private var dropShelfShakeToWakeEnabled = true
   @AppStorage(PreferencesKeys.dropShelfSpaceToWakeEnabled) private var dropShelfSpaceToWakeEnabled = true
   @AppStorage(PreferencesKeys.dropShelfMenuBarDropzoneEnabled) private var dropShelfMenuBarDropzoneEnabled = true
@@ -39,6 +40,14 @@ struct QuickAccessSettingsView: View {
       QuickAccessOptimizePresetsSection()
 
       PrefSection(L10n.SuperPin.dropShelfSectionTitle) {
+        SettingRow(
+          title: L10n.SuperPin.dropShelfAutoShowOnDragTitle,
+          description: L10n.SuperPin.dropShelfAutoShowOnDragDescription
+        ) {
+          Toggle("", isOn: $dropShelfAutoShowOnDragEnabled)
+            .labelsHidden()
+        }
+
         SettingRow(
           title: L10n.SuperPin.dropShelfShakeSettingTitle,
           description: L10n.SuperPin.dropShelfShakeSettingDescription

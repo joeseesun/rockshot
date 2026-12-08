@@ -145,9 +145,12 @@ final class DropShelfEdgeWakeMonitor {
   static let shared = DropShelfEdgeWakeMonitor()
 
   nonisolated static let rightEdgeWakeDistance: CGFloat = 44
+  nonisolated static let rightEdgeExpandDistance: CGFloat = 84
   nonisolated static let rightEdgeRetractDistance: CGFloat = 320
-  nonisolated static let menuBarHorizontalPadding: CGFloat = 72
-  nonisolated static let menuBarVerticalBand: CGFloat = 44
+  /// 提前感应区：水平向图标两侧各扩 110pt、纵向从屏幕顶边向下延展 96pt（刘海菜单栏下方约 58pt），
+  /// 拖动接近菜单栏下方即提前滑出面板，无需顶到屏幕上沿从而避免误触 macOS 多桌面/调度中心。
+  nonisolated static let menuBarHorizontalPadding: CGFloat = 110
+  nonisolated static let menuBarVerticalBand: CGFloat = 96
   private static let idlePollInterval: TimeInterval = 0.16
   private static let activePollInterval: TimeInterval = 0.025
   private static let spaceKeyCode: UInt16 = 49
@@ -295,12 +298,17 @@ final class DropShelfEdgeWakeMonitor {
 
   private func pollForDragStartOrUpdate() {
     let shelf = QuickAccessPinShelfController.shared
-    guard !shelf.store.isDraggingOut else {
+    let island = DropShelfFloatingIslandController.shared
+    guard !shelf.store.isDraggingOut, !island.store.isDraggingOut else {
       idleDragChangeCount = NSPasteboard(name: .drag).changeCount
       return
     }
 
-    let anyWakeEnabled = isShakeWakeEnabled || isSpaceWakeEnabled || isEdgeWakeEnabled || isMenuBarDropzoneEnabled
+    let anyWakeEnabled = isAutoShowOnDragEnabled
+      || isShakeWakeEnabled
+      || isSpaceWakeEnabled
+      || isEdgeWakeEnabled
+      || isMenuBarDropzoneEnabled
     guard anyWakeEnabled else { return }
 
     let dragBoard = NSPasteboard(name: .drag)
@@ -324,6 +332,16 @@ final class DropShelfEdgeWakeMonitor {
     shakeDetector.reset()
     installSpaceWakeMonitorsIfNeeded()
 
+    // Yoink 模式：拖起文件/图片/文本即静默滑出右缘中转接收位，随时可投入；
+    // 同时不影响原地左右晃两下/按空格唤起便携浮岛，或靠近顶部图标触发 Dropzone。
+    if isAutoShowOnDragEnabled {
+      QuickAccessPinShelfController.shared.activateEdgeDragReceptor(
+        at: NSEvent.mouseLocation,
+        playHaptic: false,
+        expandExistingDrawer: false
+      )
+    }
+
     guard activePollTimer == nil else { return }
     let timer = Timer(timeInterval: Self.activePollInterval, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated {
@@ -343,7 +361,8 @@ final class DropShelfEdgeWakeMonitor {
     }
 
     let shelf = QuickAccessPinShelfController.shared
-    if shelf.store.isDraggingOut {
+    let island = DropShelfFloatingIslandController.shared
+    if shelf.store.isDraggingOut || island.store.isDraggingOut {
       stopActiveDragSession(retractUI: false)
       return
     }
@@ -382,9 +401,26 @@ final class DropShelfEdgeWakeMonitor {
       }
     }
 
-    // 3. 右侧边缘磁吸唤醒（Yoink）
-    if isEdgeWakeEnabled {
-      let otherFrames = screens.filter { $0 !== activeScreen }.map(\.frame)
+    // 3. 右侧边缘中转架：开启「拖动即出」时全程静默待命（松手未投入自动收回）；
+    //    若已存有文件，指针靠近右缘 84pt 自动展开抽屉方便追加投入。
+    let otherFrames = screens.filter { $0 !== activeScreen }.map(\.frame)
+    if isAutoShowOnDragEnabled {
+      if shelf.store.isEmpty, !shelf.store.isEdgeWakePreviewing {
+        shelf.activateEdgeDragReceptor(
+          at: mouseLocation,
+          playHaptic: false,
+          expandExistingDrawer: false
+        )
+      } else if !shelf.store.isEmpty,
+                Self.isNearExposedRightEdge(
+                  mouseLocation: mouseLocation,
+                  screenFrame: activeScreen.frame,
+                  otherScreenFrames: otherFrames,
+                  wakeDistance: Self.rightEdgeExpandDistance
+                ) {
+        shelf.activateEdgeDragReceptor(at: mouseLocation, playHaptic: false, expandExistingDrawer: true)
+      }
+    } else if isEdgeWakeEnabled {
       if Self.isNearExposedRightEdge(
         mouseLocation: mouseLocation,
         screenFrame: activeScreen.frame,
@@ -466,6 +502,10 @@ final class DropShelfEdgeWakeMonitor {
   }
 
   // MARK: - 偏好读取
+
+  private var isAutoShowOnDragEnabled: Bool {
+    UserDefaults.standard.object(forKey: PreferencesKeys.dropShelfAutoShowOnDragEnabled) as? Bool ?? true
+  }
 
   private var isEdgeWakeEnabled: Bool {
     UserDefaults.standard.object(forKey: PreferencesKeys.dropShelfEdgeWakeEnabled) as? Bool ?? true

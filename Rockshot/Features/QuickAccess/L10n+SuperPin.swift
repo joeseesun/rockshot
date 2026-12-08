@@ -679,6 +679,20 @@ extension L10n {
         comment: "Preferences section header for Drop Shelf settings"
       )
     }
+    static var dropShelfAutoShowOnDragTitle: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-auto-show-drag-title",
+        defaultValue: "Auto-show right shelf while dragging",
+        comment: "Preferences toggle title for Yoink-style automatic right-edge shelf reveal on any drag"
+      )
+    }
+    static var dropShelfAutoShowOnDragDescription: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-auto-show-drag-desc",
+        defaultValue: "Slide out the right-edge Drop Shelf as soon as you start dragging files, images, or text; retracts on release if unused",
+        comment: "Preferences toggle description for automatic right-edge shelf reveal on drag"
+      )
+    }
     static var dropShelfShakeSettingTitle: String {
       L10n.string(
         "quick-access.drop-shelf.settings-shake-title",
