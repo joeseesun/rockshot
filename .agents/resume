@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Runs whenever a Rockshot orb starts or wakes. Adds orb-specific guidance for agents once.
+set -euo pipefail
+
+guidance="$HOME/.config/amp/AGENTS.md"
+marker="# Rockshot in Amp orbs"
+mkdir -p "$(dirname "$guidance")"
+if ! grep -Fqx "$marker" "$guidance" 2>/dev/null; then
+  cat >> "$guidance" <<'GUIDE'
+
+# Rockshot in Amp orbs
+
+- This orb is Linux and has no Swift or Xcode. Run builds and tests on the Mac satellite (`mac_sidecar start`); the project's Mac image is macos-26.
+- On the Mac, select the Xcode that CI pins before any swift or xcodebuild command: `export DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer`.
+- `scripts/lint-architecture.sh` and `scripts/lint-corner-radius.sh` run on the orb or the Mac. `swift test --package-path Packages/RockshotCLIKit`, the localization check (`swift tools/localization/CatalogTool.swift verify`), and `xcodebuild test` run on the Mac.
+- The Mac satellite has no Developer ID certificate, so `scripts/install_local.sh` and `scripts/release-local.sh` cannot sign there. Verify with the ad-hoc signed test command from CLAUDE.md instead.
+GUIDE
+fi

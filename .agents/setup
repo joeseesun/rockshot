@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Prepares a fresh Amp orb (Debian Linux) for Rockshot.
+# Rockshot is a macOS app: Swift, Xcode, and tests run on the thread's Mac satellite
+# (project Mac image macos-26, Xcode 26.2 as pinned in .github/workflows/ci.yml).
+# The Linux orb only runs the shell lint scripts and asset tools, whose dependencies
+# (git, rg, find, python3, ImageMagick, Node.js) ship with the base orb image.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+missing=()
+for tool in git rg find python3 magick node npm; do
+  command -v "$tool" >/dev/null || missing+=("$tool")
+done
+if ((${#missing[@]})); then
+  echo "setup: missing base tools: ${missing[*]}" >&2
+  exit 1
+fi
+
+echo "setup: base tools present; Swift and Xcode work runs on the Mac satellite"

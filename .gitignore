@@ -1,5 +1,8 @@
 .claude
-.agents
+.agents/*
+!.agents/setup
+!.agents/resume
+.amp/portals/
 .agent1
 
 sparkle_private_key.pem
