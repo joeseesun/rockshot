@@ -335,10 +335,10 @@ final class DropShelfEdgeWakeMonitor {
     shakeDetector.reset()
     installSpaceWakeMonitorsIfNeeded()
 
-    // 统一浮岛样式：拖起文件/图片/文本即在屏幕右侧留边弹出与晃动完全一致的圆角浮岛；
-    // 若用户之前已主动「收边」停靠在右缘，则保持右缘停靠架（不再叠加第二个浮岛），晃两下可随时拉出浮岛接管。
+    // 统一浮岛与位置：拖起文件/图片/文本即在光标右侧 28pt（与晃两下完全一致）弹出圆角中转盒；
+    // 若用户之前已主动「收边」停靠在右缘，则保持右缘最小停靠态（晃两下可随时拉回光标旁）。
     if isAutoShowOnDragEnabled, !QuickAccessPinShelfController.shared.isPanelVisible {
-      DropShelfFloatingIslandController.shared.presentAtRightEdge(
+      DropShelfFloatingIslandController.shared.presentReceptor(
         at: NSEvent.mouseLocation,
         playHaptic: false
       )

@@ -351,8 +351,8 @@ final class DropShelfFloatingIslandController {
     scheduleAutoDockIfEnabled()
   }
 
-  /// 晃两下或拖动按空格触发：将同一个圆角浮岛顺手召唤至光标右侧 28pt 处（靠右边缘自动翻左），不挡视线。
-  func presentReceptor(at mouseLocation: NSPoint) {
+  /// 晃两下、按空格或拖起文件直接弹出：将同一个圆角浮岛顺手呈现在光标右侧 28pt 处（靠右边缘自动翻左），不挡视线。
+  func presentReceptor(at mouseLocation: NSPoint, playHaptic: Bool = true) {
     cancelAutoDockTimer()
     let shelf = QuickAccessPinShelfController.shared
     if shelf.isPanelVisible {
@@ -373,7 +373,9 @@ final class DropShelfFloatingIslandController {
       ensurePanel(frame: target)
       panel?.setFrame(target, display: true, animate: wasVisible)
       panel?.orderFrontRegardless()
-      NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+      if playHaptic {
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+      }
       return
     }
 
@@ -386,7 +388,9 @@ final class DropShelfFloatingIslandController {
     ensurePanel(frame: frame)
     panel?.setFrame(frame, display: true, animate: wasAlreadyVisible)
     panel?.orderFrontRegardless()
-    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    if playHaptic {
+      NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
   }
 
   /// 拖拽进行中跟踪光标：实时同步 5 槽位高亮；仅光标旁唤起模式在宽限期过后明显拖离才自动收起。
@@ -430,14 +434,44 @@ final class DropShelfFloatingIslandController {
     }
   }
 
-  /// 一键收边：将浮岛条目无缝归入右侧统一中转架并关闭浮岛。
+  /// 一键收边：将浮岛顺滑推向屏幕右侧并淡出，直接以最小胶囊态静默停靠在右缘（不再先弹出大抽屉）。
   func dockToRightShelf() {
     cancelAutoDockTimer()
-    let center = panel.map { NSPoint(x: $0.frame.midX, y: $0.frame.midY) }
+    let currentPanel = panel
+    let center = currentPanel.map { NSPoint(x: $0.frame.midX, y: $0.frame.midY) }
     let screen = center.flatMap { pt in NSScreen.screens.first(where: { $0.frame.contains(pt) }) }
       ?? ScreenUtility.activeScreen()
-    dismiss(removeItemsFromShelf: false)
-    QuickAccessPinShelfController.shared.dockFromFloatingIsland(preferredScreen: screen, anchorY: center?.y)
+    let anchorY = center?.y ?? screen.visibleFrame.midY
+
+    guard let animatingPanel = currentPanel else {
+      dismiss(removeItemsFromShelf: false)
+      QuickAccessPinShelfController.shared.dockFromFloatingIsland(preferredScreen: screen, anchorY: anchorY)
+      return
+    }
+
+    let collapsedSize = QuickAccessPinShelfLayout.collapsedSize(itemCount: max(store.itemIDs.count, 1))
+    let targetRect = CGRect(
+      x: screen.frame.maxX - collapsedSize.width,
+      y: min(
+        max(anchorY - collapsedSize.height / 2, screen.visibleFrame.minY + 14),
+        max(screen.visibleFrame.minY + 14, screen.visibleFrame.maxY - collapsedSize.height - 14)
+      ),
+      width: collapsedSize.width,
+      height: collapsedSize.height
+    )
+
+    NSAnimationContext.runAnimationGroup({ ctx in
+      ctx.duration = 0.16
+      ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+      animatingPanel.animator().setFrame(targetRect, display: true)
+      animatingPanel.animator().alphaValue = 0
+    }, completionHandler: { [weak self] in
+      Task { @MainActor in
+        animatingPanel.alphaValue = 1
+        self?.dismiss(removeItemsFromShelf: false)
+        QuickAccessPinShelfController.shared.dockFromFloatingIsland(preferredScreen: screen, anchorY: anchorY)
+      }
+    })
   }
 
   /// 关闭浮岛；可选同时清除岛内未锁定条目。

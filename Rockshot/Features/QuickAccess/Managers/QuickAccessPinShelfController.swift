@@ -258,9 +258,14 @@ final class QuickAccessPinShelfController {
     return zipItem
   }
 
-  /// 将原地浮岛中的条目归位至右侧统一中转架并轻滑展示。
+  /// 将原地浮岛中的条目直接以「最小右缘胶囊」态静默收边停靠，不先展开大抽屉打扰用户。
   func dockFromFloatingIsland(preferredScreen: NSScreen? = nil, anchorY: CGFloat? = nil) {
     guard !store.isEmpty else { return }
+    cancelExpandIntentTimer()
+    cancelCollapseTimer()
+    cancelPeekCollapseTimer()
+    store.isPinnedOpen = false
+    store.isExpanded = false
     if managesWindow {
       let screen = preferredScreen ?? ScreenUtility.activeScreen()
       anchorScreen = screen
@@ -268,7 +273,6 @@ final class QuickAccessPinShelfController {
       ensurePanelVisible()
       syncEnvelopeGeometry()
       installHoverMonitors()
-      peekAfterDrop()
     }
   }
 
