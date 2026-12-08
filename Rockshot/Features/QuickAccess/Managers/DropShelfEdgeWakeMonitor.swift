@@ -29,7 +29,7 @@ final class DropShelfEdgeWakeMonitor {
     guard !DatabaseManager.isRunningUnderXCTest, localMonitor == nil else { return }
     idleDragChangeCount = NSPasteboard(name: .drag).changeCount
 
-    let mask: NSEvent.EventTypeMask = [.leftMouseDragged, .leftMouseUp]
+    let mask: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
     localMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
       MainActor.assumeIsolated {
         self?.handleEvent(type: event.type)
@@ -76,6 +76,12 @@ final class DropShelfEdgeWakeMonitor {
 
   private func handleEvent(type: NSEvent.EventType) {
     switch type {
+    case .leftMouseDown:
+      // 每次按下左键时刷新拖拽剪贴板基线序号，避免上一次 CoreDrag 吞掉 mouseUp 后遗留的旧 changeCount
+      // 在后续普通框选文字、拖动右侧滚动条或移动窗口时误触发边缘唤醒。
+      idleDragChangeCount = NSPasteboard(name: .drag).changeCount
+      checkedDragChangeCount = nil
+      cachedCanAcceptDrag = false
     case .leftMouseUp:
       endDragTracking()
     case .leftMouseDragged:
@@ -87,7 +93,10 @@ final class DropShelfEdgeWakeMonitor {
 
   private func handleMouseDragged() {
     let shelf = QuickAccessPinShelfController.shared
-    guard !shelf.store.isDraggingOut else { return }
+    guard !shelf.store.isDraggingOut else {
+      idleDragChangeCount = NSPasteboard(name: .drag).changeCount
+      return
+    }
     let enabled = UserDefaults.standard.object(forKey: PreferencesKeys.dropShelfEdgeWakeEnabled) as? Bool ?? true
     guard enabled else { return }
 
@@ -98,6 +107,7 @@ final class DropShelfEdgeWakeMonitor {
     if checkedDragChangeCount != currentChangeCount {
       checkedDragChangeCount = currentChangeCount
       cachedCanAcceptDrag = DropShelfIngestor.canAccept(pasteboard: dragBoard)
+      startReleaseWatchdogIfNeeded()
     }
     guard cachedCanAcceptDrag else { return }
 

@@ -136,6 +136,8 @@ final class AutomationServicesProvider: NSObject {
 @MainActor
 final class AutomationStatusItemDropTarget: NSObject, NSWindowDelegate, NSDraggingDestination {
   private weak var button: NSStatusBarButton?
+  private var cachedPasteboardChangeCount: Int?
+  private var cachedCanAccept = false
 
   /// Registers `button`'s window for Drop Shelf & automation drops. Safe to call again for a new status item.
   func attach(to button: NSStatusBarButton) {
@@ -149,7 +151,14 @@ final class AutomationStatusItemDropTarget: NSObject, NSWindowDelegate, NSDraggi
 
   private func canAccept(_ sender: NSDraggingInfo) -> Bool {
     guard !QuickAccessPinShelfController.shared.store.isDraggingOut else { return false }
-    return DropShelfIngestor.canAccept(pasteboard: sender.draggingPasteboard)
+    let pb = sender.draggingPasteboard
+    if cachedPasteboardChangeCount == pb.changeCount {
+      return cachedCanAccept
+    }
+    let accepted = DropShelfIngestor.canAccept(pasteboard: pb)
+    cachedPasteboardChangeCount = pb.changeCount
+    cachedCanAccept = accepted
+    return accepted
   }
 
   func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {

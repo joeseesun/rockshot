@@ -44,6 +44,9 @@ private final class QuickAccessPinShelfHostingView<Content: View>: NSHostingView
   var onDropHoverChanged: ((Bool) -> Void)?
   var onPerformDrop: ((NSPasteboard, Bool) -> Bool)?
 
+  private var cachedDropChangeCount: Int?
+  private var cachedCanAcceptDrop = false
+
   required init(rootView: Content) {
     super.init(rootView: rootView)
     registerForDraggedTypes(DropShelfIngestor.registeredDraggedTypes)
@@ -65,12 +68,29 @@ private final class QuickAccessPinShelfHostingView<Content: View>: NSHostingView
     return rect.insetBy(dx: -8, dy: -8).contains(local)
   }
 
-  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { evaluateDragHover(sender) }
+  private func isPasteboardAcceptable(_ pasteboard: NSPasteboard) -> Bool {
+    if cachedDropChangeCount == pasteboard.changeCount {
+      return cachedCanAcceptDrop
+    }
+    let accepted = canAcceptExternalDrop?(pasteboard) == true
+    cachedDropChangeCount = pasteboard.changeCount
+    cachedCanAcceptDrop = accepted
+    return accepted
+  }
+
+  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    cachedDropChangeCount = nil
+    return evaluateDragHover(sender)
+  }
   override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { evaluateDragHover(sender) }
   override func draggingExited(_: NSDraggingInfo?) { onDropHoverChanged?(false) }
-  override func draggingEnded(_: NSDraggingInfo) { onDropHoverChanged?(false) }
+  override func draggingEnded(_: NSDraggingInfo) {
+    cachedDropChangeCount = nil
+    onDropHoverChanged?(false)
+  }
 
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    cachedDropChangeCount = nil
     onDropHoverChanged?(false)
     guard isWindowPointInDropZone(sender.draggingLocation),
           canAcceptExternalDrop?(sender.draggingPasteboard) == true else { return false }
@@ -78,8 +98,8 @@ private final class QuickAccessPinShelfHostingView<Content: View>: NSHostingView
   }
 
   private func evaluateDragHover(_ sender: NSDraggingInfo) -> NSDragOperation {
-    guard canAcceptExternalDrop?(sender.draggingPasteboard) == true,
-          isWindowPointInDropZone(sender.draggingLocation) else {
+    guard isWindowPointInDropZone(sender.draggingLocation),
+          isPasteboardAcceptable(sender.draggingPasteboard) else {
       onDropHoverChanged?(false)
       return []
     }
