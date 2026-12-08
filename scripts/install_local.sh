@@ -3,7 +3,8 @@
 # [OUTPUT]: 用当前代码替换 /Applications/Rockshot.app 并重启；旧版先打包到 .build/app-backups/。
 # [POS]: 「测试与日常同一个 app」的唯一入口。不启动 Rockshot Debug，因此不会出现两个进程抢全局快捷键。
 #        同一 Bundle ID + 同一 Developer ID 签名，屏幕录制等 TCC 授权替换后仍然有效。
-#        本地安装不公证、不改版本号；正式发布走 docs/RELEASES.md。
+#        默认开启 ROCKSHOT_LOCAL_FAST=1（incremental + -Onone + dwarf，增量构建 ~10–15s）；
+#        需要全量优化压测时执行 ROCKSHOT_LOCAL_FAST=0 bash scripts/install_local.sh；正式发布走 docs/RELEASES.md。
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 set -euo pipefail
 
@@ -13,8 +14,28 @@ BUNDLE_ID="ai.qiaomu.rockshot"
 DEBUG_BUNDLE_ID="ai.qiaomu.rockshot.debug"
 TEAM_ID="BRCU3DPFH4"
 SIGN_IDENTITY="${SIGN_IDENTITY:-Developer ID Application: xiangyang qiao (${TEAM_ID})}"
-# 放在 ~/Library/Caches 避免仓库位于 ~/Documents 时被 macOS TCC 挂起 Xcode 后台编译服务
-DERIVED_DATA_PATH="${ROCKSHOT_LOCAL_DERIVED_DATA:-$HOME/Library/Caches/rockshot-local-release-derived-data}"
+FAST_BUILD="${ROCKSHOT_LOCAL_FAST:-1}"
+
+if [[ "$FAST_BUILD" == "1" ]]; then
+  # 放在 ~/Library/Caches 避免仓库位于 ~/Documents 时被 macOS TCC 挂起 Xcode 后台编译服务；
+  # 与全量优化缓存分离，避免切换模式导致全量重编。
+  DEFAULT_DERIVED_DATA="$HOME/Library/Caches/rockshot-local-fast-derived-data"
+  BUILD_MODE_LABEL="Release (fast incremental)"
+  BUILD_SPEED_FLAGS=(
+    SWIFT_COMPILATION_MODE=incremental
+    SWIFT_OPTIMIZATION_LEVEL=-Onone
+    DEBUG_INFORMATION_FORMAT=dwarf
+    ONLY_ACTIVE_ARCH=YES
+  )
+else
+  DEFAULT_DERIVED_DATA="$HOME/Library/Caches/rockshot-local-release-derived-data"
+  BUILD_MODE_LABEL="Release (full WMO -O)"
+  BUILD_SPEED_FLAGS=(
+    ONLY_ACTIVE_ARCH=YES
+  )
+fi
+
+DERIVED_DATA_PATH="${ROCKSHOT_LOCAL_DERIVED_DATA:-$DEFAULT_DERIVED_DATA}"
 BACKUP_DIR="$ROOT_DIR/.build/app-backups"
 BUILT_APP="$DERIVED_DATA_PATH/Build/Products/Release/Rockshot.app"
 
@@ -23,12 +44,13 @@ cd "$ROOT_DIR"
 # ------------------------------------------------------------
 # 1. 构建签名版
 # ------------------------------------------------------------
-echo "==> Building Release"
+echo "==> Building $BUILD_MODE_LABEL"
 xcodebuild -project Rockshot.xcodeproj -scheme Rockshot -configuration Release \
   -destination "platform=macOS,arch=$(uname -m)" \
   -derivedDataPath "$DERIVED_DATA_PATH" \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$SIGN_IDENTITY" DEVELOPMENT_TEAM="$TEAM_ID" \
   PROVISIONING_PROFILE_SPECIFIER="" OTHER_CODE_SIGN_FLAGS="--timestamp" \
+  "${BUILD_SPEED_FLAGS[@]}" \
   build -quiet
 codesign --verify --deep --strict "$BUILT_APP"
 
