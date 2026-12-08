@@ -3,10 +3,11 @@
 //  Rockshot
 //
 //  [INPUT]: ClipFeedItem；ClipCardView 的共享零件（ClipCardActions、ClipSelectionCheckbox、
-//           ClipHoverButton、ClipKindBadge、ClipTagChips、ClipAppIcon、ClipImageThumbnail、ClipShortcutHint、ClipDragProvider）
+//           ClipHoverButton、ClipKindBadge、ClipTagChips、ClipAppIcon、ClipImageThumbnail、ClipShortcutHint）；
+//           NativeFileDragSourceView；ClipboardPanelController
 //  [OUTPUT]: ClipRowView（剪贴板列表行视图）
-//  [POS]: 从 ClipCardView.swift 拆出的列表行展示层。行主体（onTapGesture + onDrag）与左侧复选框、
-//         右侧悬停操作按钮在 ZStack 中互为兄弟层，避免手势劫持按钮点击。
+//  [POS]: 从 ClipCardView.swift 拆出的列表行展示层。行主体（NativeFileDragSourceView 单击/双击/原生拖出）
+//         与左侧复选框、右侧悬停操作按钮通过 excludedHitRects 分离热区，避免手势劫持按钮点击。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -36,12 +37,26 @@ struct ClipRowView: View {
     ZStack(alignment: .leading) {
       rowSurface
         .contentShape(Rectangle())
-        .onTapGesture {
-          let event = NSApp.currentEvent
-          let modifiers = event?.modifierFlags.intersection([.command, .shift]) ?? []
-          actions.primaryTap(modifiers, event?.clickCount ?? 1)
+        .overlay {
+          NativeFileDragSourceView(
+            payloadProvider: actions.dragPayload,
+            excludedHitRects: { bounds in
+              var rects: [CGRect] = []
+              if showsCheckbox {
+                rects.append(CGRect(x: 6, y: 0, width: 30, height: bounds.height))
+              }
+              if showsActionButtons {
+                rects.append(CGRect(x: max(0, bounds.width - 84), y: 0, width: 78, height: bounds.height))
+              }
+              return rects
+            },
+            onTap: actions.primaryTap,
+            onDragWillBegin: { ClipboardPanelController.shared.beginExternalDrag() },
+            onDragDidEnd: { succeeded, _ in
+              ClipboardPanelController.shared.endExternalDrag(succeeded: succeeded)
+            }
+          )
         }
-        .onDrag { ClipDragProvider.provider(for: item) }
 
       ClipSelectionCheckbox(isSelected: isSelected) { extend in
         actions.toggleSelect(extend)

@@ -2,8 +2,9 @@
 //  ClipPayloadStore.swift
 //  Rockshot
 //
-//  [INPUT]: ClipboardSnapshot 的原始表示；ImageIO 生成缩略图；RockshotPasteboardWrites 标记自写
-//  [OUTPUT]: ClipPayloadStore（存盘、读回、图片表示文件清单 imageRepresentationURLs、写回剪贴板、缩略图、
+//  [INPUT]: ClipboardSnapshot 的原始表示；ImageIO 生成缩略图与解码；ImageEncoderSupport 无损编码 PNG；RockshotPasteboardWrites 标记自写
+//  [OUTPUT]: ClipPayloadStore（存盘、读回、图片表示文件清单 imageRepresentationURLs、微信朋友圈兼容且无重名冲突的图片物化
+//            materializeShareableImageURL / materializeShareableImageURLs / materializeEditorImageURL、写回剪贴板、缩略图、
 //            缺图自愈 ensureThumbnail、删除、占用统计）
 //  [POS]: ClipboardLibrary 服务的磁盘层。数据库只存索引字段，原始字节都在这里。
 //         ClipLibraryStore 入库/删除时调用它；ClipPasteService 复制时调用 write(to:)；
@@ -31,6 +32,8 @@ final class ClipPayloadStore: @unchecked Sendable {
   static let shared = ClipPayloadStore()
 
   nonisolated static let thumbnailMaxPixel = 480
+  nonisolated static let shareableImageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif"]
+  private nonisolated static let materializedPrefix = "Rockshot_Clip_"
 
   private nonisolated struct ManifestEntry: Codable {
     let type: String
@@ -249,30 +252,239 @@ final class ClipPayloadStore: @unchecked Sendable {
     return nil
   }
 
-  /// 为剪贴图片物化可供标注编辑器直接打开的本地文件 URL（已有可读磁盘图片直接复用，内存位图写入条目目录内 editor-source.png）。
-  func materializeEditorImageURL(id: UUID, fallbackFileURL: URL? = nil) -> URL? {
-    if let fallbackFileURL,
-       fileManager.fileExists(atPath: fallbackFileURL.path),
-       UTType(filenameExtension: fallbackFileURL.pathExtension)?.conforms(to: .image) == true,
-       let source = CGImageSourceCreateWithURL(fallbackFileURL as CFURL, nil),
-       CGImageSourceGetCount(source) > 0 {
+  /// 判断本地图片文件是否可直接对外分享/拖入沙盒应用（如微信 4.1 聊天与朋友圈）：
+  /// 1. 本机可读；2. 不在外部应用沙盒容器 `~/Library/Containers/<foreign>/` 下；
+  /// 3. 扩展名为通用 `png/jpg/jpeg/gif`；4. ImageIO 确认包含有效图像帧。
+  nonisolated func isDirectlyShareableImageFile(_ url: URL) -> Bool {
+    let standardizedPath = url.standardizedFileURL.path
+    let ownRootPath = rootURL.standardizedFileURL.path
+    let isOwnStorage = standardizedPath.hasPrefix(ownRootPath)
+      || standardizedPath.contains("/Application Support/Rockshot/")
+    guard !standardizedPath.contains("/Library/Containers/") || isOwnStorage else {
+      return false
+    }
+    guard Self.shareableImageExtensions.contains(url.pathExtension.lowercased()),
+          fileManager.isReadableFile(atPath: standardizedPath),
+          let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+          CGImageSourceGetCount(source) > 0
+    else {
+      return false
+    }
+    return true
+  }
+
+  /// 为剪贴图片物化无重名冲突且兼容微信朋友圈/沙盒外部应用的本地文件 URL。
+  /// - 符合 `isDirectlyShareableImageFile` 的本地图片直接复用原路径；
+  /// - 外部容器临时路径、纯内存剪贴位图或 WebP/HEIC/TIFF 格式自动在条目目录内物化为
+  ///   `Rockshot_Clip_<yyyy-MM-dd_HH-mm-ss>_<shortID>.<png|jpg|gif>`（已有标准 PNG/JPEG/GIF 字节零重编码直写，其余转无损 PNG）。
+  func materializeShareableImageURL(
+    id: UUID,
+    createdAt: Date = Date(),
+    fallbackFileURL: URL? = nil
+  ) -> URL? {
+    if let fallbackFileURL, isDirectlyShareableImageFile(fallbackFileURL) {
       return fallbackFileURL
     }
+
     let dir = directory(for: id)
-    let materializedURL = dir.appendingPathComponent("editor-source.png")
-    if fileManager.fileExists(atPath: materializedURL.path) {
-      return materializedURL
+    let shortID = Self.shortClipID(id)
+    if let existing = existingMaterializedImageURL(in: dir, stemSuffix: "_\(shortID)") {
+      return existing
     }
-    guard let image = loadImage(id: id, fallbackFileURL: fallbackFileURL),
-          let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
-          let pngData = ImageEncoderSupport.encodePNG(cgImage)
-    else {
+
+    let stem = "\(Self.materializedPrefix)\(Self.formattedClipTimestamp(createdAt))_\(shortID)"
+    let allReps = load(id: id).flatMap { $0 }.filter { !$0.data.isEmpty }
+    return materializeSingleImage(
+      in: dir,
+      stem: stem,
+      representations: allReps,
+      fallbackFileURL: fallbackFileURL,
+      id: id
+    )
+  }
+
+  /// 批量解析图片类剪贴的全部可分享本地图片 URL（保序支持多图拖入微信九宫格与访达定位）。
+  func materializeShareableImageURLs(
+    id: UUID,
+    createdAt: Date = Date(),
+    fileURLs: [URL]
+  ) -> [URL] {
+    if fileURLs.count <= 1 {
+      return materializeShareableImageURL(
+        id: id,
+        createdAt: createdAt,
+        fallbackFileURL: fileURLs.first
+      ).map { [$0] } ?? []
+    }
+
+    let dir = directory(for: id)
+    let shortID = Self.shortClipID(id)
+    let timestamp = Self.formattedClipTimestamp(createdAt)
+    var storedItems: [[ClipRepresentation]]?
+    var resolved: [URL] = []
+    resolved.reserveCapacity(fileURLs.count)
+
+    for (index, url) in fileURLs.enumerated() {
+      if isDirectlyShareableImageFile(url) {
+        resolved.append(url)
+        continue
+      }
+      let indexedSuffix = "_\(shortID)_\(index + 1)"
+      if let existing = existingMaterializedImageURL(in: dir, stemSuffix: indexedSuffix) {
+        resolved.append(existing)
+        continue
+      }
+      if storedItems == nil {
+        storedItems = load(id: id)
+      }
+      let itemReps = (storedItems?.indices.contains(index) == true) ? storedItems![index] : []
+      let stem = "\(Self.materializedPrefix)\(timestamp)\(indexedSuffix)"
+      if let materialized = materializeSingleImage(
+        in: dir,
+        stem: stem,
+        representations: itemReps,
+        fallbackFileURL: url,
+        id: nil
+      ) {
+        resolved.append(materialized)
+      }
+    }
+
+    if !resolved.isEmpty {
+      return resolved
+    }
+    return materializeShareableImageURL(
+      id: id,
+      createdAt: createdAt,
+      fallbackFileURL: fileURLs.first
+    ).map { [$0] } ?? []
+  }
+
+  /// 为剪贴图片物化可供标注编辑器打开的本地文件 URL（统一委托 `materializeShareableImageURL`）。
+  func materializeEditorImageURL(id: UUID, fallbackFileURL: URL? = nil) -> URL? {
+    materializeShareableImageURL(id: id, fallbackFileURL: fallbackFileURL)
+  }
+
+  // ------------------------------------------------------------
+  // Materialization helpers
+  // ------------------------------------------------------------
+
+  private nonisolated static func shortClipID(_ id: UUID) -> String {
+    String(id.uuidString.prefix(6)).lowercased()
+  }
+
+  private nonisolated static func formattedClipTimestamp(_ date: Date) -> String {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = .current
+    formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+    return formatter.string(from: date)
+  }
+
+  private nonisolated static func hasDecodableImageData(_ data: Data) -> Bool {
+    guard !data.isEmpty,
+          let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
+    else { return false }
+    return CGImageSourceGetCount(source) > 0
+  }
+
+  private nonisolated static func decodeCGImage(from data: Data) -> CGImage? {
+    guard !data.isEmpty,
+          let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
+    else { return nil }
+    return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary)
+  }
+
+  private nonisolated static func decodeCGImage(at url: URL) -> CGImage? {
+    guard FileManager.default.isReadableFile(atPath: url.path),
+          let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
+    else { return nil }
+    return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary)
+  }
+
+  private nonisolated func existingMaterializedImageURL(in dir: URL, stemSuffix: String) -> URL? {
+    guard let children = try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
       return nil
     }
+    guard let match = children.first(where: { url in
+      let filename = url.lastPathComponent
+      guard filename.hasPrefix(Self.materializedPrefix),
+            Self.shareableImageExtensions.contains(url.pathExtension.lowercased())
+      else { return false }
+      let stem = url.deletingPathExtension().lastPathComponent
+      return stem.hasSuffix(stemSuffix) && fileManager.isReadableFile(atPath: url.path)
+    }) else {
+      return nil
+    }
+    return dir.appendingPathComponent(match.lastPathComponent)
+  }
+
+  private func materializeSingleImage(
+    in dir: URL,
+    stem: String,
+    representations: [ClipRepresentation],
+    fallbackFileURL: URL?,
+    id: UUID?
+  ) -> URL? {
+    // 1. When fallbackFileURL is a readable image on disk (e.g. foreign-container JPG/PNG/GIF or local WebP/HEIC/TIFF),
+    //    prefer its full-resolution pixels over any Finder icon representation on the pasteboard.
+    if let fallbackFileURL, fileManager.isReadableFile(atPath: fallbackFileURL.path) {
+      let ext = fallbackFileURL.pathExtension.lowercased()
+      if Self.shareableImageExtensions.contains(ext),
+         let rawData = try? Data(contentsOf: fallbackFileURL),
+         Self.hasDecodableImageData(rawData) {
+        let normalizedExt = ext == "jpeg" ? "jpg" : ext
+        return writeMaterializedBytes(rawData, in: dir, filename: "\(stem).\(normalizedExt)")
+      }
+      if UTType(filenameExtension: ext)?.conforms(to: .image) == true,
+         let cgImage = Self.decodeCGImage(at: fallbackFileURL),
+         let pngData = ImageEncoderSupport.encodePNG(cgImage) {
+        return writeMaterializedBytes(pngData, in: dir, filename: "\(stem).png")
+      }
+    }
+
+    // 2. Zero-reencode fast path from stored PNG / JPEG / GIF representations
+    let pngType = NSPasteboard.PasteboardType.png.rawValue
+    let jpegType = UTType.jpeg.identifier
+    let gifType = UTType.gif.identifier
+    if let pngRep = representations.first(where: { $0.type == pngType && Self.hasDecodableImageData($0.data) }) {
+      return writeMaterializedBytes(pngRep.data, in: dir, filename: "\(stem).png")
+    }
+    if let jpegRep = representations.first(where: { $0.type == jpegType && Self.hasDecodableImageData($0.data) }) {
+      return writeMaterializedBytes(jpegRep.data, in: dir, filename: "\(stem).jpg")
+    }
+    if let gifRep = representations.first(where: { $0.type == gifType && Self.hasDecodableImageData($0.data) }) {
+      return writeMaterializedBytes(gifRep.data, in: dir, filename: "\(stem).gif")
+    }
+
+    // 3. Transcode stored WebP / HEIC / TIFF representations to lossless PNG
+    var cgImage: CGImage?
+    let tiffType = NSPasteboard.PasteboardType.tiff.rawValue
+    let imageReps = representations.filter {
+      ClipboardSnapshotReader.imageTypes.contains($0.type) || UTType($0.type)?.conforms(to: .image) == true
+    }
+    for rep in imageReps.filter({ $0.type != tiffType }) + imageReps.filter({ $0.type == tiffType }) {
+      if let decoded = Self.decodeCGImage(from: rep.data) {
+        cgImage = decoded
+        break
+      }
+    }
+    if cgImage == nil, let id,
+       let nsImage = loadImage(id: id, fallbackFileURL: fallbackFileURL) {
+      cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
+    }
+    guard let cgImage, let pngData = ImageEncoderSupport.encodePNG(cgImage) else {
+      return nil
+    }
+    return writeMaterializedBytes(pngData, in: dir, filename: "\(stem).png")
+  }
+
+  private nonisolated func writeMaterializedBytes(_ data: Data, in dir: URL, filename: String) -> URL? {
+    let targetURL = dir.appendingPathComponent(filename)
     do {
       try fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
-      try pngData.write(to: materializedURL, options: .atomic)
-      return materializedURL
+      try data.write(to: targetURL, options: .atomic)
+      return targetURL
     } catch {
       return nil
     }

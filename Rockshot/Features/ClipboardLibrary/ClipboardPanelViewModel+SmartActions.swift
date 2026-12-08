@@ -248,8 +248,9 @@ extension ClipboardPanelViewModel {
     case .capture(let record, _, _) where record.captureType != .video && record.fileExists:
       return record.fileURL
     case .clip(let record) where record.kind == .image:
-      return ClipLibraryStore.shared.payloads.materializeEditorImageURL(
+      return store.payloads.materializeShareableImageURL(
         id: record.id,
+        createdAt: record.createdAt,
         fallbackFileURL: record.fileURLs.first
       )
     default:

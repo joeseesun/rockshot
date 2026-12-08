@@ -3,13 +3,14 @@
 //  Rockshot
 //
 //  [INPUT]: ClipLibraryStore（剪贴 + 截图文字 + 截图收藏）、CaptureHistoryStore（截图）、ClipboardMonitor（暂停）、
-//           ClipSmartQuery（斜杠 / app: / 尺寸令牌，内含 ClipSearchQuery）、ClipFeedCategory.memberships、ClipboardLibraryPreferences、ClipPasteService
+//           ClipSmartQuery（斜杠 / app: / 尺寸令牌，内含 ClipSearchQuery）、ClipFeedCategory.memberships、
+//           ClipboardLibraryPreferences、ClipPasteService、FileRevealer
 //  [OUTPUT]: ClipboardPanelViewModel、ClipDaySection、ClipFacet
 //  [POS]: 剪贴板面板的状态中心。把两张表合成一条 Feed（过滤已删除或磁盘失效文件，提供 reconcileDeletedFiles 同步清理），
 //         按分类、标签、来源与搜索过滤、按天分组，
 //         持有焦点、多选模式（isSelectionMode / selectedIDs）、快捷键循环状态（isHotkeyCycling）、
-//         面板内确认弹框（pendingDeletion / isConfirmingClear）、预览与大图状态（含快捷键循环焦点 stepFocusLinear）；
-//         键盘事件由 ClipboardPanel 转成这里的方法调用。粘贴栈与 AI 复制动作在 ClipboardPanelViewModel+PasteStack.swift。
+//         面板内确认弹框（pendingDeletion / isConfirmingClear）、预览与大图状态；
+//         原生拖出与访达显示扩展在 ClipboardPanelViewModel+DragAndReveal.swift，粘贴栈与 AI 复制动作在 +PasteStack.swift。
 //         数据变化时为每个条目建一次索引（分类集合 + 折叠后的全文），每次按键只做集合查找与子串匹配。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
@@ -89,6 +90,7 @@ final class ClipboardPanelViewModel: ObservableObject {
   let store: ClipLibraryStore
   private let captures: CaptureHistoryStore
   let monitor: ClipboardMonitor
+  var fileRevealer: ([URL]) -> Void
   private let indexCache = ClipFeedIndexCache()
   private var entries: [ClipFeedIndexedEntry] = []
   /// ⇧ 连选的起点：最近一次普通点击或 ⌘ 点击的条目。
@@ -97,10 +99,16 @@ final class ClipboardPanelViewModel: ObservableObject {
   private var copiedResetTask: Task<Void, Never>?
   private var lastIncludeCaptures = ClipboardLibraryPreferences.includeCaptures()
 
-  init(store: ClipLibraryStore? = nil, captures: CaptureHistoryStore? = nil, monitor: ClipboardMonitor? = nil) {
+  init(
+    store: ClipLibraryStore? = nil,
+    captures: CaptureHistoryStore? = nil,
+    monitor: ClipboardMonitor? = nil,
+    fileRevealer: @escaping ([URL]) -> Void = FileRevealer.reveal
+  ) {
     self.store = store ?? .shared
     self.captures = captures ?? .shared
     self.monitor = monitor ?? .shared
+    self.fileRevealer = fileRevealer
     let rawLayout = UserDefaults.standard.string(forKey: PreferencesKeys.clipboardLibraryPanelLayout)
     layout = rawLayout.flatMap(ClipPanelLayout.init(rawValue:)) ?? .grid
     bind()
@@ -670,16 +678,6 @@ final class ClipboardPanelViewModel: ObservableObject {
     if let lightbox = lightboxItem, ids.contains(lightbox.id) { lightboxItem = nil }
   }
 
-  func reveal(_ item: ClipFeedItem) {
-    switch item {
-    case .clip(let record):
-      let urls = record.fileURLs.filter { FileManager.default.fileExists(atPath: $0.path) }
-      if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
-    case .capture(let record, _, _):
-      if record.fileExists { NSWorkspace.shared.activateFileViewerSelecting([record.fileURL]) }
-    }
-  }
-
   func canOpenInEditor(_ item: ClipFeedItem) -> Bool {
     switch item {
     case .capture:
@@ -695,8 +693,9 @@ final class ClipboardPanelViewModel: ObservableObject {
       closeRequests.send()
       HistoryWindowController.shared.openItem(record)
     case .clip(let record) where record.kind == .image:
-      guard let url = store.payloads.materializeEditorImageURL(
+      guard let url = store.payloads.materializeShareableImageURL(
         id: record.id,
+        createdAt: record.createdAt,
         fallbackFileURL: record.fileURLs.first
       ) else { return }
       closeRequests.send()

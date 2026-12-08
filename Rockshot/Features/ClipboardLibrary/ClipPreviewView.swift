@@ -2,9 +2,10 @@
 //  ClipPreviewView.swift
 //  Rockshot
 //
-//  [INPUT]: ClipFeedItem；ClipPayloadStore（原图）；ClipColorParser；ClipboardPanelViewModel（复制/粘贴）
+//  [INPUT]: ClipFeedItem；ClipPayloadStore（原图）；ClipColorParser；ClipboardPanelViewModel（复制/粘贴/访达显示）；
+//           NativeFileDragSourceView（预览文件列表单条原生拖出）；ClipboardPanelController
 //  [OUTPUT]: ClipPreviewView（⌘Y / 空格打开的大预览）、ClipTagEditorView（标签编辑）
-//  [POS]: 剪贴板面板的二级视图，覆盖在内容区上方。只展示与发起动作，不直接写存储。
+//  [POS]: 剪贴板面板的二级视图，覆盖在内容区上方。支持底栏一键在访达中显示及多文件预览逐条定位与原生拖出。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -120,14 +121,10 @@ struct ClipPreviewView: View {
         case .color:
           ClipColorFormatStudio(rawColorString: record.title, item: item, viewModel: viewModel)
         case .file:
-          VStack(alignment: .leading, spacing: 8) {
+          VStack(alignment: .leading, spacing: 6) {
             ForEach(record.fileURLs, id: \.self) { url in
-              HStack(spacing: 10) {
-                Image(nsImage: ClipThumbnailCache.shared.fileIcon(for: url)).resizable().frame(width: 32, height: 32)
-                VStack(alignment: .leading, spacing: 2) {
-                  Text(url.lastPathComponent).font(.system(size: 13.5, weight: .medium))
-                  Text(url.deletingLastPathComponent().path).font(.system(size: 12.5)).foregroundStyle(.secondary)
-                }
+              ClipPreviewFileRow(url: url) {
+                viewModel.revealFileURLs([url])
               }
             }
           }
@@ -158,6 +155,9 @@ struct ClipPreviewView: View {
         .foregroundStyle(.tertiary)
         .lineLimit(1)
       Spacer()
+      if viewModel.canRevealInFinder(item) {
+        Button(L10n.ClipboardLibrary.revealInFinder) { viewModel.reveal(item) }
+      }
       if viewModel.canOpenInEditor(item) {
         Button(L10n.ClipboardLibrary.openInEditor) { viewModel.openInEditor(item) }
       }
@@ -166,6 +166,68 @@ struct ClipPreviewView: View {
         .keyboardShortcut(.defaultAction)
     }
     .controlSize(.small)
+  }
+}
+
+private struct ClipPreviewFileRow: View {
+  let url: URL
+  let onReveal: () -> Void
+
+  @State private var isHovering = false
+
+  var body: some View {
+    let exists = FileManager.default.fileExists(atPath: url.path)
+    let icon = ClipThumbnailCache.shared.fileIcon(for: url)
+
+    ZStack(alignment: .trailing) {
+      HStack(spacing: 10) {
+        Image(nsImage: icon)
+          .resizable()
+          .frame(width: 32, height: 32)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(url.lastPathComponent)
+            .font(.system(size: 13.5, weight: .medium))
+            .lineLimit(1)
+          Text(url.deletingLastPathComponent().path)
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+        Spacer(minLength: 28)
+      }
+      .padding(.horizontal, 10)
+      .padding(.vertical, 6)
+      .background(
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+          .fill(Color.primary.opacity(isHovering ? 0.07 : 0.035))
+      )
+      .overlay {
+        if exists {
+          NativeFileDragSourceView(
+            payloadProvider: {
+              .files([NativeDragFileItem(url: url, thumbnail: icon)])
+            },
+            excludedHitRects: { bounds in
+              [CGRect(x: max(0, bounds.width - 36), y: 0, width: 36, height: bounds.height)]
+            },
+            onDragWillBegin: { ClipboardPanelController.shared.beginExternalDrag() },
+            onDragDidEnd: { succeeded, _ in
+              ClipboardPanelController.shared.endExternalDrag(succeeded: succeeded)
+            }
+          )
+        }
+      }
+
+      if exists {
+        ClipHoverButton(
+          symbol: "folder",
+          help: L10n.ClipboardLibrary.revealInFinder,
+          action: onReveal
+        )
+        .padding(.trailing, 8)
+      }
+    }
+    .alwaysHover { isHovering = $0 }
   }
 }
 

@@ -2,20 +2,20 @@
 //  ClipCardView.swift
 //  Rockshot
 //
-//  [INPUT]: ClipFeedItem；ClipVisualStyle 与 ClipThumbnailCache（视觉样式与缩略图缓存）
+//  [INPUT]: ClipFeedItem；ClipVisualStyle 与 ClipThumbnailCache（视觉样式与缩略图缓存）；
+//           NativeFileDragSourceView（AppKit 原生文件/文本拖拽桥）；ClipboardPanelController（拖出避让）
 //  [OUTPUT]: ClipCardView（网格卡片）、ClipCardActions、ClipKindBadge、ClipImageThumbnail、
 //            ClipSelectionCheckbox（可点击多选框）、ClipHoverButton、ClipShortcutHint、ClipCopiedBadge、
-//            ClipPressStyle、ClipDragProvider
+//            ClipPressStyle
 //  [POS]: 剪贴板面板网格卡片与共享视觉零件；样式缓存已拆至 ClipVisualStyle.swift，列表行已拆至 ClipRowView.swift。
 //         卡片头部为来源 App + 类型 + 时间，悬停时时间让位给复制、收藏、删除。
-//         卡片主体（含单击/双击/拖出）与右上角动作按钮、左上角复选框、右下角放大按钮
-//         在 ZStack 中互为兄弟层，避免外层 onTapGesture / onDrag 劫持按钮点击。
+//         卡片主体（NativeFileDragSourceView 单击/双击/原生拖出）与右上角动作按钮、左上角复选框、右下角放大按钮
+//         通过 excludedHitRects 精确分离热区，零悬停抖动、不劫持子按钮悬停或点击。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 // ============================================================
 // MARK: - Shared parts
@@ -267,15 +267,16 @@ struct ClipImageThumbnail: View {
 // MARK: - Grid card
 // ============================================================
 
-/// 卡片与列表行共用的动作回调。主单击/拖拽与按钮点击分离在兄弟层中。
+/// 卡片与列表行共用的动作回调。主单击/拖拽与按钮点击通过 excludedHitRects 分离在兄弟层中。
 struct ClipCardActions {
   let primaryTap: (_ modifiers: NSEvent.ModifierFlags, _ clickCount: Int) -> Void
   let toggleSelect: (_ extend: Bool) -> Void
   let copy: () -> Void
   let favorite: () -> Void
   let delete: () -> Void
-  /// 图片专有：打开灯箱大图。
+  /// 图片/视频专有：打开灯箱大图或视频内联预览。
   let enlarge: () -> Void
+  var dragPayload: () -> NativeDragPayload = { .text("", previewTitle: "") }
 }
 
 struct ClipCardView: View {
@@ -329,12 +330,24 @@ struct ClipCardView: View {
     ZStack(alignment: .topLeading) {
       cardSurface
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .onTapGesture {
-          let event = NSApp.currentEvent
-          let modifiers = event?.modifierFlags.intersection([.command, .shift]) ?? []
-          actions.primaryTap(modifiers, event?.clickCount ?? 1)
+        .overlay {
+          NativeFileDragSourceView(
+            payloadProvider: actions.dragPayload,
+            excludedHitRects: { bounds in
+              Self.excludedInteractiveRects(
+                in: bounds,
+                showsCheckbox: showsCheckbox,
+                showsActionButtons: showsActionButtons,
+                hasMediaButton: ClipVisualStyle.isVisualMedia(item)
+              )
+            },
+            onTap: actions.primaryTap,
+            onDragWillBegin: { ClipboardPanelController.shared.beginExternalDrag() },
+            onDragDidEnd: { succeeded, _ in
+              ClipboardPanelController.shared.endExternalDrag(succeeded: succeeded)
+            }
+          )
         }
-        .onDrag { ClipDragProvider.provider(for: item) }
 
       // 兄弟层：按钮不在 onTapGesture / onDrag 子树内，点击不会误触发外层复制。
       ClipSelectionCheckbox(isSelected: isSelected) { extend in
@@ -506,6 +519,31 @@ struct ClipCardView: View {
     }
     .frame(height: 18)
   }
+
+  /// 在左上原点（isFlipped == true）坐标系下，返回需让给兄弟 SwiftUI 按钮的热区矩形。
+  static func excludedInteractiveRects(
+    in bounds: CGRect,
+    showsCheckbox: Bool,
+    showsActionButtons: Bool,
+    hasMediaButton: Bool
+  ) -> [CGRect] {
+    var rects: [CGRect] = []
+    if showsCheckbox {
+      rects.append(CGRect(x: 4, y: 5, width: 30, height: 30))
+    }
+    if showsActionButtons {
+      rects.append(CGRect(x: max(0, bounds.width - 84), y: 6, width: 78, height: 30))
+      if hasMediaButton {
+        rects.append(CGRect(
+          x: max(0, bounds.width - 49),
+          y: max(0, bounds.height - 74),
+          width: 32,
+          height: 32
+        ))
+      }
+    }
+    return rects
+  }
 }
 
 /// 可点击多选复选框。网格卡片左上角与列表行首共用。
@@ -618,54 +656,5 @@ struct ClipHoverButton: View {
     .alwaysHover { isHovering = $0 }
     .tip(help)
     .accessibilityLabel(help)
-  }
-}
-
-// ============================================================
-// MARK: - Drag out
-// ============================================================
-
-enum ClipDragProvider {
-  @MainActor
-  static func provider(for item: ClipFeedItem) -> NSItemProvider {
-    switch item {
-    case .capture(let record, _, _):
-      return fileProvider(for: record.fileURL, suggestedName: record.fileURL.lastPathComponent)
-    case .clip(let record):
-      if let url = record.fileURLs.first, FileManager.default.fileExists(atPath: url.path) {
-        return fileProvider(for: url, suggestedName: url.lastPathComponent)
-      }
-      if record.kind == .image {
-        // 先物化为本地 PNG 文件并同时注册 fileURL + PNG 数据，确保拖入拼图/切图/画布/Finder/浏览器均无缝接收。
-        if let materializedURL = ClipLibraryStore.shared.payloads.materializeEditorImageURL(
-          id: record.id,
-          fallbackFileURL: record.fileURLs.first
-        ) {
-          return fileProvider(for: materializedURL, suggestedName: materializedURL.lastPathComponent)
-        }
-        if let image = ClipLibraryStore.shared.payloads.loadImage(id: record.id),
-           let tiff = image.tiffRepresentation {
-          return NSItemProvider(item: tiff as NSData, typeIdentifier: UTType.tiff.identifier)
-        }
-      }
-      return NSItemProvider(object: (record.plainText ?? record.title) as NSString)
-    }
-  }
-
-  /// 同时暴露 `UTType.fileURL` 与具体文件内容（如 PNG），兼容 SwiftUI `.onDrop(of: [.fileURL])` 与外部应用接收器。
-  private static func fileProvider(for url: URL, suggestedName: String) -> NSItemProvider {
-    let provider = NSItemProvider(object: url as NSURL)
-    provider.suggestedName = suggestedName
-    if let contentType = UTType(filenameExtension: url.pathExtension), contentType.conforms(to: .image) {
-      provider.registerFileRepresentation(
-        forTypeIdentifier: contentType.identifier,
-        fileOptions: [],
-        visibility: .all
-      ) { completion in
-        completion(url, false, nil)
-        return nil
-      }
-    }
-    return provider
   }
 }

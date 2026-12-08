@@ -413,7 +413,8 @@ struct ClipboardPanelView: View {
         } else {
           viewModel.openLightbox(item)
         }
-      }
+      },
+      dragPayload: { viewModel.dragPayload(startingFrom: item) }
     )
   }
 

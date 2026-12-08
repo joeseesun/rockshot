@@ -2,14 +2,16 @@
 //  ClipboardPanelController.swift
 //  Rockshot
 //
-//  [INPUT]: ClipboardPanelViewModel；ClipboardPanelView；ClipboardPanelGeometry；KeyboardShortcutManager；AppKit 的 NSPanel / NSHostingView
-//  [OUTPUT]: ClipboardPanelController（show / hide / toggle / handleShortcutTrigger）、ClipboardPanel（键盘路由）、
-//           ClipboardHotkeyCycleState、Notification.Name.clipboardPanelWillShow / clipboardPanelDidShow
+//  [INPUT]: ClipboardPanelViewModel；ClipboardPanelView；ClipboardPanelGeometry；KeyboardShortcutManager；
+//           RockshotMotionPreferences；AppKit 的 NSPanel / NSHostingView / NSAnimationContext
+//  [OUTPUT]: ClipboardPanelController（show / hide / toggle / handleShortcutTrigger / beginExternalDrag / endExternalDrag）、
+//           ClipboardPanel（键盘路由）、ClipboardHotkeyCycleState、Notification.Name.clipboardPanelWillShow / clipboardPanelDidShow
 //  [POS]: 剪贴板面板的窗口层。窗口层级设为最高可用浮层（.popUpMenu - 2 / 置顶 -1），始终盖住截图标注编辑窗、
 //         钉图窗与各类状态浮窗，并在唤出时通知选区行内标注让出 .screenSaver 层级，同时保持右键菜单与工具提示在最上层。
+//         外部拖拽期间通过 beginExternalDrag 将面板淡出并设为鼠标穿透（不 orderOut 销毁拖拽源视图），彻底避让微信/访达等落点窗口。
 //         支持类 Maccy 的按住/连按/方向键循环选定并松开修饰键即复制；每次 show() 触发 reconcileDeletedFiles 清理磁盘已删条目。
 //         键盘路由分三态：确认框（Esc 取消 / 回车确认 / 其余吞掉）、灯箱（左右换图）、主视图（多选态下 Esc 退出多选、空搜索词时单按 Delete 删除）；
-//         ⌘ 组合键在 performKeyEquivalent 里先过路由，否则 ⌘A 被主菜单的「全选」吃掉。
+//         ⌘ 组合键在 performKeyEquivalent 里先过路由，否则 ⌘A 被主菜单的「全选」吃掉；⌘R 在访达中显示。
 //         粘贴栈与 AI 复制快捷键：⌘⇧S 入栈、⌘⇧L 连续收集、⌘⇧C AI 优化图、⌘⇧M Markdown。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
@@ -17,6 +19,7 @@
 import AppKit
 import Carbon.HIToolbox
 import Combine
+import QuartzCore
 import SwiftUI
 
 extension Notification.Name {
@@ -85,6 +88,7 @@ final class ClipboardPanelController {
   private static let holdRepeatIntervalNs: UInt64 = 220_000_000
 
   private(set) lazy var viewModel = ClipboardPanelViewModel()
+  private(set) var isExternalDragActive = false
   private var panel: ClipboardPanel?
   private var cancellables: Set<AnyCancellable> = []
   private var hotkeySession: ClipboardHotkeyCycleState?
@@ -153,6 +157,9 @@ final class ClipboardPanelController {
     }
     NotificationCenter.default.post(name: .clipboardPanelWillShow, object: nil)
     let panel = panel ?? makePanel()
+    isExternalDragActive = false
+    panel.ignoresMouseEvents = false
+    panel.alphaValue = 1.0
     panel.updateWindowLevel(isPinned: viewModel.isPinned)
     // 每次唤出都切到目标分类（默认“全部”）和空搜索；先把窗口零延迟弹出，再异步对账外删文件。
     viewModel.category = category
@@ -170,6 +177,9 @@ final class ClipboardPanelController {
 
   func hide(reason: String = "request") {
     cancelHotkeySession()
+    isExternalDragActive = false
+    panel?.ignoresMouseEvents = false
+    panel?.alphaValue = 1.0
     if isVisible { DiagnosticLogger.shared.log(.debug, .clipboard, "Clipboard panel hidden", context: ["reason": reason]) }
     viewModel.previewItem = nil
     viewModel.lightboxItem = nil
@@ -200,6 +210,43 @@ final class ClipboardPanelController {
       try? await Task.sleep(nanoseconds: 20_000_000_000)
       guard let self, !Task.isCancelled else { return }
       self.reclaimIdleResourcesIfHidden(aggressive: false)
+    }
+  }
+
+  // MARK: - External Drag Unocclude
+
+  func beginExternalDrag() {
+    cancelHotkeySession()
+    isExternalDragActive = true
+    idleReclaimTask?.cancel()
+    idleReclaimTask = nil
+    guard let panel else { return }
+    panel.ignoresMouseEvents = true
+    if RockshotMotionPreferences.shared.reduceMotion {
+      panel.alphaValue = 0.0
+    } else {
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = 0.12
+        context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        panel.animator().alphaValue = 0.0
+      }
+    }
+  }
+
+  func endExternalDrag(succeeded: Bool) {
+    isExternalDragActive = false
+    if let panel {
+      panel.ignoresMouseEvents = false
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = 0
+        panel.animator().alphaValue = 1.0
+      }
+      panel.alphaValue = 1.0
+    }
+    if succeeded && !viewModel.isPinned {
+      hide(reason: "externalDragCompleted")
+    } else if let panel, panel.isVisible {
+      panel.makeKeyAndOrderFront(nil)
     }
   }
 
@@ -327,9 +374,9 @@ final class ClipboardPanelController {
     }
     panel.onHotkeyArrowCycle = { [weak self] direction in self?.handleHotkeyArrowCycle(direction) }
     panel.onDidResignKey = { [weak self] in
-      // 确认框是独立窗口，弹出时面板会失去 key，不能借此关面板；已隐藏时也不再触发激活重现。
-      guard let self, self.isVisible, !self.viewModel.isPinned, self.viewModel.tagEditorItem == nil,
-            self.viewModel.pendingDeletion == nil else { return }
+      // 确认框是独立窗口，弹出时面板会失去 key，不能借此关面板；外部拖拽期间面板透明穿透亦保持存活，以免销毁 NSDraggingSource。
+      guard let self, !self.isExternalDragActive, self.isVisible, !self.viewModel.isPinned,
+            self.viewModel.tagEditorItem == nil, self.viewModel.pendingDeletion == nil else { return }
       if self.isActivationSideEffect() {
         self.panel?.makeKeyAndOrderFront(nil)
         return
@@ -622,6 +669,13 @@ final class ClipboardPanel: NSPanel {
       }
       return false
 
+    case kVK_ANSI_R where flags == .command:
+      if let item = vm.focusedItem, vm.canRevealInFinder(item) {
+        vm.reveal(item)
+        return true
+      }
+      return false
+
     case kVK_ANSI_C where flags == .command && !fieldHasSelection:
       vm.copy(); return true
 
@@ -694,6 +748,8 @@ final class ClipboardPanel: NSPanel {
     case kVK_Escape, kVK_Space: vm.lightboxItem = nil
     case kVK_Return, kVK_ANSI_KeypadEnter: vm.activate(vm.lightboxItem)
     case kVK_ANSI_C where flags == .command: vm.copy(vm.lightboxItem)
+    case kVK_ANSI_R where flags == .command:
+      if let item = vm.lightboxItem, vm.canRevealInFinder(item) { vm.reveal(item) }
     case kVK_ANSI_W where flags == .command, kVK_ANSI_Q where flags == .command: vm.lightboxItem = nil
     default: return flags.contains(.command) ? false : true
     }

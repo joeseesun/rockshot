@@ -147,7 +147,8 @@ final class ClipThumbnailFallbackTests: XCTestCase {
 
     let editorURL = try XCTUnwrap(store.materializeEditorImageURL(id: id, fallbackFileURL: badFile))
     XCTAssertNotEqual(editorURL, badFile)
-    XCTAssertEqual(editorURL.lastPathComponent, "editor-source.png")
+    XCTAssertTrue(editorURL.lastPathComponent.hasPrefix("Rockshot_Clip_"))
+    XCTAssertEqual(editorURL.pathExtension, "png")
     XCTAssertNotNil(NSImage(contentsOf: editorURL))
   }
 }

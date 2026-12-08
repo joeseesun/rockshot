@@ -92,8 +92,9 @@ struct ClipItemContextMenu: View {
             AISendService.copyAgentCLIReference(for: record.fileURL)
           }
         } else if case .clip(let record) = item,
-                  let materialized = ClipLibraryStore.shared.payloads.materializeEditorImageURL(
+                  let materialized = viewModel.store.payloads.materializeShareableImageURL(
                     id: record.id,
+                    createdAt: record.createdAt,
                     fallbackFileURL: record.fileURLs.first
                   ) {
           Divider()
@@ -131,13 +132,15 @@ struct ClipItemContextMenu: View {
       if record.kind == .link {
         Button(L10n.ClipboardLibrary.openLink) { viewModel.openLink(item) }
       }
-      if !record.fileURLs.isEmpty {
+      if viewModel.canRevealInFinder(item) {
         Button(L10n.ClipboardLibrary.revealInFinder) { viewModel.reveal(item) }
       }
     }
     if case .capture = item {
       Button(L10n.ClipboardLibrary.openInEditor) { viewModel.openInEditor(item) }
-      Button(L10n.ClipboardLibrary.revealInFinder) { viewModel.reveal(item) }
+      if viewModel.canRevealInFinder(item) {
+        Button(L10n.ClipboardLibrary.revealInFinder) { viewModel.reveal(item) }
+      }
     }
     if let source = viewModel.manageableSourceApp(of: item) {
       Divider()

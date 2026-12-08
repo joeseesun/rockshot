@@ -2,13 +2,14 @@
 //  ClipboardPanelViewModelTests.swift
 //  RockshotTests
 //
-//  [INPUT]: ClipboardPanelViewModel, ClipLibraryStore, DatabaseManager, ClipboardLibraryPreferences
-//  [OUTPUT]: ClipboardPanelViewModelTests（多选模式、复选框切换、按天全选、截图收藏、删除确认、偏好热更新）
+//  [INPUT]: ClipboardPanelViewModel, ClipLibraryStore, DatabaseManager, ClipboardLibraryPreferences, NativeDragPayload
+//  [OUTPUT]: ClipboardPanelViewModelTests（多选模式、复选框切换、按天全选、截图收藏、删除确认、偏好热更新、多文件/多选保序拖出与访达定位）
 //  [POS]: 剪贴板面板视图模型的回归测试，使用独立临时数据库，不碰用户数据。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
 import AppKit
+import Combine
 import SwiftUI
 import XCTest
 @testable import Rockshot
@@ -458,5 +459,138 @@ final class ClipboardPanelViewModelTests: XCTestCase {
     XCTAssertTrue(viewModel.flatItems.contains { $0.id == keptCapture.id })
     XCTAssertFalse(try store.fetchRecords().contains { $0.id == deletedFileClip.id })
     XCTAssertFalse(captures.records.contains { $0.id == missingCapture.id })
+  }
+
+  func testMultiFileClipAndMultiSelectionPreserveAllFileURLsAndOrderInDragPayload() async throws {
+    let mp4URL = directory.appendingPathComponent("demo.mp4")
+    let pdfURL = directory.appendingPathComponent("spec.pdf")
+    let zipURL = directory.appendingPathComponent("archive.zip")
+    try Data("mp4-bytes".utf8).write(to: mp4URL)
+    try Data("pdf-bytes".utf8).write(to: pdfURL)
+    try Data("zip-bytes".utf8).write(to: zipURL)
+
+    let repA = try XCTUnwrap(NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: 28, pixelsHigh: 20,
+      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+      colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+    ))
+    let pngA = try XCTUnwrap(repA.representation(using: .png, properties: [:]))
+
+    let repB = try XCTUnwrap(NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: 36, pixelsHigh: 24,
+      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+      colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+    ))
+    let pngB = try XCTUnwrap(repB.representation(using: .png, properties: [:]))
+
+    let t0 = Date()
+    let olderImageClip = try XCTUnwrap(store.ingest(
+      ClipboardSnapshot(
+        items: [[ClipRepresentation(type: NSPasteboard.PasteboardType.png.rawValue, data: pngB)]],
+        plainText: nil, fileURLs: [], hasImageData: true, hasRichText: false,
+        imageSize: CGSize(width: 36, height: 24), sourceAppBundleID: nil, sourceAppName: nil
+      ),
+      now: t0
+    ))
+    let multiFileClip = try XCTUnwrap(store.ingest(
+      ClipboardSnapshot(
+        items: [
+          [ClipRepresentation(type: NSPasteboard.PasteboardType.fileURL.rawValue, data: Data(mp4URL.absoluteString.utf8))],
+          [ClipRepresentation(type: NSPasteboard.PasteboardType.fileURL.rawValue, data: Data(pdfURL.absoluteString.utf8))],
+          [ClipRepresentation(type: NSPasteboard.PasteboardType.fileURL.rawValue, data: Data(zipURL.absoluteString.utf8))],
+        ],
+        plainText: nil,
+        fileURLs: [mp4URL, pdfURL, zipURL],
+        hasImageData: false,
+        hasRichText: false,
+        imageSize: nil,
+        sourceAppBundleID: "com.apple.finder",
+        sourceAppName: "Finder"
+      ),
+      now: t0.addingTimeInterval(1)
+    ))
+    let newerImageClip = try XCTUnwrap(store.ingest(
+      ClipboardSnapshot(
+        items: [[ClipRepresentation(type: NSPasteboard.PasteboardType.png.rawValue, data: pngA)]],
+        plainText: nil, fileURLs: [], hasImageData: true, hasRichText: false,
+        imageSize: CGSize(width: 28, height: 20), sourceAppBundleID: nil, sourceAppName: nil
+      ),
+      now: t0.addingTimeInterval(2)
+    ))
+
+    await waitForFeedCount(3)
+
+    let multiFileItem = try XCTUnwrap(viewModel.flatItems.first { $0.id == multiFileClip.id })
+    let resolvedMultiURLs = viewModel.resolvableFileURLs(for: multiFileItem)
+    XCTAssertEqual(resolvedMultiURLs, [mp4URL, pdfURL, zipURL])
+
+    guard case .files(let singleDragEntries) = viewModel.dragPayload(startingFrom: multiFileItem) else {
+      return XCTFail("Expected .files drag payload for multi-file clip")
+    }
+    XCTAssertEqual(singleDragEntries.map(\.url), [mp4URL, pdfURL, zipURL])
+
+    // Multi-select all 3 items (visual feed order: newerImageClip -> multiFileClip -> olderImageClip)
+    viewModel.selectedIDs = [newerImageClip.id, multiFileClip.id, olderImageClip.id]
+    guard case .files(let combinedEntries) = viewModel.dragPayload(startingFrom: multiFileItem) else {
+      return XCTFail("Expected combined .files drag payload for multi-selected clips")
+    }
+    XCTAssertEqual(combinedEntries.count, 5)
+    XCTAssertEqual(Array(combinedEntries.map(\.url)[1...3]), [mp4URL, pdfURL, zipURL])
+    XCTAssertTrue(combinedEntries[0].url.lastPathComponent.hasPrefix("Rockshot_Clip_"))
+    XCTAssertTrue(combinedEntries[4].url.lastPathComponent.hasPrefix("Rockshot_Clip_"))
+    XCTAssertNotEqual(combinedEntries[0].url.lastPathComponent, combinedEntries[4].url.lastPathComponent)
+  }
+
+  func testRevealMaterializesBitmapImageAndClosesPanelOnlyWhenUnpinned() async throws {
+    let rep = try XCTUnwrap(NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 24,
+      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+      colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+    ))
+    let pngData = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+    let imgClip = try XCTUnwrap(store.ingest(
+      ClipboardSnapshot(
+        items: [[ClipRepresentation(type: NSPasteboard.PasteboardType.png.rawValue, data: pngData)]],
+        plainText: nil, fileURLs: [], hasImageData: true, hasRichText: false,
+        imageSize: CGSize(width: 32, height: 24), sourceAppBundleID: "com.apple.Safari", sourceAppName: "Safari"
+      )
+    ))
+    let txtClip = try XCTUnwrap(store.ingest(makeTextSnapshot("Plain text-\(UUID().uuidString)")))
+    await waitForFeedCount(2)
+
+    let imageItem = try XCTUnwrap(viewModel.flatItems.first { $0.id == imgClip.id })
+    let textItem = try XCTUnwrap(viewModel.flatItems.first { $0.id == txtClip.id })
+
+    XCTAssertTrue(viewModel.canRevealInFinder(imageItem))
+    XCTAssertFalse(viewModel.canRevealInFinder(textItem))
+
+    var eventOrder: [String] = []
+    var revealedURLs: [URL] = []
+    let closeSub = viewModel.closeRequests.sink {
+      eventOrder.append("close")
+    }
+    defer { closeSub.cancel() }
+
+    viewModel.fileRevealer = { urls in
+      eventOrder.append("reveal")
+      revealedURLs = urls
+    }
+
+    // 1. Unpinned panel: closeRequests MUST fire BEFORE fileRevealer so the floating panel never covers Finder
+    viewModel.isPinned = false
+    viewModel.reveal(imageItem)
+    XCTAssertEqual(eventOrder, ["close", "reveal"])
+    XCTAssertEqual(revealedURLs.count, 1)
+    let materializedURL = try XCTUnwrap(revealedURLs.first)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: materializedURL.path))
+    XCTAssertTrue(materializedURL.lastPathComponent.hasPrefix("Rockshot_Clip_"))
+
+    // 2. Pinned panel: closeRequests MUST NOT fire, fileRevealer still receives the materialized URL
+    eventOrder.removeAll()
+    revealedURLs.removeAll()
+    viewModel.isPinned = true
+    viewModel.reveal(imageItem)
+    XCTAssertEqual(eventOrder, ["reveal"])
+    XCTAssertEqual(revealedURLs, [materializedURL])
   }
 }

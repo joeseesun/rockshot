@@ -11,7 +11,7 @@ ClipRecord.swift: ClipKind 七类与 GRDB 记录 clipRecord；标签以 ",a,b," 
 ClipboardSnapshot.swift: 一次剪贴板内容的全部表示与 SHA256 contentHash；Reader 跳过 dyn.、promise 与 icns 类型，同项已有压缩图或指向本机可读图片文件时跳过未压缩 TIFF，图片尺寸走 ImageIO 头信息零像素解码，单表示 32MB、单次 64MB 上限
 ClipboardCapturePolicy.swift: 采集准入与瘦身裁决纯函数（全量/轻量/按需三档模式、内容三开关、富文本/表格伴生位图剥离、32px 碎图过滤、单条 MB 上限、应用黑白名单与仅屏蔽图片）
 ClipClassifier.swift: 分类顺序 文件/图片 → 链接 → 代码打分 → 颜色 → 富文本 → 纯文本；IDE/终端来源代码分 +3；含 ClipColorParser 与 ClipTitleBuilder
-ClipPayloadStore.swift: 磁盘层，manifest.json + .bin + 480px thumb.png/thumb.jpg；缩略图来源逐个试：图片文件 → 剪贴板图像表示（非 TIFF 优先、跨全部 item），文件解不出时回退字节（微信给临时文件 URL + TIFF，文件常读不出）；ensureThumbnail 为旧条目在后台补缩略图；imageRepresentationURLs 按非 TIFF 优先返回图片文件清单；materializeEditorImageURL 为复制图片物化标注源文件；write(id:to:) 回写表示并在含 PNG 时略过冗余 TIFF 避免黑角
+ClipPayloadStore.swift: 磁盘层，manifest.json + .bin + 480px thumb.png/thumb.jpg；缩略图来源逐个试：图片文件 → 剪贴板图像表示（非 TIFF 优先、跨全部 item），文件解不出时回退字节（微信给临时文件 URL + TIFF，文件常读不出）；ensureThumbnail 为旧条目在后台补缩略图；imageRepresentationURLs 按非 TIFF 优先返回图片文件清单；materializeShareableImageURL / materializeShareableImageURLs（及委托它的 materializeEditorImageURL）将纯位图、他人沙盒容器临时图片或 WebP/HEIC/TIFF 物化为唯一命名 `Rockshot_Clip_<时间>_<短ID>.<png|jpg|gif>`；write(id:to:) 回写表示并在含 PNG 时略过冗余 TIFF 避免黑角
 ClipLibraryStore.swift: MainActor 单例，首载全表后按 syncedWriterChangesCount 维护 O(1) 内存态与 markUsed 轻量通知；提供 ingestAsync 后台入库、clearImageClips 仅清图片与按条数/天数/磁盘总配额（enforceStorageQuota）修剪；维护截图收藏表 captureFavorite 与识别文本清理 clearCaptureText
 ClipboardMonitor.swift: 0.5s 轮询 changeCount；仅在 readAccess == .allowed 或本进程刚写入时读内容；经 ClipboardCapturePolicy 做来源快速放行与快照过滤；支持手动暂停、30 分钟定时自动恢复暂停与忽略下一次
 ClipboardAccess.swift: macOS 15.4+ 剪贴板隐私的唯一出口；读 accessBehavior 不触发询问；首次点按读一次触发系统询问，其余打开「粘贴」隐私设置。引导、面板横幅、偏好设置共用

@@ -2,14 +2,16 @@
 //  ClipboardLibraryTests.swift
 //  RockshotTests
 //
-//  [INPUT]: Rockshot 的 ClipboardLibrary 服务（分类、搜索、变换、存储、存盘、监听采集）
-//  [OUTPUT]: ClipClassifierTests / ClipSearchQueryTests / ClipTextTransformTests / ClipLibraryStoreTests / ClipboardMonitorCaptureTests
+//  [INPUT]: Rockshot 的 ClipboardLibrary 服务（分类、搜索、变换、存储、存盘、图片安全物化、监听采集）
+//  [OUTPUT]: ClipClassifierTests / ClipSearchQueryTests / ClipTextTransformTests / ClipLibraryStoreTests / ClipboardLibraryTests / ClipboardMonitorCaptureTests
 //  [POS]: 剪贴板历史的单元与集成测试。存储测试使用独立的临时数据库和目录，不碰用户数据。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
 import AppKit
 import GRDB
+import ImageIO
+import UniformTypeIdentifiers
 import XCTest
 @testable import Rockshot
 
@@ -423,7 +425,7 @@ final class ClipLibraryStoreTests: XCTestCase {
     XCTAssertEqual(snap.imageSize, CGSize(width: 40, height: 30))
   }
 
-  private func makePNGData(width: Int, height: Int, roundedCorner: CGFloat) throws -> Data {
+  fileprivate func makePNGData(width: Int, height: Int, roundedCorner: CGFloat) throws -> Data {
     let rep = try XCTUnwrap(NSBitmapImageRep(
       bitmapDataPlanes: nil,
       pixelsWide: width,
@@ -541,5 +543,173 @@ final class ClipboardMonitorCaptureTests: XCTestCase {
     skipChangeCount = pasteboard.changeCount
     monitor.poll()
     XCTAssertEqual(try store.fetchRecords().count, 1)
+  }
+}
+
+// ============================================================
+// MARK: - Shareable Image Materialization (WeChat Moments & Sandbox)
+// ============================================================
+
+@MainActor
+final class ClipboardLibraryTests: XCTestCase {
+  private static var retainedStores: [ClipLibraryStore] = []
+  private var directory: URL!
+  private var store: ClipLibraryStore!
+
+  override func setUpWithError() throws {
+    directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("RockshotTests_ClipMaterialize_\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let manager = try DatabaseManager.openDatabase(at: directory.appendingPathComponent("test.db"))
+    store = ClipLibraryStore(
+      dbPool: manager.dbPool,
+      payloads: ClipPayloadStore(rootURL: directory.appendingPathComponent("payloads", isDirectory: true))
+    )
+    Self.retainedStores.append(store)
+  }
+
+  override func tearDownWithError() throws {
+    try? FileManager.default.removeItem(at: directory)
+  }
+
+  private func makeSolidPNG(width: Int, height: Int, color: NSColor = .systemBlue) throws -> Data {
+    let rep = try XCTUnwrap(NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+      colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+    ))
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    color.setFill()
+    NSRect(x: 0, y: 0, width: width, height: height).fill()
+    NSGraphicsContext.restoreGraphicsState()
+    return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+  }
+
+  func testMaterializeShareableImageURLProducesCollisionFreeFilesAndConvertsTIFFToPNG() throws {
+    let fixedDate = Date(timeIntervalSince1970: 1_765_170_000)
+    let png1 = try makeSolidPNG(width: 36, height: 24, color: .systemBlue)
+    let png2 = try makeSolidPNG(width: 48, height: 32, color: .systemGreen)
+
+    let repJPEG = try XCTUnwrap(NSBitmapImageRep(data: png2))
+    let jpegData = try XCTUnwrap(repJPEG.representation(using: .jpeg, properties: [.compressionFactor: 0.85]))
+    // Small TIFF (< 64 KB) stays stored as TIFF representation so materialization exercises the PNG transcode path.
+    let smallTIFFRep = try XCTUnwrap(NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: 20, pixelsHigh: 16,
+      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+      colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+    ))
+    let tiffData = try XCTUnwrap(smallTIFFRep.tiffRepresentation)
+
+    func makeBitmapClip(type: String, data: Data, size: CGSize) throws -> ClipRecord {
+      try XCTUnwrap(store.ingest(
+        ClipboardSnapshot(
+          items: [[ClipRepresentation(type: type, data: data)]],
+          plainText: nil,
+          fileURLs: [],
+          hasImageData: true,
+          hasRichText: false,
+          imageSize: size,
+          sourceAppBundleID: "com.apple.Safari",
+          sourceAppName: "Safari"
+        ),
+        now: fixedDate
+      ))
+    }
+
+    let pngClip1 = try makeBitmapClip(type: NSPasteboard.PasteboardType.png.rawValue, data: png1, size: CGSize(width: 36, height: 24))
+    let pngClip2 = try makeBitmapClip(type: NSPasteboard.PasteboardType.png.rawValue, data: png2, size: CGSize(width: 48, height: 32))
+    let jpegClip = try makeBitmapClip(type: UTType.jpeg.identifier, data: jpegData, size: CGSize(width: 48, height: 32))
+    let tiffClip = try makeBitmapClip(type: NSPasteboard.PasteboardType.tiff.rawValue, data: tiffData, size: CGSize(width: 20, height: 16))
+
+    let url1 = try XCTUnwrap(store.payloads.materializeShareableImageURL(id: pngClip1.id, createdAt: fixedDate))
+    let url2 = try XCTUnwrap(store.payloads.materializeShareableImageURL(id: pngClip2.id, createdAt: fixedDate))
+    let jpegURL = try XCTUnwrap(store.payloads.materializeShareableImageURL(id: jpegClip.id, createdAt: fixedDate))
+    let tiffAsPNGURL = try XCTUnwrap(store.payloads.materializeShareableImageURL(id: tiffClip.id, createdAt: fixedDate))
+
+    XCTAssertTrue(url1.lastPathComponent.hasPrefix("Rockshot_Clip_"))
+    XCTAssertEqual(url1.pathExtension, "png")
+    XCTAssertNotEqual(url1.lastPathComponent, "editor-source.png")
+    XCTAssertNotEqual(url1.lastPathComponent, url2.lastPathComponent, "Two clips at identical timestamp must never collide on filename")
+
+    // Subsequent materializeEditorImageURL (default Date()) reuses the already materialized file in O(1)
+    let reusedEditorURL = try XCTUnwrap(store.payloads.materializeEditorImageURL(id: pngClip1.id))
+    XCTAssertEqual(reusedEditorURL, url1)
+
+    // Zero-reencode fast path preserves exact JPEG bytes
+    XCTAssertEqual(jpegURL.pathExtension, "jpg")
+    XCTAssertEqual(try Data(contentsOf: jpegURL), jpegData)
+
+    // Non-WeChat-Moments format (TIFF) is transcoded to lossless PNG with valid PNG header
+    XCTAssertEqual(tiffAsPNGURL.pathExtension, "png")
+    let transcodedBytes = try Data(contentsOf: tiffAsPNGURL)
+    XCTAssertTrue(transcodedBytes.starts(with: [0x89, 0x50, 0x4E, 0x47]))
+    XCTAssertNotNil(NSImage(contentsOf: tiffAsPNGURL))
+  }
+
+  func testMaterializeShareableImageURLNeverLeaksForeignContainerPath() throws {
+    let pngData = try makeSolidPNG(width: 40, height: 30)
+    let rep = try XCTUnwrap(NSBitmapImageRep(data: pngData))
+    let jpegData = try XCTUnwrap(rep.representation(using: .jpeg, properties: [:]))
+
+    // 1. Foreign container path (even when readable to Rockshot) must materialize inside Rockshot's payload directory
+    //    because App-Sandboxed receivers like WeChat 4.1 cannot read other apps' container temp paths.
+    let foreignDir = directory
+      .appendingPathComponent("Library/Containers/com.tencent.xinWeChat/Data/Temp", isDirectory: true)
+    try FileManager.default.createDirectory(at: foreignDir, withIntermediateDirectories: true)
+    let foreignFile = foreignDir.appendingPathComponent("temp.jpg")
+    try jpegData.write(to: foreignFile)
+
+    let foreignClip = try XCTUnwrap(store.ingest(
+      ClipboardSnapshot(
+        items: [[
+          ClipRepresentation(type: NSPasteboard.PasteboardType.fileURL.rawValue, data: Data(foreignFile.absoluteString.utf8)),
+          ClipRepresentation(type: NSPasteboard.PasteboardType.png.rawValue, data: pngData),
+        ]],
+        plainText: nil,
+        fileURLs: [foreignFile],
+        hasImageData: true,
+        hasRichText: false,
+        imageSize: CGSize(width: 40, height: 30),
+        sourceAppBundleID: "com.tencent.xinWeChat",
+        sourceAppName: "WeChat"
+      )
+    ))
+
+    let safeURL = try XCTUnwrap(store.payloads.materializeShareableImageURL(
+      id: foreignClip.id,
+      createdAt: foreignClip.createdAt,
+      fallbackFileURL: foreignFile
+    ))
+    XCTAssertNotEqual(safeURL.standardizedFileURL, foreignFile.standardizedFileURL)
+    XCTAssertFalse(safeURL.path.contains("/Library/Containers/com.tencent.xinWeChat/"))
+    XCTAssertTrue(safeURL.standardizedFileURL.path.hasPrefix(store.payloads.directory(for: foreignClip.id).standardizedFileURL.path))
+    XCTAssertNotNil(NSImage(contentsOf: safeURL))
+
+    // 2. Normal user file outside /Library/Containers/ IS reused directly without redundant disk copy
+    let desktopDir = directory.appendingPathComponent("Desktop", isDirectory: true)
+    try FileManager.default.createDirectory(at: desktopDir, withIntermediateDirectories: true)
+    let localJPG = desktopDir.appendingPathComponent("photo.jpg")
+    try jpegData.write(to: localJPG)
+
+    let localClip = try XCTUnwrap(store.ingest(
+      ClipboardSnapshot(
+        items: [[ClipRepresentation(type: NSPasteboard.PasteboardType.fileURL.rawValue, data: Data(localJPG.absoluteString.utf8))]],
+        plainText: nil,
+        fileURLs: [localJPG],
+        hasImageData: false,
+        hasRichText: false,
+        imageSize: CGSize(width: 40, height: 30),
+        sourceAppBundleID: "com.apple.finder",
+        sourceAppName: "Finder"
+      )
+    ))
+
+    let directURL = try XCTUnwrap(store.payloads.materializeShareableImageURL(
+      id: localClip.id,
+      createdAt: localClip.createdAt,
+      fallbackFileURL: localJPG
+    ))
+    XCTAssertEqual(directURL.standardizedFileURL, localJPG.standardizedFileURL)
   }
 }
