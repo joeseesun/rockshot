@@ -19457,6 +19457,60 @@
         }
       }
     },
+    "annotate.customize-toolbar-ellipsis": {
+      "comment": "Menu item in the annotate toolbar More menu and context menu that opens the toolbar customization sheet",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Customize Toolbar…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义工具栏…"
+          }
+        }
+      }
+    },
+    "annotate.customize-toolbar-hint": {
+      "comment": "Hint in the annotate toolbar customization sheet",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag to reorder. Unchecked tools move to the More menu and keep their shortcuts."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖动调整顺序。取消勾选的工具收进「更多」菜单，快捷键照常可用。"
+          }
+        }
+      }
+    },
+    "annotate.customize-toolbar-title": {
+      "comment": "Title of the annotate toolbar customization sheet",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Customize Toolbar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义工具栏"
+          }
+        }
+      }
+    },
     "annotate.cut-out": {
       "extractionState": "manual",
       "localizations": {
@@ -26335,6 +26389,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "重置為預設值"
+          }
+        }
+      }
+    },
+    "annotate.restore-default-toolbar": {
+      "comment": "Button that restores the default annotate toolbar layout",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Defaults"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复默认"
           }
         }
       }

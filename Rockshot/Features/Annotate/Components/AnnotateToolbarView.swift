@@ -2,11 +2,13 @@
 //  AnnotateToolbarView.swift
 //  Rockshot
 //
-//  [INPUT]: 依赖 AnnotateState（只读快照 + 动作）；依赖 AnnotateToolFamily、AnnotateToolFamilyButton、
-//           AnnotateImageToolbarMenuButton、ToolbarButton
-//  [OUTPUT]: 提供 AnnotateToolbarView、AnnotateToolbarSnapshot、AnnotateToolbarCollapsibleItem
-//  [POS]: 标注窗口顶栏。左：裁剪 / 背景 / 图像菜单；中：选择 + 工具家族 + 更多；右：撤销重做与完成。
-//         宽度不够时工具家族从末尾折进「更多」
+//  [INPUT]: 依赖 AnnotateState（只读快照 + 动作）；依赖 AnnotateToolbarLayout（用户钉住的槽位）、
+//           AnnotateToolFamilyButton、AnnotateImageToolbarMenuButton、ToolbarButton、
+//           AnnotateToolbarCustomizeSheet
+//  [OUTPUT]: 提供 AnnotateToolbarView、AnnotateToolbarSnapshot、AnnotateToolbarCollapseLayout，
+//            以及 AnnotateToolbarCollapsibleItem 的「添加图片」通知扩展
+//  [POS]: 标注窗口顶栏。左：裁剪 / 背景 / 图像菜单；中：选择 + 钉住的槽位 + 更多；右：撤销重做与完成。
+//         宽度不够时钉住的槽位从末尾折进「更多」；「更多」末尾与右键菜单打开自定义面板
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -54,21 +56,31 @@ nonisolated struct AnnotateToolbarSnapshot: Equatable {
 /// Top toolbar containing all annotation tools
 struct AnnotateToolbarView: View {
   @ObservedObject var state: AnnotateState
+  @AppStorage(PreferencesKeys.annotateToolbarPinnedSlots) private var layout = AnnotateToolbarLayout.default
+  @State private var isCustomizing = false
 
   var body: some View {
-    AnnotateToolbarContent(state: state, snapshot: AnnotateToolbarSnapshot(state))
-      .equatable()
-      .alert(
-        L10n.AnnotateUI.backgroundCutoutTitle,
-        isPresented: Binding(
-          get: { state.cutoutErrorMessage != nil },
-          set: { if !$0 { state.cutoutErrorMessage = nil } }
-        )
-      ) {
-        Button(L10n.Common.ok, role: .cancel) {}
-      } message: {
-        Text(state.cutoutErrorMessage ?? L10n.AnnotateUI.unableToRemoveBackground)
-      }
+    AnnotateToolbarContent(
+      state: state,
+      snapshot: AnnotateToolbarSnapshot(state),
+      layout: layout,
+      onCustomize: { [binding = $isCustomizing] in binding.wrappedValue = true }
+    )
+    .equatable()
+    .sheet(isPresented: $isCustomizing) {
+      AnnotateToolbarCustomizeSheet()
+    }
+    .alert(
+      L10n.AnnotateUI.backgroundCutoutTitle,
+      isPresented: Binding(
+        get: { state.cutoutErrorMessage != nil },
+        set: { if !$0 { state.cutoutErrorMessage = nil } }
+      )
+    ) {
+      Button(L10n.Common.ok, role: .cancel) {}
+    } message: {
+      Text(state.cutoutErrorMessage ?? L10n.AnnotateUI.unableToRemoveBackground)
+    }
   }
 }
 
@@ -77,9 +89,12 @@ struct AnnotateToolbarView: View {
 private struct AnnotateToolbarContent: View, Equatable {
   let state: AnnotateState
   let snapshot: AnnotateToolbarSnapshot
+  let layout: AnnotateToolbarLayout
+  /// Not compared: it only flips the sheet binding owned by `AnnotateToolbarView`.
+  let onCustomize: () -> Void
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.state === rhs.state && lhs.snapshot == rhs.snapshot
+    lhs.state === rhs.state && lhs.snapshot == rhs.snapshot && lhs.layout == rhs.layout
   }
 
   var body: some View {
@@ -97,7 +112,9 @@ private struct AnnotateToolbarContent: View, Equatable {
       AnnotateToolbarCollapsibleRow(
         state: state,
         items: collapsibleItems,
+        overflowItems: activeLayout.overflow,
         selectedTool: snapshot.selectedTool,
+        onCustomize: onCustomize,
         leading: { annotationToolButton(for: .selection) },
         item: { collapsibleItemButton($0) },
         trailing: { undoRedoGroup }
@@ -108,6 +125,9 @@ private struct AnnotateToolbarContent: View, Equatable {
         .layoutPriority(1)
     }
     .liquidGlassGroup(spacing: Spacing.xs)
+    .contextMenu {
+      Button(L10n.AnnotateUI.customizeToolbarEllipsis, action: onCustomize)
+    }
     .windowTrafficLightsInset()
     .windowToolbarPadding()
     .animation(.easeInOut(duration: 0.16), value: activeActionRegistration)
@@ -145,9 +165,14 @@ private struct AnnotateToolbarContent: View, Equatable {
     }
   }
 
+  /// 拼图模式不读用户布局：combineItems 与默认布局的 pinned 相同。
+  private var activeLayout: AnnotateToolbarLayout {
+    snapshot.isCombineMode ? .default : layout
+  }
+
   /// Tools after Selection, in the order they collapse from (last item first).
   private var collapsibleItems: [AnnotateToolbarCollapsibleItem] {
-    snapshot.isCombineMode ? AnnotateToolbarCollapsibleItem.combineItems : AnnotateToolbarCollapsibleItem.standardItems
+    snapshot.isCombineMode ? AnnotateToolbarCollapsibleItem.combineItems : layout.pinned
   }
 
   @ViewBuilder
@@ -294,30 +319,7 @@ private struct AnnotateToolbarContent: View, Equatable {
 
 // MARK: - Collapsible Tools
 
-/// A toolbar slot that may collapse into the "More" menu when space runs out.
-enum AnnotateToolbarCollapsibleItem: Hashable, Identifiable {
-  /// 一族工具合用的槽位（形状、线条、遮挡、画笔……）。
-  case family(AnnotateToolFamily)
-  /// 单个工具，只用于「更多」里的进阶工具。
-  case tool(AnnotationToolType)
-
-  var id: Self { self }
-
-  /// Built once: the row diffs these on every render, so avoid rebuilding them per frame.
-  /// 常用工具家族：宽度不够时从末尾折进「更多」。
-  static let standardItems: [Self] = AnnotateToolFamily.toolbarFamilies.map(Self.family)
-  static let combineItems: [Self] = standardItems
-  /// 进阶工具：始终在「更多」菜单里，排在被折叠的常用工具之后。
-  static let advancedItems: [Self] = AnnotationToolType.advancedTools.map(Self.tool)
-
-  /// 这个槽位里的全部工具。
-  var tools: [AnnotationToolType] {
-    switch self {
-    case .family(let family): return family.tools
-    case .tool(let tool): return [tool]
-    }
-  }
-
+extension AnnotateToolbarCollapsibleItem {
   static func postAddImage() {
     guard let window = NSApp.keyWindow else { return }
     NotificationCenter.default.post(name: .annotateAddImage, object: window)
@@ -343,24 +345,15 @@ enum AnnotateToolbarCollapseLayout {
     return spacing + 9 + spacing + (button * 2 + itemSpacing)
   }()
 
-  static func visibleCount(items: [AnnotateToolbarCollapsibleItem], availableWidth: CGFloat) -> Int {
-    func rowWidth(_ count: Int, withOverflow: Bool) -> CGFloat {
-      // Selection button is always shown.
-      var width = button + trailingGroups
-      width += CGFloat(count) * (itemSpacing + button)
-      if withOverflow { width += itemSpacing + overflowButton }
-      return width
-    }
+  static func slotCapacity(availableWidth: CGFloat) -> Int {
+    let fixedWidth = button + trailingGroups + itemSpacing + overflowButton
+    let stride = itemSpacing + button
+    guard stride > 0, availableWidth + 0.001 >= fixedWidth else { return 0 }
+    return max(0, Int(floor((availableWidth - fixedWidth + 0.001) / stride)))
+  }
 
-    // 「更多」按钮常驻（进阶工具住在里面），所以宽度一律按带它计算。
-    if rowWidth(items.count, withOverflow: true) <= availableWidth {
-      return items.count
-    }
-    var count = items.count - 1
-    while count > 0 && rowWidth(count, withOverflow: true) > availableWidth {
-      count -= 1
-    }
-    return count
+  static func visibleCount(items: [AnnotateToolbarCollapsibleItem], availableWidth: CGFloat) -> Int {
+    min(items.count, slotCapacity(availableWidth: availableWidth))
   }
 }
 
@@ -371,21 +364,23 @@ enum AnnotateToolbarCollapseLayout {
 private struct AnnotateToolbarCollapsibleRow<Leading: View, Item: View, Trailing: View>: View {
   let state: AnnotateState
   let items: [AnnotateToolbarCollapsibleItem]
+  /// 用户没钉住的槽位，排在因宽度折叠的槽位之后。
+  let overflowItems: [AnnotateToolbarCollapsibleItem]
   let selectedTool: AnnotationToolType
+  let onCustomize: () -> Void
   @ViewBuilder let leading: () -> Leading
   @ViewBuilder let item: (AnnotateToolbarCollapsibleItem) -> Item
   @ViewBuilder let trailing: () -> Trailing
 
-  /// Latest measured width. A reference box, so writing it on every frame invalidates nothing.
-  @State private var widthBox = WidthBox()
-  /// `nil` until first measured: everything is shown.
-  @State private var visibleCount: Int?
+  /// `nil` until first measured: everything is shown. Depends only on width so pinning/unpinning
+  /// tools updates immediately without waiting on an `onChange(of: items)` pass.
+  @State private var slotCapacity: Int?
 
   var body: some View {
-    let count = min(visibleCount ?? items.count, items.count)
+    let count = min(slotCapacity ?? items.count, items.count)
     let visible = items.prefix(count)
     let collapsed = Array(items.dropFirst(count))
-    let overflow = collapsed + AnnotateToolbarCollapsibleItem.advancedItems
+    let overflow = collapsed + overflowItems
 
     Color.clear
       .frame(maxWidth: .infinity)
@@ -411,7 +406,8 @@ private struct AnnotateToolbarCollapsibleRow<Leading: View, Item: View, Trailing
               state: state,
               items: overflow,
               collapsedCount: collapsed.count,
-              selectedTool: selectedTool
+              selectedTool: selectedTool,
+              onCustomize: onCustomize
             )
             .tip(L10n.Common.more)
             .accessibilityLabel(L10n.Common.more)
@@ -423,28 +419,17 @@ private struct AnnotateToolbarCollapsibleRow<Leading: View, Item: View, Trailing
         }
         .fixedSize()
       }
-      // Combine mode adds/removes an item: re-derive the count from the last width.
-      .onChange(of: items) { _ in updateVisibleCount() }
   }
 
   private func widthDidChange(_ width: CGFloat) {
-    widthBox.value = width
-    updateVisibleCount()
-  }
-
-  private func updateVisibleCount() {
-    let newCount = AnnotateToolbarCollapseLayout.visibleCount(items: items, availableWidth: widthBox.value)
-    guard newCount != visibleCount else { return }
+    let newCapacity = AnnotateToolbarCollapseLayout.slotCapacity(availableWidth: width)
+    guard newCapacity != slotCapacity else { return }
     // Snap rather than animate: an animated change would run glass morphing mid-resize.
     var transaction = Transaction()
     transaction.disablesAnimations = true
     withTransaction(transaction) {
-      visibleCount = newCount
+      slotCapacity = newCapacity
     }
-  }
-
-  private final class WidthBox {
-    var value: CGFloat = .greatestFiniteMagnitude
   }
 }
 
@@ -455,9 +440,10 @@ private struct AnnotateToolbarOverflowButton: View {
   /// it opens.
   let state: AnnotateState
   let items: [AnnotateToolbarCollapsibleItem]
-  /// 前 collapsedCount 项是因宽度折叠的常用工具，其后是进阶工具；两段之间画分隔线。
+  /// 前 collapsedCount 项是因宽度折叠的槽位，其后是用户没钉住的槽位；两段之间画分隔线。
   let collapsedCount: Int
   let selectedTool: AnnotationToolType
+  let onCustomize: () -> Void
 
   @State private var anchor = MenuAnchor()
   @State private var isMenuOpen = false
@@ -484,7 +470,7 @@ private struct AnnotateToolbarOverflowButton: View {
     menu.autoenablesItems = false
 
     for (index, item) in items.enumerated() {
-      // 每个折叠的家族自成一段；进阶工具前再隔一道。
+      // 每个折叠的槽位自成一段；未钉住的槽位前再隔一道。
       let startsSection = index > 0 && index <= collapsedCount
       if startsSection {
         menu.addItem(.separator())
@@ -497,6 +483,11 @@ private struct AnnotateToolbarOverflowButton: View {
         ))
       }
     }
+
+    if !items.isEmpty {
+      menu.addItem(.separator())
+    }
+    menu.addItem(ClosureMenuItem(title: L10n.AnnotateUI.customizeToolbarEllipsis, keyEquivalent: "", handler: onCustomize))
 
     isMenuOpen = true
     let origin = NSPoint(x: 0, y: view.isFlipped ? view.bounds.height + 4 : -4)

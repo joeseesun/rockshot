@@ -168,6 +168,8 @@ hide_desktop_icons = false   # Windows 独有：录制时隐藏桌面图标
 
 [annotate]
 watermark_text = ""          # Windows 独有：水印文字
+toolbar_pinned_slots = [...]  # macOS 独有：编辑器工具栏钉住的槽位 ID（family.<族> / tool.<工具>），其余进「更多」
+inline_toolbar_side = "above" # macOS 独有：截图并标注工具条偏好侧 "above" | "below"，放不下时换侧
 
 [shortcuts]                  # 新增段；值为平台各自的写法，另一端遇到时跳过
 area = "Ctrl+Shift+4"

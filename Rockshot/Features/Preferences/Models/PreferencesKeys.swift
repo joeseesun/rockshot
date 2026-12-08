@@ -135,6 +135,10 @@ enum PreferencesKeys {
   static let annotateLastBlurType = "annotate.lastBlurType"
   /// Vertical dock edge for the floating quick-properties inspector (`top` / `bottom`).
   static let annotateInspectorPlacement = "annotate.inspectorPlacement"
+  /// Slots pinned to the annotate toolbar, in order (`AnnotateToolbarLayout.rawValue`). Absent = default.
+  nonisolated static let annotateToolbarPinnedSlots = "annotate.toolbar.pinnedSlots.v1"
+  /// Preferred side of the selection for the Capture Markup toolbar (`InlineAreaVerticalSide`).
+  nonisolated static let annotateInlineToolbarSide = "annotate.inlineToolbarSide"
   static let annotateCloseAfterDrag = "annotate.closeAfterDrag"
   static let annotateBringForwardAfterDrag = "annotate.bringForwardAfterDrag"
   static let annotatePrimaryColor = "annotate.primaryColor.v1"

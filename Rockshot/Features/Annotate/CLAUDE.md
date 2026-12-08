@@ -20,7 +20,7 @@ Components/AnnotateSidebarView.swift: 侧栏外壳。风格 / 调整两页、顶
 Components/AnnotateSidebarView+Background.swift: 背景面板。来源分段（渐变 / 壁纸 / 纯色）只显示一个网格；常用项为边距、自动平衡、阴影 | 圆角；补边、外框圆角、边框、对齐、比例收进「更多选项」，标题行汇总已改的高级项
 Components/ArrowInspectorIcons.swift: 箭头检查器自定义矢量图标（路径直/左弯/右弯、线型经典/渐变实心/渐变空心、起终点指向）与端点选择浮层
 Components/AnnotateCanvasView.swift: 画布视图。backdropLayer 在 drawingGroup 外统一外框圆角裁切以消除灰边；内层截图圆角与阴影按视口 fitScale 等比缩放以保持同心圆；AnnotateCanvasViewportLayout 为浮动检查器所在侧预留安全间距，显隐不跳动
-Models/AnnotateAnnotationToolType.swift: primaryTools 是常用工具全集，advancedTools（贴纸、测量、放大镜、水印）固定在「更多」菜单
+Models/AnnotateAnnotationToolType.swift: primaryTools 是常用工具全集，advancedTools（贴纸、测量、放大镜、水印）默认在「更多」菜单，用户可钉上工具栏
 Components/AnnotateBottomBarView.swift: 底栏。「标注 / 3D / 预览」切换默认隐藏（annotate.showsModeSwitcher）
 Components/AnnotateAIDockView.swift: AI 圆钮。默认隐藏（annotate.showsAIDock）；运行中的翻译或 AI 任务照常显示状态
 
@@ -36,7 +36,9 @@ Managers/AnnotateWindow.swift: Esc 阶梯。先取消选中，再关窗
 Managers/AnnotateWindowController.swift: 开窗时按 annotate.showsSidebarOnOpen（默认开）打开左侧栏；只打开不关闭，恢复的拼接会话照常显示侧栏
 
 精简工具栏（14 个图标）
-Components/AnnotateToolbarView.swift: 顶栏。左：裁剪 / 背景 / 图像菜单；中：选择 + 7 个工具家族 + 更多；右：撤销重做与完成。宽度不够时家族从末尾折进「更多」
+Components/AnnotateToolbarView.swift: 顶栏。左：裁剪 / 背景 / 图像菜单；中：选择 + 用户钉住的槽位 + 更多；右：撤销重做与完成。宽度不够时槽位从末尾折进「更多」；「更多」末项与工具栏右键打开自定义面板。拼图模式固定用 combineItems
+Models/AnnotateToolbarLayout.swift: 可定制布局模型。AnnotateToolbarCollapsibleItem 带稳定 ID（family.shape、tool.stamp）；AnnotateToolbarLayout 只存 pinned，overflow 由全集推导；未知与重复 ID 丢弃，空布局回到默认。存于 annotate.toolbar.pinnedSlots.v1，config.toml 为 annotate.toolbar_pinned_slots
+Components/AnnotateToolbarCustomizeSheet.swift: 自定义面板。拖动排序 + 勾选是否上栏，直接写 @AppStorage，打开的工具栏实时跟随；「恢复默认」删除键。隐藏的工具保留单键快捷键。选择、整图操作、撤销重做、动作按钮不可定制
 Models/AnnotateToolFamily.swift: 工具家族（形状、线条、文字、马赛克、聚光灯、计数、画笔）。马赛克与聚光灯各自独立占位；马赛克使用像素默认样式并跨会话记忆 blurType（annotate.lastBlurType）
 Components/AnnotateToolFamilyButton.swift: 家族槽位。单击用该变体；已选中时再点弹出变体菜单；右下小三角提示有变体。AnnotateToolbarHelp 统一工具提示与菜单项（带单键快捷键）
 Components/AnnotateImageTransformMenu.swift: 「图像」菜单。添加图片、剪切、旋转翻转、原位改字（⇧⌘E）、一键骨架屏脱敏、一键打码聊天头像与昵称、移除背景；画布右键菜单共用动作

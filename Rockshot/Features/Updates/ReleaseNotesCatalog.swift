@@ -54,6 +54,18 @@ enum ReleaseNotesCatalog {
 
   nonisolated static let bundledEntries: [ReleaseNoteEntry] = [
     ReleaseNoteEntry(
+      version: "2.7.1",
+      build: "261",
+      date: "2026-12-07",
+      headline: "自定义标注工具栏 · ⇧⌘7 工具条位置可选 · 修复双屏文字输入",
+      highlights: [
+        "自定义标注工具栏：通过「更多」末尾、工具栏右键或 设置 ▸ 标注 ▸ 工具 打开自定义面板，支持勾选或跨分隔线拖拽控制上栏顺序与「更多」收纳，实时生效并同步写入 config.toml，隐藏工具仍保留单键快捷键。",
+        "⇧⌘7 截图并标注工具条支持选择「选区上方 / 选区下方」（空间不足自动翻侧），贴合 Snipaste / PixPin 习惯。",
+        "修复双屏环境下 ⇧⌘7 添加文字看不见的问题（仅文字所在屏幕挂载输入框），并修复快速连续打字选框滞后换行及导出前未提交编辑中文字。",
+        "精简内置更新说明窗口，移除 Snapzy 演进分页，关于页对应链接直接跳转 GitHub README。"
+      ]
+    ),
+    ReleaseNoteEntry(
       version: "2.7.0",
       build: "260",
       date: "2026-12-07",

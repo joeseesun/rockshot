@@ -38,6 +38,7 @@ Models/PreferencesUpdateStatus.swift: 在线更新状态源。UpdaterManager 委
 Models/PreferencesKeys.swift: 全部 UserDefaults 键。
 Models/AboutContributor.swift / CloudShareLinkStyle.swift / CloudUploadFloatingPosition.swift / PreferencesOCRModelListViewModel.swift: 各块的数据模型。
 Components/PreferencesForm.swift: PrefForm、PrefSection（构造器与 SwiftUI Section 对应）、小号 switch 样式。新设置页一律用它，禁止 Form(.grouped)。
+Components/PreferencesAnnotateSettingsView.swift: 标注页。工具分组含「工具栏工具」（打开 AnnotateToolbarCustomizeSheet）与「截图并标注工具栏」位置（annotate.inlineToolbarSide：above / below，放不下时换侧）。
 Components/PreferencesSettingRow.swift: SettingRow（标题、ⓘ 提示、右侧控件；跳转锚点 = 标题）。
 Components/PreferencesSidebarView.swift: 左栏，单色图标 + 文字，↑↓ 切换，「关于」有更新小点。
 Components/PreferencesAboutSettingsView.swift: 关于页：版本与在线更新、更新选项、公众号与赞赏二维码（Assets: AboutWechatQR、AboutRewardQR）、链接、隐私说明。

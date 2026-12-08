@@ -6038,6 +6038,55 @@ nonisolated enum L10n {
         comment: "Annotate preferences setting description for showing the Annotate / 3D / Preview switcher"
       )
     }
+    static var toolbarLayoutTitle: String {
+      string(
+        "preferences-capture.annotate-toolbar-layout-title",
+        defaultValue: "Toolbar Tools",
+        comment: "Annotate preferences setting title for customizing the editor toolbar"
+      )
+    }
+    static var toolbarLayoutDescription: String {
+      string(
+        "preferences-capture.annotate-toolbar-layout-description",
+        defaultValue: "Choose which tools show in the editor toolbar and in what order",
+        comment: "Annotate preferences setting description for customizing the editor toolbar"
+      )
+    }
+    static var toolbarLayoutButton: String {
+      string(
+        "preferences-capture.annotate-toolbar-layout-button",
+        defaultValue: "Customize…",
+        comment: "Button that opens the annotate toolbar customization sheet from preferences"
+      )
+    }
+    static var inlineToolbarSideTitle: String {
+      string(
+        "preferences-capture.annotate-inline-toolbar-side-title",
+        defaultValue: "Capture Markup Toolbar",
+        comment: "Annotate preferences setting title for which side of the selection the Capture Markup toolbar prefers"
+      )
+    }
+    static var inlineToolbarSideDescription: String {
+      string(
+        "preferences-capture.annotate-inline-toolbar-side-description",
+        defaultValue: "Preferred side of the selection. Moves to the other side when there is no room",
+        comment: "Annotate preferences setting description for the Capture Markup toolbar side"
+      )
+    }
+    static var inlineToolbarSideAbove: String {
+      string(
+        "preferences-capture.annotate-inline-toolbar-side-above",
+        defaultValue: "Above Selection",
+        comment: "Option: Capture Markup toolbar above the selection"
+      )
+    }
+    static var inlineToolbarSideBelow: String {
+      string(
+        "preferences-capture.annotate-inline-toolbar-side-below",
+        defaultValue: "Below Selection",
+        comment: "Option: Capture Markup toolbar below the selection"
+      )
+    }
     static var rememberLastToolTitle: String {
       string(
         "preferences-capture.annotate-remember-last-tool-title",
@@ -9120,6 +9169,34 @@ nonisolated enum L10n {
         "annotate.image-menu",
         defaultValue: "Image",
         comment: "Tooltip for the toolbar menu with whole-image actions: add image, cut out, rotate, flip, remove background"
+      )
+    }
+    static var customizeToolbarEllipsis: String {
+      string(
+        "annotate.customize-toolbar-ellipsis",
+        defaultValue: "Customize Toolbar…",
+        comment: "Menu item in the annotate toolbar More menu and context menu that opens the toolbar customization sheet"
+      )
+    }
+    static var customizeToolbarTitle: String {
+      string(
+        "annotate.customize-toolbar-title",
+        defaultValue: "Customize Toolbar",
+        comment: "Title of the annotate toolbar customization sheet"
+      )
+    }
+    static var customizeToolbarHint: String {
+      string(
+        "annotate.customize-toolbar-hint",
+        defaultValue: "Drag to reorder. Unchecked tools move to the More menu and keep their shortcuts.",
+        comment: "Hint in the annotate toolbar customization sheet"
+      )
+    }
+    static var restoreDefaultToolbar: String {
+      string(
+        "annotate.restore-default-toolbar",
+        defaultValue: "Restore Defaults",
+        comment: "Button that restores the default annotate toolbar layout"
       )
     }
     static var toolFamilySwitchHint: String {

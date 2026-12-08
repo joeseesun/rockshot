@@ -18,10 +18,6 @@ struct TextEditOverlay: View {
   let canvasBounds: CGRect
   var interactionBridge: CanvasInteractionBridge?
 
-  @State private var editingText: String = ""
-
-  // MARK: - Constants
-
   private let minTextFieldWidth: CGFloat = AnnotateTextLayout.minWidth
 
   var body: some View {
@@ -66,11 +62,16 @@ struct TextEditOverlay: View {
 
           InlineAnnotationTextEditor(
             editingId: editingId,
-            text: $editingText,
+            text: currentText,
             font: displayFont,
             textContainerInset: textContainerInset,
             textColor: NSColor(annotation.properties.strokeColor),
-            onCommit: { commitEdit(id: editingId) },
+            onTextChange: { newText in
+              if state.editingTextAnnotationId == editingId {
+                state.updateAnnotationText(id: editingId, text: newText)
+              }
+            },
+            onCommit: { finalText in commitEdit(id: editingId, text: finalText) },
             onCancel: cancelEdit,
             onUndo: { state.undo() },
             onRedo: { state.redo() },
@@ -86,15 +87,6 @@ struct TextEditOverlay: View {
             x: displayBounds.minX + fieldWidth / 2,
             y: displayBounds.minY + fieldHeight / 2
           )
-          .onAppear {
-            editingText = currentText
-          }
-          .onChange(of: editingText) { newValue in
-            // Live-update annotation text and bounds
-            if let editingId = state.editingTextAnnotationId {
-              state.updateAnnotationText(id: editingId, text: newValue)
-            }
-          }
       }
     }
   }
@@ -130,9 +122,9 @@ struct TextEditOverlay: View {
     )
   }
 
-  private func commitEdit(id: UUID) {
+  private func commitEdit(id: UUID, text: String) {
     if state.editingTextAnnotationId == id {
-      state.updateAnnotationText(id: id, text: editingText)
+      state.updateAnnotationText(id: id, text: text)
       state.commitTextEditing(selectsCommittedText: true)
     }
   }
@@ -172,18 +164,19 @@ private struct TextBubbleShape: Shape {
 
 private struct InlineAnnotationTextEditor: NSViewRepresentable {
   let editingId: UUID
-  @Binding var text: String
+  let text: String
   let font: NSFont
   let textContainerInset: NSSize
   let textColor: NSColor
-  let onCommit: () -> Void
+  let onTextChange: (String) -> Void
+  let onCommit: (String) -> Void
   let onCancel: () -> Void
   let onUndo: () -> Void
   let onRedo: () -> Void
   var interactionBridge: CanvasInteractionBridge?
 
   func makeCoordinator() -> Coordinator {
-    Coordinator(text: $text)
+    Coordinator(onTextChange: onTextChange)
   }
 
   func makeNSView(context: Context) -> UndoIsolatedTextView {
@@ -221,7 +214,7 @@ private struct InlineAnnotationTextEditor: NSViewRepresentable {
   }
 
   func updateNSView(_ textView: UndoIsolatedTextView, context: Context) {
-    context.coordinator.text = $text
+    context.coordinator.onTextChange = onTextChange
     textView.onCommit = onCommit
     textView.onCancel = onCancel
     textView.onUndo = onUndo
@@ -229,7 +222,7 @@ private struct InlineAnnotationTextEditor: NSViewRepresentable {
     textView.interactionBridge = interactionBridge
     interactionBridge?.textEditor = textView
 
-    if textView.string != text {
+    if !textView.hasMarkedText(), textView.string != text {
       context.coordinator.isApplyingExternalText = true
       textView.string = text
       context.coordinator.isApplyingExternalText = false
@@ -269,18 +262,18 @@ private struct InlineAnnotationTextEditor: NSViewRepresentable {
   }
 
   final class Coordinator: NSObject, NSTextViewDelegate {
-    var text: Binding<String>
+    var onTextChange: (String) -> Void
     var isApplyingExternalText = false
     var focusedEditingId: UUID?
 
-    init(text: Binding<String>) {
-      self.text = text
+    init(onTextChange: @escaping (String) -> Void) {
+      self.onTextChange = onTextChange
     }
 
     func textDidChange(_ notification: Notification) {
       guard !isApplyingExternalText,
             let textView = notification.object as? NSTextView else { return }
-      text.wrappedValue = textView.string
+      onTextChange(textView.string)
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
@@ -289,12 +282,12 @@ private struct InlineAnnotationTextEditor: NSViewRepresentable {
 
     func textDidEndEditing(_ notification: Notification) {
       guard let textView = notification.object as? UndoIsolatedTextView else { return }
-      textView.onCommit?()
+      textView.onCommit?(textView.string)
     }
   }
 
   final class UndoIsolatedTextView: NSTextView {
-    var onCommit: (() -> Void)?
+    var onCommit: ((String) -> Void)?
     var onCancel: (() -> Void)?
     var onUndo: (() -> Void)?
     var onRedo: (() -> Void)?
@@ -384,7 +377,7 @@ private struct InlineAnnotationTextEditor: NSViewRepresentable {
     override func keyDown(with event: NSEvent) {
       let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
       if (event.keyCode == 36 || event.keyCode == 76), flags == .command {
-        onCommit?()
+        onCommit?(string)
         if let canvas = interactionBridge?.drawingCanvas {
           window?.makeFirstResponder(canvas)
         }

@@ -691,6 +691,39 @@ final class InlineAreaAnnotateSession: ObservableObject {
     return bestMatch?.displayID ?? primaryDisplayID
   }
 
+  /// The one display whose panel hosts the inline text editor. Every display's panel renders
+  /// the annotate surface; if each also built an editor, both would claim key focus and typing
+  /// would land in the editor on the display the user is not looking at.
+  func textEditorDisplayID(for localRect: CGRect) -> CGDirectDisplayID {
+    guard let editingID = state.editingTextAnnotationId,
+          let annotation = state.annotations.first(where: { $0.id == editingID }),
+          let imageSize = state.sourceImage?.size else {
+      return controlDisplayID(for: localRect)
+    }
+    return Self.displayID(
+      containing: annotation.bounds,
+      imageSize: imageSize,
+      selectionRect: localRect,
+      displayFrames: displays.map { ($0.displayID, $0.localFrame) }
+    ) ?? controlDisplayID(for: localRect)
+  }
+
+  /// Maps the centre of `imageBounds` (image space, bottom-left origin) into the desktop-local
+  /// selection rect (top-left origin) and returns the display whose local frame contains it.
+  nonisolated static func displayID(
+    containing imageBounds: CGRect,
+    imageSize: CGSize,
+    selectionRect: CGRect,
+    displayFrames: [(CGDirectDisplayID, CGRect)]
+  ) -> CGDirectDisplayID? {
+    guard imageSize.width > 0, imageSize.height > 0 else { return nil }
+    let point = CGPoint(
+      x: selectionRect.minX + imageBounds.midX / imageSize.width * selectionRect.width,
+      y: selectionRect.minY + (imageSize.height - imageBounds.midY) / imageSize.height * selectionRect.height
+    )
+    return displayFrames.first { $0.1.contains(point) }?.0
+  }
+
   func finish() async {
     await finish(pinToScreen: false)
   }
@@ -701,6 +734,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
 
   private func finish(pinToScreen: Bool) async {
     guard phase == .annotating else { return }
+    state.commitTextEditing()
     stopIntelligence()
     if let selectionRect, let crop = cropImage(for: selectionRect) {
       self.selectionRect = crop.localRect
@@ -735,6 +769,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
   }
 
   func copyCurrentImage() {
+    state.commitTextEditing()
     guard let image = AnnotateExporter.renderFinalImage(state: state) else { return }
     ClipboardHelper.copyImage(image)
     SoundManager.playCopy()

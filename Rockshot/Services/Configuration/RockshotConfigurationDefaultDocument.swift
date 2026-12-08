@@ -213,6 +213,8 @@ enum RockshotConfigurationDefaultDocument {
     writer.value("highlighter_text_snapping", true)
     writer.value("measure_unit", MeasureUnit.points.rawValue)
     writer.value("measure_axis", MeasureAxis.both.rawValue)
+    writer.stringArray("toolbar_pinned_slots", AnnotateToolbarLayout.default.rawIDs)
+    writer.value("inline_toolbar_side", InlineAreaVerticalSide.above.rawValue)
 
     writer.section("annotate.ai")
     writer.value("global_default_provider", AgentProviderSelection.automatic.persistedValue)

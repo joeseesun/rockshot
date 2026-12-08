@@ -5677,6 +5677,78 @@
         }
       }
     },
+    "preferences-capture.annotate-inline-toolbar-side-above": {
+      "comment": "Option: Capture Markup toolbar above the selection",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Above Selection"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选区上方"
+          }
+        }
+      }
+    },
+    "preferences-capture.annotate-inline-toolbar-side-below": {
+      "comment": "Option: Capture Markup toolbar below the selection",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Below Selection"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选区下方"
+          }
+        }
+      }
+    },
+    "preferences-capture.annotate-inline-toolbar-side-description": {
+      "comment": "Annotate preferences setting description for the Capture Markup toolbar side",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preferred side of the selection. Moves to the other side when there is no room"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具栏优先放在选区的哪一侧，空间不足时自动换到另一侧"
+          }
+        }
+      }
+    },
+    "preferences-capture.annotate-inline-toolbar-side-title": {
+      "comment": "Annotate preferences setting title for which side of the selection the Capture Markup toolbar prefers",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture Markup Toolbar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图并标注工具栏"
+          }
+        }
+      }
+    },
     "preferences-capture.annotate-quick-properties-sync-description": {
       "comment": "Annotate preferences setting description for synchronizing quick annotation properties",
       "extractionState": "manual",
@@ -6391,6 +6463,60 @@
           "stringUnit": {
             "state": "translated",
             "value": "預設打開側欄"
+          }
+        }
+      }
+    },
+    "preferences-capture.annotate-toolbar-layout-button": {
+      "comment": "Button that opens the annotate toolbar customization sheet from preferences",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Customize…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义…"
+          }
+        }
+      }
+    },
+    "preferences-capture.annotate-toolbar-layout-description": {
+      "comment": "Annotate preferences setting description for customizing the editor toolbar",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose which tools show in the editor toolbar and in what order"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择编辑器工具栏显示哪些工具及其顺序"
+          }
+        }
+      }
+    },
+    "preferences-capture.annotate-toolbar-layout-title": {
+      "comment": "Annotate preferences setting title for customizing the editor toolbar",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toolbar Tools"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具栏工具"
           }
         }
       }

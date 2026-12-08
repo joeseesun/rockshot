@@ -729,6 +729,14 @@ enum RockshotConfigurationImporter {
     collectEnumString(&reader, "annotate", "measure_axis", allowed: MeasureAxis.allCases.map(\.rawValue), mutations: &mutations) {
       defaults.set($0, forKey: PreferencesKeys.annotateMeasureAxis)
     }
+    if let slots = reader.stringArray("annotate", "toolbar_pinned_slots") {
+      mutations.append {
+        defaults.set(AnnotateToolbarLayout(rawIDs: slots).rawValue, forKey: PreferencesKeys.annotateToolbarPinnedSlots)
+      }
+    }
+    collectEnumString(&reader, "annotate", "inline_toolbar_side", allowed: InlineAreaVerticalSide.allCases.map(\.rawValue), mutations: &mutations) {
+      defaults.set($0, forKey: PreferencesKeys.annotateInlineToolbarSide)
+    }
     collectBool(&reader, "annotate", "redaction", "detect_credentials", mutations: &mutations) {
       defaults.set($0, forKey: PreferencesKeys.annotateRedactionDetectCredentials)
     }

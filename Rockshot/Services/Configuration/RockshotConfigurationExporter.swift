@@ -286,6 +286,16 @@ enum RockshotConfigurationExporter {
       defaults.string(forKey: PreferencesKeys.annotateMeasureAxis).flatMap(MeasureAxis.init(rawValue:))?.rawValue
         ?? MeasureAxis.both.rawValue
     )
+    writer.stringArray(
+      "toolbar_pinned_slots",
+      defaults.string(forKey: PreferencesKeys.annotateToolbarPinnedSlots)
+        .flatMap(AnnotateToolbarLayout.init(rawValue:))?.rawIDs ?? AnnotateToolbarLayout.default.rawIDs
+    )
+    writer.value(
+      "inline_toolbar_side",
+      defaults.string(forKey: PreferencesKeys.annotateInlineToolbarSide)
+        .flatMap(InlineAreaVerticalSide.init(rawValue:))?.rawValue ?? InlineAreaVerticalSide.above.rawValue
+    )
 
     writer.section("annotate.redaction")
     let redactionPolicy = AnnotateRedactionPolicy.load(from: defaults)

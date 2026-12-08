@@ -140,7 +140,7 @@ curl -fsSL https://raw.githubusercontent.com/joeseesun/rockshot/master/reset-per
 ### 4. 标注、丝绸背景美化与聊天隐私打码
 <img src="docs/assets/annotate-redact.webp" width="760" alt="一键聊天打码与磨砂骨架块" />
 
-- **完整标注与开源字体**：箭头、矩形、椭圆、文字、递增序号、画笔、像素马赛克、聚光灯、水印及常用评审贴纸（`Approved`、`LGTM`、`Bug` 及中文状态签）；内置**霞鹜文楷、思源宋体、思源黑体、得意黑、Caveat、JetBrains Mono** 六款开源字体，画布预览与最终导出共用同一渲染管线，严格所见即所得。
+- **完整标注、自定义工具栏与开源字体**：箭头、矩形、椭圆、文字、递增序号、画笔、像素马赛克、聚光灯、水印及常用评审贴纸（`Approved`、`LGTM`、`Bug` 及中文状态签）；支持通过 `...` 菜单末尾、工具栏右键或设置自定义工具栏显隐与拖拽排序（隐藏工具仍保留单键快捷键），`⇧⌘7` 截图并标注工具条支持选区上方 / 下方可选；内置**霞鹜文楷、思源宋体、思源黑体、得意黑、Caveat、JetBrains Mono** 六款开源字体，画布预览与最终导出共用同一渲染管线，严格所见即所得。
 - **丝绸流体渐变与窗口外框**：内置 25 款丝绸流体渐变、桌面壁纸与纯色背景；「自动」配色从截图主色提取渐变，「自动平衡」智能均分四边视觉留白；支持套上 **macOS 亮/暗色**或 **Arc 极简**窗口顶栏外框，并可保存个人样式预设。
 - **一键聊天打码**：自动识别微信、飞书、Slack 等聊天截图中的**头像、昵称与群名**一键成组打码，精准避开时间戳与聊天正文；提供「磨砂骨架屏」样式，告别杂乱马赛克。
 - **原位改字（In-place Text Edit）**：双击截图内原有文字即可直接修改——本机 OCR 自动擦除原字背景，并匹配 Mac 上最接近的字重与字体原位重写。
@@ -340,7 +340,7 @@ Most of the time, the screenshot you just took and the snippet of code, URL, or 
 - **Smart Intents, Capture Guardrails & Copy for AI**: Inline math evaluation, tracking-URL cleaner, API-key redaction, Unix timestamp/JWT decoder, and multi-space color workbench; **All / Light / Collect-only** capture modes, item & total storage MB quotas, automatic WeChat/Office companion-bitmap stripping, per-app image rules, and `≤1568px` AI downscaling.
 
 ### 4. Annotate, Silk Beautify & Chat Privacy Redaction
-- **Rich tools & open-source CJK/code typography**: Arrows, shapes, counters, highlighter, pixelate, spotlight, watermarks, review stickers (`Approved`, `LGTM`, `Bug`), and 6 bundled open-source fonts (**LXGW WenKai, Noto Serif SC, Noto Sans SC, Smiley Sans, Caveat, JetBrains Mono**) rendered identically on canvas and export.
+- **Rich tools, customizable toolbar & open-source typography**: Arrows, shapes, counters, highlighter, pixelate, spotlight, watermarks, and review stickers (`Approved`, `LGTM`, `Bug`); customize which tools stay pinned on the toolbar or tuck into `...` via drag-and-drop (hidden tools keep their single-key shortcuts), and choose above or below placement for the `⇧⌘7` Capture Markup toolbar; 6 bundled open-source fonts (**LXGW WenKai, Noto Serif SC, Noto Sans SC, Smiley Sans, Caveat, JetBrains Mono**) rendered identically on canvas and export.
 - **25 Silk-flow gradients & Window Frames**: Auto-extract palette colors from your capture, balance four-side visual margins automatically, add **macOS Light/Dark** or **Arc Minimal** window title bars, and save reusable style presets.
 - **One-click Chat Redaction**: Automatically detects avatars, display names, and group titles in chat screenshots and covers them with clean **frosted skeleton blocks** while leaving timestamps and message text untouched.
 - **Edit Text in Place**: Erase original words in a screenshot via on-device OCR and rewrite them in the closest font family and weight installed on your Mac.

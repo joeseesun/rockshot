@@ -322,6 +322,8 @@ crop_snap_to_edges = true
 highlighter_text_snapping = true
 measure_unit = "points"
 measure_axis = "both"
+toolbar_pinned_slots = ["family.shape", "family.line", "family.text", "family.redact", "family.spotlight", "family.counter", "family.draw"]  # editor toolbar slots in order; others go to More (tool.stamp, tool.measure, tool.magnifier, tool.watermark)
+inline_toolbar_side = "above"  # Capture Markup toolbar: "above" | "below" the selection, falls back when there is no room
 
 [annotate.ai]
 provider = "automatic"

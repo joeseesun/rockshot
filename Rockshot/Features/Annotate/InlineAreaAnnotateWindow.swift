@@ -7,7 +7,8 @@
 //  [INPUT]: 依赖 AnnotateState（与编辑器共用的标注状态与 quickProperties 绑定）、InlineAreaAnnotateSession、
 //           AnnotateTextFontMenu、BlurStyleGlyphView、BlurOverflowMenuButton 与 ChatPrivacyGlyphView
 //  [OUTPUT]: 提供 InlineAreaAnnotateCoordinator 与选区内标注面板（工具条、属性条、动作栏）
-//  [POS]: 截图选区内直接标注的界面层。属性条与编辑器浮动检查器读同一组 state 绑定，行为一致
+//  [POS]: 截图选区内直接标注的界面层。属性条与编辑器浮动检查器读同一组 state 绑定，行为一致。
+//         工具条先放在用户偏好的一侧（annotateInlineToolbarSide），放不下再换另一侧
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -236,6 +237,8 @@ private struct InlineAreaAnnotateRootView: View {
   /// whether this will resolve as a click (select the window) or a drag (manual region
   /// selection) — mirrors plain area screenshot's `pendingWindowDetectionStartPoint`.
   @State private var pendingWindowSelectionStart: CGPoint?
+  @AppStorage(PreferencesKeys.annotateInlineToolbarSide)
+  private var preferredToolbarSide = InlineAreaVerticalSide.above
   private let windowDetectionDragThreshold: CGFloat = 4.0
 
   var body: some View {
@@ -275,7 +278,11 @@ private struct InlineAreaAnnotateRootView: View {
 
         if let desktopRect, let viewportRect {
           if session.phase == .annotating {
-            annotateSurface(rect: viewportRect, usesBackdropPreview: isSelectionPreviewing)
+            annotateSurface(
+              rect: viewportRect,
+              usesBackdropPreview: isSelectionPreviewing,
+              hostsTextEditor: session.textEditorDisplayID(for: desktopRect) == display.displayID
+            )
             if session.isMoveModifierActive, !session.isIntelligenceBusy {
               spaceMoveHitArea(rect: viewportRect, desktopRect: desktopRect)
             }
@@ -479,7 +486,7 @@ private struct InlineAreaAnnotateRootView: View {
     .frame(width: size.width, height: size.height)
   }
 
-  private func annotateSurface(rect: CGRect, usesBackdropPreview: Bool) -> some View {
+  private func annotateSurface(rect: CGRect, usesBackdropPreview: Bool, hostsTextEditor: Bool) -> some View {
     let imageSize = session.state.sourceImage?.size ?? rect.size
     let displayScale = max(rect.width / max(imageSize.width, 1), 0.0001)
 
@@ -498,7 +505,7 @@ private struct InlineAreaAnnotateRootView: View {
       )
       .frame(width: rect.width, height: rect.height)
 
-      if session.state.editingTextAnnotationId != nil {
+      if hostsTextEditor, session.state.editingTextAnnotationId != nil {
         TextEditOverlay(
           state: session.state,
           scale: displayScale,
@@ -800,7 +807,8 @@ private struct InlineAreaAnnotateRootView: View {
       containerSize: containerSize,
       showsProperties: showsProperties,
       propertiesContentWidth: propertiesContentWidth,
-      controlInsets: controlInsets
+      controlInsets: controlInsets,
+      preferredSide: preferredToolbarSide
     )
   }
 
@@ -1024,9 +1032,12 @@ struct InlineAreaControlInsets: Equatable {
   }
 }
 
-enum InlineAreaVerticalSide {
+/// Side of the selection the controls sit on. Raw values persist the user's preferred side.
+enum InlineAreaVerticalSide: String, CaseIterable {
   case above
   case below
+
+  var opposite: InlineAreaVerticalSide { self == .above ? .below : .above }
 }
 
 private enum InlineAreaResizeHandle: CaseIterable, Identifiable {
@@ -1354,7 +1365,8 @@ enum InlineAreaControlGeometry {
     containerSize: CGSize,
     showsProperties: Bool,
     propertiesContentWidth: CGFloat,
-    controlInsets: InlineAreaControlInsets
+    controlInsets: InlineAreaControlInsets,
+    preferredSide: InlineAreaVerticalSide = .above
   ) -> InlineAreaControlPlacement {
     let toolbarWidth = controlDeckWidth(
       for: containerSize,
@@ -1381,6 +1393,7 @@ enum InlineAreaControlGeometry {
     )
     let verticalSide = preferredVerticalSide(
       for: rect,
+      preferredSide: preferredSide,
       containerSize: containerSize,
       showsProperties: showsProperties,
       controlInsets: controlInsets
@@ -1523,8 +1536,11 @@ enum InlineAreaControlGeometry {
     return clamped(preferredX, min: minX, max: maxX)
   }
 
+  /// The user's preferred side wins when the controls fit there, then the other side; with no
+  /// room on either, fall back to whichever side has more space.
   private static func preferredVerticalSide(
     for rect: CGRect,
+    preferredSide: InlineAreaVerticalSide,
     containerSize: CGSize,
     showsProperties: Bool,
     controlInsets: InlineAreaControlInsets
@@ -1532,12 +1548,15 @@ enum InlineAreaControlGeometry {
     let reservedHeight = InlineAreaLayout.reservedControlHeight(showsProperties: showsProperties)
     let aboveSpace = spaceAbove(rect, controlInsets: controlInsets)
     let belowSpace = spaceBelow(rect, containerSize: containerSize, controlInsets: controlInsets)
-
-    if aboveSpace >= reservedHeight {
-      return .above
+    let fits = { (side: InlineAreaVerticalSide) in
+      (side == .above ? aboveSpace : belowSpace) >= reservedHeight
     }
-    if belowSpace >= reservedHeight {
-      return .below
+
+    if fits(preferredSide) {
+      return preferredSide
+    }
+    if fits(preferredSide.opposite) {
+      return preferredSide.opposite
     }
     if rect.minY <= controlInsets.controlTopPadding + InlineAreaLayout.selectionGap {
       return .below

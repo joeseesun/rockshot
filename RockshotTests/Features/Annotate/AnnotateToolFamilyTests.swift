@@ -2,7 +2,7 @@
 //  AnnotateToolFamilyTests.swift
 //  RockshotTests
 //
-//  [INPUT]: 依赖 Rockshot 的 AnnotateToolFamily、AnnotationToolType、AnnotateToolbarCollapsibleItem
+//  [INPUT]: 依赖 Rockshot 的 AnnotateToolFamily、AnnotationToolType、AnnotateToolbarLayout
 //  [OUTPUT]: 验证工具家族的覆盖、互斥与「上次用过的变体」选择规则
 //  [POS]: 工具栏分组模型的单元测试
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -43,14 +43,13 @@ final class AnnotateToolFamilyTests: XCTestCase {
     XCTAssertEqual(AnnotateToolFamily.redact.representative(selected: .text, remembered: "gone"), .blur)
   }
 
-  @MainActor
   func testToolbarSlotsKeepMosaicAndSpotlightSeparate() {
-    // 马赛克与聚光灯独立占位：标准槽位为 7 个家族槽位。
-    XCTAssertEqual(AnnotateToolbarCollapsibleItem.standardItems.count, 7)
+    // 马赛克与聚光灯独立占位：默认钉住 7 个家族槽位，进阶工具在「更多」。
+    XCTAssertEqual(AnnotateToolbarLayout.default.pinned.count, 7)
     XCTAssertEqual(AnnotateToolFamily.redact.tools, [.blur])
     XCTAssertEqual(AnnotateToolFamily.spotlight.tools, [.spotlight])
     XCTAssertEqual(
-      AnnotateToolbarCollapsibleItem.advancedItems.flatMap(\.tools),
+      AnnotateToolbarLayout.default.overflow.flatMap(\.tools),
       AnnotationToolType.advancedTools
     )
   }

@@ -59,6 +59,40 @@ final class InlineAreaAnnotateSessionTests: XCTestCase {
     XCTAssertEqual(back.height, screen.height, accuracy: 0.001)
   }
 
+  // MARK: - text editor display
+
+  func testDisplayIDContaining_picksDisplayUnderTextAcrossTwoScreens() {
+    // Selection spans two side-by-side displays; image is 1000x400, selection is 1000x400 at x=500.
+    let frames: [(CGDirectDisplayID, CGRect)] = [
+      (1, CGRect(x: 0, y: 0, width: 1000, height: 1000)),
+      (2, CGRect(x: 1000, y: 0, width: 1000, height: 1000)),
+    ]
+    let selection = CGRect(x: 500, y: 100, width: 1000, height: 400)
+    let size = CGSize(width: 1000, height: 400)
+    let leftText = CGRect(x: 100, y: 300, width: 80, height: 40)   // maps to x ≈ 640
+    let rightText = CGRect(x: 800, y: 20, width: 80, height: 40)   // maps to x ≈ 1340
+    XCTAssertEqual(InlineAreaAnnotateSession.displayID(
+      containing: leftText, imageSize: size, selectionRect: selection, displayFrames: frames), 1)
+    XCTAssertEqual(InlineAreaAnnotateSession.displayID(
+      containing: rightText, imageSize: size, selectionRect: selection, displayFrames: frames), 2)
+  }
+
+  func testDisplayIDContaining_flipsImageYIntoTopLeftDesktopSpace() {
+    // Stacked displays: 1 on top, 2 below. Image y is bottom-left, desktop-local y is top-left.
+    let frames: [(CGDirectDisplayID, CGRect)] = [
+      (1, CGRect(x: 0, y: 0, width: 1000, height: 500)),
+      (2, CGRect(x: 0, y: 500, width: 1000, height: 500)),
+    ]
+    let selection = CGRect(x: 0, y: 300, width: 1000, height: 400)
+    let size = CGSize(width: 1000, height: 400)
+    let nearImageTop = CGRect(x: 400, y: 350, width: 40, height: 20)   // high image y = top on screen
+    let nearImageBottom = CGRect(x: 400, y: 10, width: 40, height: 20)
+    XCTAssertEqual(InlineAreaAnnotateSession.displayID(
+      containing: nearImageTop, imageSize: size, selectionRect: selection, displayFrames: frames), 1)
+    XCTAssertEqual(InlineAreaAnnotateSession.displayID(
+      containing: nearImageBottom, imageSize: size, selectionRect: selection, displayFrames: frames), 2)
+  }
+
   // MARK: - displayIDsIntersecting
 
   func testDisplayIDsIntersecting_findsIntersecting() {

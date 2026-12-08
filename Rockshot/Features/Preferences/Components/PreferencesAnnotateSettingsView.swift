@@ -2,7 +2,10 @@
 //  PreferencesAnnotateSettingsView.swift
 //  Rockshot
 //
-//  Annotate preferences tab for editor behavior settings.
+//  [INPUT]: 依赖 PreferencesKeys 的标注偏好键；依赖 AnnotateToolbarCustomizeSheet 与 InlineAreaVerticalSide
+//  [OUTPUT]: 提供 AnnotateSettingsView（偏好设置「标注」页）
+//  [POS]: 标注编辑器行为的设置页。工具分组里可打开工具栏自定义面板、选择截图并标注工具条的位置
+//  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
 import SwiftUI
@@ -30,6 +33,9 @@ struct AnnotateSettingsView: View {
   @AppStorage(PreferencesKeys.annotateShowsAIDock) private var annotateShowsAIDock = false
   @AppStorage(PreferencesKeys.annotateShowsModeSwitcher) private var annotateShowsModeSwitcher = false
   @AppStorage(PreferencesKeys.annotateShowsSidebarOnOpen) private var annotateShowsSidebarOnOpen = true
+  @AppStorage(PreferencesKeys.annotateInlineToolbarSide)
+  private var inlineToolbarSide = InlineAreaVerticalSide.above
+  @State private var isCustomizingToolbar = false
 
   @AppStorage(PreferencesKeys.annotateRedactionDetectCredentials) private var redactCredentials = true
   @AppStorage(PreferencesKeys.annotateRedactionDetectPhone) private var redactPhone = true
@@ -182,6 +188,27 @@ struct AnnotateSettingsView: View {
         }
 
         SettingRow(
+          title: L10n.PreferencesAnnotate.toolbarLayoutTitle,
+          description: L10n.PreferencesAnnotate.toolbarLayoutDescription
+        ) {
+          Button(L10n.PreferencesAnnotate.toolbarLayoutButton) { isCustomizingToolbar = true }
+        }
+
+        SettingRow(
+          title: L10n.PreferencesAnnotate.inlineToolbarSideTitle,
+          description: L10n.PreferencesAnnotate.inlineToolbarSideDescription
+        ) {
+          Picker("", selection: $inlineToolbarSide) {
+            Text(L10n.PreferencesAnnotate.inlineToolbarSideAbove).tag(InlineAreaVerticalSide.above)
+            Text(L10n.PreferencesAnnotate.inlineToolbarSideBelow).tag(InlineAreaVerticalSide.below)
+          }
+          .labelsHidden()
+          .pickerStyle(.menu)
+          .fixedSize()
+          .frame(width: 180, alignment: .trailing)
+        }
+
+        SettingRow(
           title: L10n.PreferencesAnnotate.closeAfterDragTitle,
           description: L10n.PreferencesAnnotate.closeAfterDragDescription
         ) {
@@ -285,6 +312,9 @@ struct AnnotateSettingsView: View {
           .disabled(annotateCloseAfterDrag)
         }
       }
+    }
+    .sheet(isPresented: $isCustomizingToolbar) {
+      AnnotateToolbarCustomizeSheet()
     }
   }
 }
