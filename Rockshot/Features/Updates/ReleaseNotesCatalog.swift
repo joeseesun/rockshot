@@ -3,8 +3,8 @@
 //  Rockshot
 //
 //  [INPUT]: Bundle Info.plist、appcast.xml（本地缓存或远端 SUFeedURL）、UserDefaults（lastSeenAppVersion）
-//  [OUTPUT]: ReleaseNoteEntry、SnapzyEvolutionGroup、ReleaseNotesCatalog（解析 appcast、内置日志与升级提示决策）
-//  [POS]: Features/Updates 的更新说明与项目演进数据源，供 ReleaseNotesWindowController、UpdaterManager 与关于页读取
+//  [OUTPUT]: ReleaseNoteEntry、ReleaseNotesCatalog（解析 appcast、内置日志、升级提示决策、上游与 README 谱系链接）
+//  [POS]: Features/Updates 的更新说明数据源，供 ReleaseNotesWindowController、UpdaterManager 与关于页读取
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -18,14 +18,6 @@ nonisolated struct ReleaseNoteEntry: Identifiable, Equatable, Sendable {
   let highlights: [String]
 
   var id: String { "\(version)-\(build)" }
-}
-
-nonisolated struct SnapzyEvolutionGroup: Identifiable, Equatable, Sendable {
-  let id: String
-  let symbol: String
-  let title: String
-  let summary: String
-  let items: [String]
 }
 
 enum ReleaseNotesCatalog {
@@ -61,6 +53,19 @@ enum ReleaseNotesCatalog {
   // ============================================================
 
   nonisolated static let bundledEntries: [ReleaseNoteEntry] = [
+    ReleaseNoteEntry(
+      version: "2.7.0",
+      build: "260",
+      date: "2026-12-07",
+      headline: "Bob 式悬浮截图翻译 · 38 套云端与本机模型 · 浏览器一键授权",
+      highlights: [
+        "Bob 式截图翻译（⌥⇧2）：框选即弹悬浮译文卡，点窗外自动收起，⌘P 钉住、⌘R 重截、⌘↩ 复制并关闭；快速访问卡片、钉图（T）与剪贴板右键也能直接翻译。",
+        "中英自动双向互译：中文译英文、外文译中文；支持 PDF 断行合并（⌘⇧J）、自然人声朗读译文与多服务并排对照。",
+        "38 套云端与本机模型：词元跳动、硅基流动、OpenRouter、DeepSeek、OpenAI、Claude、Gemini、Kimi、GLM、通义、豆包，以及 Magpie、Ollama、LM Studio 等本机免 Key 服务。",
+        "浏览器一键授权：词元跳动、OpenRouter 一键取回 Key；Codex 与 ChatGPT 账号登录免填 Key；本机 Magpie / Ollama 在线自动亮绿点并带出模型。",
+        "「AI 与翻译」拆为截图翻译、AI 模型、语音字幕三栏，首屏只留核心选项；修复截图翻译漏字与长段落截断。"
+      ]
+    ),
     ReleaseNoteEntry(
       version: "2.5.0",
       build: "255",
@@ -119,70 +124,8 @@ enum ReleaseNotesCatalog {
     ),
   ]
 
-  // ============================================================
-  // MARK: - 相对开源项目 Snapzy 的演进与新增能力清单
-  // ============================================================
-
   nonisolated static let snapzyRepositoryURL = "https://github.com/duongductrong/Snapzy"
-
-  nonisolated static let evolutionGroups: [SnapzyEvolutionGroup] = [
-    SnapzyEvolutionGroup(
-      id: "clipboard-fusion",
-      symbol: "doc.on.clipboard",
-      title: "截图管理 + 剪贴板历史深度合一",
-      summary: "Snapzy 仅管理截图；Rockshot 内置完整剪贴板数据库与磁盘载荷仓，截图天然就是一条剪贴记录。",
-      items: [
-        "支持文本、代码、链接、颜色、富文本、图片、音视频与多类办公文档分类筛选及批量管理",
-        "连续粘贴栈 / 实时收集篮（FIFO / LIFO 浮动胶囊）与斜杠智能令牌搜索（/shot /img /code /fav >1000）",
-        "高帧率图片灯箱、内联音视频播放、微信等跨容器图片缩略图自愈、AI 优化图（≤1568px）与 Markdown 复制"
-      ]
-    ),
-    SnapzyEvolutionGroup(
-      id: "composer-annotate",
-      symbol: "paintbrush.pointed",
-      title: "长图切片工作室与超越级标注引擎",
-      summary: "从基础画框打码升级为面向创作者与产品文档的出版级视觉工作室。",
-      items: [
-        "长图切片与 Bento 工作室：3:4（小红书）/ 4:5 / 1:1 零断行语义切图，前后对比、Bento 网格与步骤流拼图",
-        "无损原位改字：Vision OCR 识别 + 边缘插值净版抹除底字 + 全机字体两阶段「以字比字」光学匹配",
-        "一键聊天隐私打码（自动遮盖头像、群名与昵称，保留正文与时间戳）、磨砂骨架屏打码、圆角焦点放大卡片",
-        "丝绸流体自动取色背景、自动视觉平衡、边缘采样内补边与 macOS / Arc 窗口顶栏"
-      ]
-    ),
-    SnapzyEvolutionGroup(
-      id: "ocr-pin",
-      symbol: "viewfinder",
-      title: "结构化表格/代码 OCR 与超级钉图",
-      summary: "不止识别纯文本，直接还原二维表格结构与代码缩进；钉图升级为交互式临摹参考台。",
-      items: [
-        "结构化 OCR：自动识别二维表格（一键复制为 Excel / 飞书表格 HTML+TSV、Markdown 或 CSV）与去行号代码块",
-        "超级钉图：幽灵半透明鼠标穿透临摹（⌥ 键临时显形）、25%–400% 滚轮缩放、≥300% 像素网格、边缘磁吸折叠",
-        "滚动长截图升级：毛玻璃吸顶栏结构边缘检测与右下悬浮按钮自动剔除"
-      ]
-    ),
-    SnapzyEvolutionGroup(
-      id: "recording-video",
-      symbol: "video",
-      title: "零翻车录屏、物理弹簧运镜与双语字幕",
-      summary: "覆盖录前防呆、录中重来、录后自动运镜与本地语音双语字幕全链路。",
-      items: [
-        "零翻车录屏：默认开启麦克风与 Studio 轨、录前实时试音电平、5 秒静音提醒、⌘⇧R 一键重录、壁纸遮罩秒隐桌面图标",
-        "大片级运镜：解析二阶弹簧运镜、点击锚定丝滑光标轨迹、平移+缩放耦合动态模糊与同款背景美化面板",
-        "SubCast 同源字幕系统：四套视觉预设、霞鹜文楷等开源中文字体、主副双语层级、本地 Qwen3-ASR 与无阻塞翻译"
-      ]
-    ),
-    SnapzyEvolutionGroup(
-      id: "ai-cli-platform",
-      symbol: "terminal",
-      title: "AI 直连、无头 CLI 教程引擎与丝滑跨平台体验",
-      summary: "让截图与 AI Agent 无缝互通，同时彻底重做小白安装、设置性能与跨平台支持。",
-      items: [
-        "截图一键发送到 AI：支持一键送入 Claude、ChatGPT、Antigravity、Cursor、Cherry Studio 及本机 Agent CLI",
-        "无头 CLI 增强：免密软链 `~/.local/bin/rockshot`，支持抗遮挡抓窗、`measure` 像素测量、`annotate` 无头美化与步骤打标",
-        "小白零卡点引导与高性能设置页：一键移入应用程序、一键接管 ⌘⇧3/4/5、拖拽授权、SubCast 风格瞬开设置页、无打扰增量更新，并提供独立 Windows 版"
-      ]
-    ),
-  ]
+  nonisolated static let snapzyLineageReadmeURL = "https://github.com/joeseesun/rockshot#与开源项目-snapzy-的关系及新增能力"
 
   // ============================================================
   // MARK: - Appcast XML 解析与在线热同步

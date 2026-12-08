@@ -62,7 +62,7 @@ struct AboutSettingsView: View {
 
       HStack(spacing: 8) {
         Button("更新说明") {
-          ReleaseNotesWindowController.shared.show(section: .changelog)
+          ReleaseNotesWindowController.shared.show()
         }
         .buttonStyle(.bordered)
         updateButton
@@ -204,13 +204,7 @@ struct AboutSettingsView: View {
       AboutLink(title: "GitHub", url: "https://github.com/joeseesun/rockshot")
       AboutLink(title: L10n.PreferencesShell.linkFeedback, url: "https://github.com/joeseesun/rockshot/issues/new")
       AboutLink(title: "X @vista8", url: "https://x.com/vista8")
-      Button {
-        ReleaseNotesWindowController.shared.show(section: .snapzyEvolution)
-      } label: {
-        Text("开源致谢与演进")
-          .foregroundStyle(.secondary)
-      }
-      .buttonStyle(.plain)
+      AboutLink(title: "开源致谢与演进", url: ReleaseNotesCatalog.snapzyLineageReadmeURL)
       Spacer(minLength: 0)
     }
     .font(.system(size: 12))

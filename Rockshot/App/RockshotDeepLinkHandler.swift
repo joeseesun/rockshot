@@ -178,7 +178,11 @@ struct RockshotDeepLinkHandler {
     case .openSettings(let tab):
       AppStatusBarController.shared.openPreferencesWindow(tab: tab)
     case .openReleaseNotes(let evolution):
-      ReleaseNotesWindowController.shared.show(section: evolution ? .snapzyEvolution : .changelog)
+      if evolution, let lineage = URL(string: ReleaseNotesCatalog.snapzyLineageReadmeURL) {
+        NSWorkspace.shared.open(lineage)
+      } else {
+        ReleaseNotesWindowController.shared.show()
+      }
     case .runAutomation(let ref):
       runAutomation(ref, url: url)
     case .importAutomation(let remote):

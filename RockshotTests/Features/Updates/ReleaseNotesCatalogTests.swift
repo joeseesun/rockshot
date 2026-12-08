@@ -81,9 +81,9 @@ final class ReleaseNotesCatalogTests: XCTestCase {
     XCTAssertTrue(parsed[0].highlights[0].contains(".delta"))
   }
 
-  func testBundledCatalog_containsCurrentVersionAndSnapzyEvolutionGroups() {
-    XCTAssertEqual(ReleaseNotesCatalog.bundledEntries.first?.version, "2.4.3")
-    XCTAssertGreaterThanOrEqual(ReleaseNotesCatalog.evolutionGroups.count, 5)
+  func testBundledCatalog_containsCurrentVersionAndUpstreamLinks() {
+    XCTAssertEqual(ReleaseNotesCatalog.bundledEntries.first?.version, ReleaseNotesCatalog.currentShortVersion)
+    XCTAssertTrue(ReleaseNotesCatalog.snapzyLineageReadmeURL.hasPrefix("https://github.com/joeseesun/rockshot#"))
     XCTAssertEqual(ReleaseNotesCatalog.snapzyRepositoryURL, "https://github.com/duongductrong/Snapzy")
   }
 }

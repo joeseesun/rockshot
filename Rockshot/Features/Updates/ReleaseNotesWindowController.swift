@@ -4,7 +4,7 @@
 //
 //  [INPUT]: ReleaseNotesCatalog、PreferencesUpdateStatus、UpdaterManager
 //  [OUTPUT]: ReleaseNotesWindowController、ReleaseNotesView
-//  [POS]: Features/Updates 的自定义「版本更新说明与开源演进」窗口，升级后轻提示、菜单栏与关于页共用入口
+//  [POS]: Features/Updates 的自定义「版本更新说明」窗口，升级后轻提示、菜单栏与关于页共用入口；Snapzy 谱系说明只放在 GitHub README
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -15,21 +15,6 @@ import SwiftUI
 
 @MainActor
 final class ReleaseNotesViewModel: ObservableObject {
-  enum Section: String, CaseIterable, Identifiable {
-    case changelog
-    case snapzyEvolution
-
-    var id: String { rawValue }
-
-    var title: String {
-      switch self {
-      case .changelog: "版本更新说明"
-      case .snapzyEvolution: "与 Snapzy 的关系与新增能力"
-      }
-    }
-  }
-
-  @Published var selectedSection: Section = .changelog
   @Published private(set) var entries: [ReleaseNoteEntry] = ReleaseNotesCatalog.bundledEntries
   @Published private(set) var isRefreshing = false
 
@@ -67,10 +52,9 @@ final class ReleaseNotesWindowController: NSObject, NSWindowDelegate {
     super.init()
   }
 
-  func show(section: ReleaseNotesViewModel.Section = .changelog) {
+  func show() {
     let vm = viewModel ?? ReleaseNotesViewModel()
     viewModel = vm
-    vm.selectedSection = section
     vm.refreshFromFeedIfAvailable()
 
     let window = self.window ?? makeWindow(viewModel: vm)
@@ -94,7 +78,7 @@ final class ReleaseNotesWindowController: NSObject, NSWindowDelegate {
       backing: .buffered,
       defer: false
     )
-    window.title = "Rockshot · 更新说明与开源演进"
+    window.title = "Rockshot · 更新说明"
     window.minSize = NSSize(width: 540, height: 460)
     window.isReleasedWhenClosed = false
     window.titlebarAppearsTransparent = false
@@ -133,16 +117,8 @@ struct ReleaseNotesView: View {
       Divider()
       ScrollView {
         VStack(alignment: .leading, spacing: 14) {
-          switch viewModel.selectedSection {
-          case .changelog:
-            ForEach(Array(viewModel.entries.enumerated()), id: \.element.id) { index, entry in
-              ReleaseNoteCard(entry: entry, isLatest: index == 0)
-            }
-          case .snapzyEvolution:
-            provenanceBanner
-            ForEach(ReleaseNotesCatalog.evolutionGroups) { group in
-              EvolutionGroupCard(group: group)
-            }
+          ForEach(Array(viewModel.entries.enumerated()), id: \.element.id) { index, entry in
+            ReleaseNoteCard(entry: entry, isLatest: index == 0)
           }
         }
         .padding(20)
@@ -183,46 +159,9 @@ struct ReleaseNotesView: View {
         .controlSize(.small)
       }
 
-      Picker("", selection: $viewModel.selectedSection) {
-        ForEach(ReleaseNotesViewModel.Section.allCases) { section in
-          Text(section.title).tag(section)
-        }
-      }
-      .pickerStyle(.segmented)
-      .labelsHidden()
     }
     .padding(.horizontal, 20)
     .padding(.vertical, 16)
-  }
-
-  private var provenanceBanner: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 8) {
-        Image(systemName: "checkmark.seal.fill")
-          .foregroundStyle(Color.accentColor)
-        Text("开源致谢与谱系说明（BSD-3-Clause）")
-          .font(.system(size: 13, weight: .semibold))
-      }
-      Text("Rockshot 基于 Trong Duong Duc 开发的开源项目 Snapzy（BSD-3-Clause）深度演进而来，完整保留原作者版权声明。在此基础上，Rockshot 将「截图工作流」与「全功能剪贴板历史库」合二为一，并重写与新增了以下五大核心体系：")
-        .font(.system(size: 12))
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-
-      HStack(spacing: 14) {
-        if let upstream = URL(string: ReleaseNotesCatalog.snapzyRepositoryURL) {
-          Link("查看上游项目 Snapzy →", destination: upstream)
-            .font(.system(size: 12, weight: .medium))
-        }
-        if let website = URL(string: "https://rockshot.qiaomu.ai") {
-          Link("访问 Rockshot 官网 →", destination: website)
-            .font(.system(size: 12, weight: .medium))
-        }
-      }
-    }
-    .padding(14)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.accentColor.opacity(0.07)))
-    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.accentColor.opacity(0.18), lineWidth: 1))
   }
 
   private var footer: some View {
@@ -283,45 +222,6 @@ private struct ReleaseNoteCard: View {
             Text(item)
               .font(.system(size: 12))
               .foregroundStyle(.secondary)
-              .fixedSize(horizontal: false, vertical: true)
-          }
-        }
-      }
-    }
-    .padding(14)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
-    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.07), lineWidth: 1))
-  }
-}
-
-private struct EvolutionGroupCard: View {
-  let group: SnapzyEvolutionGroup
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 9) {
-      HStack(spacing: 8) {
-        Image(systemName: group.symbol)
-          .font(.system(size: 13, weight: .semibold))
-          .foregroundStyle(Color.accentColor)
-        Text(group.title)
-          .font(.system(size: 14, weight: .semibold))
-      }
-      Text(group.summary)
-        .font(.system(size: 12))
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-
-      VStack(alignment: .leading, spacing: 5) {
-        ForEach(group.items, id: \.self) { item in
-          HStack(alignment: .top, spacing: 8) {
-            Circle()
-              .fill(Color.primary.opacity(0.4))
-              .frame(width: 4.5, height: 4.5)
-              .padding(.top, 6)
-            Text(item)
-              .font(.system(size: 12))
-              .foregroundStyle(.primary.opacity(0.86))
               .fixedSize(horizontal: false, vertical: true)
           }
         }

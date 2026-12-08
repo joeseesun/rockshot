@@ -1318,7 +1318,7 @@ final class AppStatusBarController: ObservableObject {
     if PreferencesUpdateStatus.shared.hasUpdate {
       UpdaterManager.shared.checkForUpdates()
     } else {
-      ReleaseNotesWindowController.shared.show(section: .changelog)
+      ReleaseNotesWindowController.shared.show()
     }
   }
 

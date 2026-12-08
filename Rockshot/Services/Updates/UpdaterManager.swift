@@ -89,7 +89,7 @@ final class UpdaterManager: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverD
         variant: .regular,
         actionTitle: "查看更新说明",
         action: {
-          ReleaseNotesWindowController.shared.show(section: .changelog)
+          ReleaseNotesWindowController.shared.show()
         }
       )
     }
