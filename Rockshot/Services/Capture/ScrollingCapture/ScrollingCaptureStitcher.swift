@@ -360,6 +360,11 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
   private var trailingStaticWidth = 0
   private var mergeDirection: ScrollingCaptureMergeDirection = .unresolved
   private var cachedMergedImage: CGImage?
+  /// Committed slices already scaled to the preview width. Every commit
+  /// redraws the preview, and rescaling the whole capture each time made a
+  /// commit cost more the longer the capture grew.
+  private var previewSliceCache: [CGImage?] = []
+  private var previewSliceCacheWidth = 0
   private var lastMatch: Match?
   private var matchNotFoundCount = 0
   /// First row of `lastRaster` that belongs to the output but is not committed
@@ -438,6 +443,7 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
     baseRaster = raster
     lastRaster = raster
     contentSlices = [ContentSlice(raster: raster, startRow: 0, rowCount: raster.height)]
+    previewSliceCache.removeAll()
     headerHeight = 0
     footerHeight = 0
     leadingStaticWidth = 0
@@ -1015,16 +1021,27 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
       return context.makeImage()
     }
 
+    let cacheWidth = max(1, min(safeMaxPixelWidth, baseRaster.width))
+    if cacheWidth != previewSliceCacheWidth {
+      previewSliceCache.removeAll()
+      previewSliceCacheWidth = cacheWidth
+    }
     var destinationRow = 0
-    for slice in renderedSlices {
-      guard
-        let sliceImage = slice.raster.makeCroppedCGImage(
-          xStart: 0,
-          xEnd: slice.raster.width,
-          startRow: slice.startRow,
-          rowCount: slice.rowCount
-        )
-      else {
+    for (index, slice) in renderedSlices.enumerated() {
+      let sliceImage: CGImage?
+      if index < contentSlices.count {
+        if index >= previewSliceCache.count {
+          previewSliceCache.append(contentsOf: Array(repeating: nil, count: index - previewSliceCache.count + 1))
+        }
+        if previewSliceCache[index] == nil {
+          previewSliceCache[index] = makeScaledSliceImage(slice, width: cacheWidth)
+        }
+        sliceImage = previewSliceCache[index]
+      } else {
+        // The tail and footer are redrawn from the newest frame on every commit.
+        sliceImage = makeScaledSliceImage(slice, width: cacheWidth)
+      }
+      guard let sliceImage else {
         destinationRow += slice.rowCount
         continue
       }
@@ -1073,6 +1090,33 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
     }
 
     return context.makeImage()
+  }
+
+  private func makeScaledSliceImage(_ slice: ContentSlice, width: Int) -> CGImage? {
+    guard
+      let fullImage = slice.raster.makeCroppedCGImage(
+        xStart: 0,
+        xEnd: slice.raster.width,
+        startRow: slice.startRow,
+        rowCount: slice.rowCount
+      )
+    else { return nil }
+    guard width < fullImage.width else { return fullImage }
+    let height = max(1, Int((Double(slice.rowCount) * Double(width) / Double(fullImage.width)).rounded()))
+    guard
+      let context = CGContext(
+        data: nil,
+        width: width,
+        height: height,
+        bitsPerComponent: 8,
+        bytesPerRow: width * 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+      )
+    else { return fullImage }
+    context.interpolationQuality = .medium
+    context.draw(fullImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+    return context.makeImage() ?? fullImage
   }
 
   private func drawPreviewStaticSidebarBand(
@@ -1182,6 +1226,7 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
     let tailStart = contentBottom - min(edgeClearance, contentHeight - 1)
     tailStartRow = tailStart
     contentSlices = [ContentSlice(raster: baseRaster, startRow: 0, rowCount: tailStart)]
+    previewSliceCache.removeAll()
   }
 
   /// Committed slices, then the uncommitted tail and the footer band, both

@@ -151,6 +151,68 @@ final class ScrollingCaptureStitcherTests: XCTestCase {
     XCTAssertNil(stitcher.previewImage(maxPixelWidth: 200, maxPixelHeight: 200))
   }
 
+  func testPreviewImage_tracksStitchedResultAcrossAppends() throws {
+    let stitcher = ScrollingCaptureStitcher()
+    _ = stitcher.start(with: try XCTUnwrap(
+      TestImageFactory.repeatedScrollingFrame(width: 240, height: 360, logicalYOffset: 0)
+    ))
+    for offset in stride(from: 80, through: 640, by: 80) {
+      let frame = try XCTUnwrap(TestImageFactory.repeatedScrollingFrame(width: 240, height: 360, logicalYOffset: offset))
+      let update = try XCTUnwrap(stitcher.append(frame, maxOutputHeight: 10_000,
+        expectedSignedDeltaPixels: -80, renderMergedImage: false))
+      guard case .appended = update.outcome else {
+        return XCTFail("Expected an append at offset \(offset), got \(update.outcome)")
+      }
+      // Previews first: once the merged image is cached, previews draw from it.
+      let bounds = [(120, 10_000), (240, 300)]
+      let previews = try bounds.map { try XCTUnwrap(stitcher.previewImage(maxPixelWidth: $0.0, maxPixelHeight: $0.1)) }
+      let merged = try XCTUnwrap(stitcher.mergedImage())
+      for (preview, (maxWidth, maxHeight)) in zip(previews, bounds) {
+        // Compared coarsely: the preview is resampled twice, which moves the
+        // test pattern's single-pixel detail but not what the rows show.
+        let (width, height) = (max(1, preview.width / 6), max(1, preview.height / 6))
+        let coarsePreview = try XCTUnwrap(Self.scaled(preview, width: width, height: height))
+        let reference = try XCTUnwrap(Self.scaled(merged, width: width, height: height))
+        XCTAssertLessThan(
+          Self.meanAbsoluteDifference(coarsePreview, reference), 6,
+          "Preview at offset \(offset) (\(maxWidth)x\(maxHeight)) must show the stitched result"
+        )
+      }
+    }
+  }
+
+  private static func rgba(_ image: CGImage, width: Int, height: Int) -> [UInt8]? {
+    var pixels = [UInt8](repeating: 0, count: width * height * 4)
+    let drew = pixels.withUnsafeMutableBytes { buffer -> Bool in
+      guard let context = CGContext(
+        data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+        bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+      ) else { return false }
+      context.interpolationQuality = .medium
+      context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+      return true
+    }
+    return drew ? pixels : nil
+  }
+
+  private static func scaled(_ image: CGImage, width: Int, height: Int) -> CGImage? {
+    guard let pixels = rgba(image, width: width, height: height),
+          let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
+    return CGImage(
+      width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+      space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+      provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+    )
+  }
+
+  private static func meanAbsoluteDifference(_ lhs: CGImage, _ rhs: CGImage) -> Double {
+    guard let a = rgba(lhs, width: lhs.width, height: lhs.height),
+          let b = rgba(rhs, width: lhs.width, height: lhs.height) else { return .infinity }
+    return Double(zip(a, b).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }) / Double(a.count)
+  }
+
   // MARK: - append with shifted content (integration)
 
   func testAppend_shiftedContent_appendsOrFailsAlignment() {

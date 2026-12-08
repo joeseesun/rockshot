@@ -72,15 +72,6 @@ enum ScrollingCapturePreviewTruthState: Equatable {
       return L10n.ScrollingCapture.badgeSaving
     }
   }
-
-  var prefersLiveViewport: Bool {
-    switch self {
-    case .liveSynced, .liveAhead:
-      return true
-    default:
-      return false
-    }
-  }
 }
 
 enum ScrollingCaptureSelectionGuidanceTone {
@@ -306,12 +297,14 @@ enum ScrollingCaptureAutoScrollPolicy {
   // on tall selections, retaining the existing viewport overlap bound.
   static let wheelDeltaY: Int32 = -8
   static let tickIntervalNanoseconds: UInt64 = 16_000_000
-  // A short step followed by a real pause: the page is given time to finish
-  // scrolling, settle its animations and redraw whatever it fades near the
-  // bottom edge, and each step leaves most of the viewport overlapping the last
-  // one, which is what alignment has to work with. Long steps on a page with
-  // large flat areas leave too little in common to match.
-  static let settleNanoseconds: UInt64 = 300_000_000
+  // Short steps keep most of the viewport overlapping the last one, which is
+  // what alignment has to work with; long steps on a page with large flat
+  // areas leave too little in common to match. Whether the page has finished
+  // scrolling is decided by watching its frames go quiet
+  // (ScrollingCaptureFrameStability), not by a fixed pause: a 300ms pause on
+  // every step stopped the page for longer than it moved, and the capture
+  // advanced in visible jerks. This only lets the last tick reach the page.
+  static let settleNanoseconds: UInt64 = 50_000_000
   static let retrySettleNanoseconds: UInt64 = 450_000_000
   static let pausedIntervalNanoseconds: UInt64 = 150_000_000
   static let freshFrameTimeoutNanoseconds: UInt64 = 600_000_000
@@ -447,8 +440,6 @@ final class ScrollingCaptureSessionModel: ObservableObject {
   @Published var livePreviewImage: CGImage?
   @Published var isUsingLivePreview = false
   @Published var previewTruthState: ScrollingCapturePreviewTruthState = .ready
-  @Published var previewCommitLagMs = 0
-  @Published var pendingCommitCount = 0
   @Published var acceptedFrameCount = 0
   @Published var stitchedPixelHeight = 0
   @Published var isAutoScrolling = false
@@ -458,9 +449,11 @@ final class ScrollingCaptureSessionModel: ObservableObject {
     self.selectedRect = selectedRect
   }
 
+  // Every assignment to a @Published property redraws the HUD and preview,
+  // even an equal one, so unchanged values are not written back.
   func setStatus(_ text: String, guidance: ScrollingCaptureSelectionGuidanceKind) {
-    statusText = text
-    guidanceKind = guidance
+    if statusText != text { statusText = text }
+    if guidanceKind != guidance { guidanceKind = guidance }
   }
 
   var selectionSummary: String {
@@ -489,13 +482,6 @@ final class ScrollingCaptureSessionModel: ObservableObject {
       acceptedFrameCount: acceptedFrameCount,
       isAutoScrolling: isAutoScrolling
     )
-  }
-
-  var isShowingLiveViewport: Bool {
-    phase == .capturing
-      && previewImage == nil
-      && previewTruthState.prefersLiveViewport
-      && livePreviewImage != nil
   }
 
   var activePreviewImage: CGImage? {

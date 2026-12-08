@@ -555,7 +555,14 @@ final class ScrollingCaptureCoordinator {
     settledAutoScrollFrame = nil
     settledAutoScrollStill = nil
     let timeout = Double(ScrollingCaptureAutoScrollPolicy.freshFrameTimeoutNanoseconds) / 1_000_000_000
-    let deadline = ProcessInfo.processInfo.systemUptime + (liveFrameSource == nil ? 0 : timeout)
+    // Counted from the last wheel tick, so a retry's longer settle is part of
+    // the wait rather than added to it: at the end of a page no frame arrives,
+    // and each of the end-of-page confirmations sat out both in full.
+    let lastEventAt = autoScrollController.activeStep?.lastSyntheticEventAt
+      ?? ProcessInfo.processInfo.systemUptime
+    let deadline = liveFrameSource == nil
+      ? ProcessInfo.processInfo.systemUptime
+      : max(lastEventAt + timeout, ProcessInfo.processInfo.systemUptime + 0.1)
     var stability = ScrollingCaptureFrameStability()
     var lastCountedSequence: Int?
     while ProcessInfo.processInfo.systemUptime < deadline, !Task.isCancelled {
@@ -1123,7 +1130,9 @@ final class ScrollingCaptureCoordinator {
 
   private func bindRegionOverlayGuidance(to model: ScrollingCaptureSessionModel) {
     sessionModelObservation?.cancel()
-    sessionModelObservation = model.objectWillChange.sink { [weak self] _ in
+    // Only the guidance reaches the overlay. Following every published change
+    // redrew the full-screen overlay for each live frame of the capture.
+    sessionModelObservation = model.$guidanceKind.removeDuplicates().sink { [weak self] _ in
       DispatchQueue.main.async {
         self?.syncRegionOverlayGuidance()
       }
@@ -1538,9 +1547,18 @@ final class ScrollingCaptureCoordinator {
     let publishStartedAt = CFAbsoluteTimeGetCurrent()
     let observedFrame = liveFrameRing.append(frame)
     livePreviewFrameSequence = observedFrame.sequenceNumber
-    sessionModel.livePreviewImage = observedFrame.image
-    sessionModel.isUsingLivePreview = true
-    if !(commitScheduler?.isRunning ?? false), sessionModel.runtimeState != .paused {
+    // Once a stitched preview exists the live frame is not on screen, and
+    // publishing it would redraw the HUD and preview 30 times a second while
+    // Auto Scroll posts its wheel ticks from this same thread.
+    if sessionModel.previewImage == nil || sessionModel.livePreviewImage == nil {
+      sessionModel.livePreviewImage = observedFrame.image
+    }
+    if !sessionModel.isUsingLivePreview {
+      sessionModel.isUsingLivePreview = true
+    }
+    if !(commitScheduler?.isRunning ?? false),
+       sessionModel.runtimeState != .paused,
+       sessionModel.runtimeState != .previewing {
       sessionModel.runtimeState = .previewing
     }
     lastLivePreviewPublishedAt = observedFrame.capturedAt
@@ -1755,13 +1773,6 @@ final class ScrollingCaptureCoordinator {
     updatePreviewTruthState()
   }
 
-  private func makePreviewImage(from stitcher: ScrollingCaptureStitcher) -> CGImage? {
-    stitcher.previewImage(
-      maxPixelWidth: Int((ScrollingCapturePreviewLayout.previewWidth * previewRenderScale).rounded()),
-      maxPixelHeight: Int((ScrollingCapturePreviewLayout.maxPreviewHeight * previewRenderScale).rounded())
-    )
-  }
-
   private func installSessionKeyMonitorsIfNeeded() {
     guard localSessionKeyMonitor == nil else { return }
 
@@ -1863,7 +1874,6 @@ final class ScrollingCaptureCoordinator {
 
     let schedulerPendingCount = commitScheduler?.activeRequestCount ?? 0
     let pendingCommitCount = max(schedulerPendingCount, isRefreshingPreview ? 1 : 0)
-    sessionModel.pendingCommitCount = pendingCommitCount
 
     let previewLagMs: Int
     if let lastLivePreviewPublishedAt {
@@ -1880,7 +1890,6 @@ final class ScrollingCaptureCoordinator {
     } else {
       previewLagMs = 0
     }
-    sessionModel.previewCommitLagMs = previewLagMs
 
     let previewTruthState: ScrollingCapturePreviewTruthState
     switch sessionModel.phase {
@@ -1917,7 +1926,9 @@ final class ScrollingCaptureCoordinator {
       previewTruthState = .saving
     }
 
-    sessionModel.previewTruthState = previewTruthState
+    if sessionModel.previewTruthState != previewTruthState {
+      sessionModel.previewTruthState = previewTruthState
+    }
     if previewTruthState == .liveAhead {
       sessionMetrics.recordPreviewTruthLiveAhead(lagMs: previewLagMs)
     }

@@ -6,6 +6,7 @@
 //
 
 import AppKit
+import Combine
 import XCTest
 @testable import Rockshot
 
@@ -48,7 +49,12 @@ final class ScrollingCaptureWindowSharingTests: XCTestCase {
     let window = AreaSelectionWindow(screen: screen, pooled: true)
     defer { window.close() }
 
+    // Pooled windows use defer: true, so AppKit allocates a real windowNumber only once ordered.
+    window.alphaValue = 0
+    window.orderBack(nil)
+
     XCTAssertEqual(window.sharingType, NSWindow.SharingType.readOnly)
+    XCTAssertGreaterThan(window.windowNumber, 0)
     XCTAssertTrue(
       CaptureChromeWindowRegistry.shared.windowIDs(roles: [.captureOverlay])
         .contains(CGWindowID(window.windowNumber))
@@ -302,6 +308,29 @@ final class ScrollingCaptureAutoScrollPolicyTests: XCTestCase {
       normal.postedDistancePoints,
       CGFloat(normal.tickCount) * CGFloat(abs(ScrollingCaptureAutoScrollPolicy.wheelDeltaY))
     )
+  }
+
+  func testAutoScrollPolicy_fixedPauseIsShorterThanTheMotionItFollows() {
+    // A pause longer than the scroll before it reads as the page being tugged
+    // along in jerks; settling is judged from the frames instead.
+    for height: CGFloat in [240, 600, 800, 1000, 2000] {
+      let plan = ScrollingCaptureAutoScrollPolicy.stepPlan(regionHeight: height, isRetry: false)
+      let motion = UInt64(plan.tickCount) * plan.tickIntervalNanoseconds
+      XCTAssertLessThanOrEqual(plan.settleNanoseconds, max(motion, plan.tickIntervalNanoseconds * 4))
+    }
+  }
+
+  func testSessionModel_unchangedStatusDoesNotRepublish() {
+    let model = ScrollingCaptureSessionModel(selectedRect: sampleAnchorRect)
+    model.setStatus("Capturing", guidance: .autoScrolling)
+    var changes = 0
+    let observation = model.objectWillChange.sink { changes += 1 }
+    defer { observation.cancel() }
+
+    model.setStatus("Capturing", guidance: .autoScrolling)
+    XCTAssertEqual(changes, 0)
+    model.setStatus("Capturing", guidance: .scrollDownSteadily)
+    XCTAssertEqual(changes, 1)
   }
 
   func testAutoScrollPolicy_makesUsefulProgressWithoutLongBurstsOrLostOverlap() {

@@ -110,16 +110,26 @@ enum ScrollAccuracyFixture {
   }
 
   static func expectedImage(for benchmark: ScrollAccuracyBenchmarkCase, finalOffset: Int? = nil) -> CGImage? {
-    let expectedHeight = benchmark.movingViewportHeight + (finalOffset ?? benchmark.offsets.last ?? 0)
-    guard expectedHeight <= benchmark.contentHeight else { return nil }
+    let contentHeight = benchmark.movingViewportHeight + (finalOffset ?? benchmark.offsets.last ?? 0)
+    guard contentHeight <= benchmark.contentHeight else { return nil }
+    // The stitcher keeps sticky chrome once: header above the scrolled content, footer below it.
+    let expectedHeight = benchmark.headerHeight + contentHeight + benchmark.footerHeight
+    let footerStart = expectedHeight - benchmark.footerHeight
+    let footerFrameOrigin = benchmark.viewportHeight - benchmark.footerHeight
     return makeImage(width: benchmark.width, height: expectedHeight) { x, y in
-      contentPixel(x: x, logicalY: y, pattern: benchmark)
+      if y < benchmark.headerHeight {
+        return staticPixel(x: x, y: y, salt: 17)
+      }
+      if y >= footerStart {
+        return staticPixel(x: x, y: footerFrameOrigin + y - footerStart, salt: 91)
+      }
+      return contentPixel(x: x, logicalY: y - benchmark.headerHeight, pattern: benchmark)
     }
   }
 
   static func seamRows(for benchmark: ScrollAccuracyBenchmarkCase) -> [Int] {
     guard benchmark.offsets.count > 1 else { return [] }
-    return benchmark.offsets.dropLast().map { benchmark.movingViewportHeight + $0 }
+    return benchmark.offsets.dropLast().map { benchmark.headerHeight + benchmark.movingViewportHeight + $0 }
   }
 
   private static func makeImage(

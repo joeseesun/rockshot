@@ -32,7 +32,11 @@ swiftc -parse-as-library \
   scripts/swift-tools/scrolling-capture-accuracy/scrolling-capture-accuracy-benchmark.swift \
   scripts/swift-tools/scrolling-capture-accuracy/scrolling-capture-accuracy-metrics.swift \
   scripts/swift-tools/scrolling-capture-accuracy/scrolling-capture-accuracy-support.swift \
-  Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureStitcher.swift
+  Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureStitcher.swift \
+  Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureStickyEdges.swift \
+  Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureEdgeDimmingDetector.swift \
+  Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureOffsetVerifier.swift \
+  Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureGlobalMatcher.swift
 
 : > "$STDERR_PATH"
 set +e
