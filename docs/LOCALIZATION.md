@@ -61,7 +61,7 @@ flowchart LR
 
 ## Verification
 
-- Drift check between `L10n*.swift` and the split runtime catalogs should stay `missing=0` and `extra=0`.
+- Drift check between keys referenced in `Rockshot/**/*.swift` (`L10n.string`, `L10n.format`, `LocalizedStringResource`) and the split runtime catalogs should stay `missing=0` and `extra=0`.
 - Verify fragment ownership and `L10n` coverage with:
 
 ```bash

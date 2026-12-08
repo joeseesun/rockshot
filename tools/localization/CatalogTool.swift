@@ -229,35 +229,23 @@ func mergedCatalog(from manifest: Manifest) throws -> Catalog {
 }
 
 func extractL10nKeys() throws -> Set<String> {
-  let localizationRoot = repoRoot.appendingPathComponent("Rockshot/Shared/Localization")
-  let regex = try NSRegularExpression(pattern: #"(?:string|format)\(\s*"([a-z0-9][a-z0-9.-]*\.[a-z0-9][a-z0-9.-]*)""#)
+  // Keys are referenced from the shared L10n bridge, from feature-owned `L10n+*.swift`
+  // and string files next to their feature, from direct `L10n.string` calls, and from
+  // App Intents `LocalizedStringResource("key", ...)` literals. Scan every app source file.
+  // Keys start lowercase; a few legacy keys contain camelCase segments (annotate.curvedLeft).
+  let sourceRoot = repoRoot.appendingPathComponent("Rockshot")
+  let regex = try NSRegularExpression(
+    pattern: #"(?:string|format|LocalizedStringResource)\(\s*"([a-z0-9][A-Za-z0-9.-]*\.[A-Za-z0-9][A-Za-z0-9.-]*)""#
+  )
   var keys = Set<String>()
 
-  let enumerator = fileManager.enumerator(at: localizationRoot, includingPropertiesForKeys: [.isRegularFileKey])
+  let enumerator = fileManager.enumerator(at: sourceRoot, includingPropertiesForKeys: [.isRegularFileKey])
   while case let fileURL as URL = enumerator?.nextObject() {
     guard fileURL.pathExtension == "swift" else { continue }
-    guard fileURL.lastPathComponent.hasPrefix("L10n") else { continue }
 
     let content = try String(contentsOf: fileURL, encoding: .utf8)
     let range = NSRange(content.startIndex ..< content.endIndex, in: content)
     for match in regex.matches(in: content, range: range) {
-      guard let range = Range(match.range(at: 1), in: content) else { continue }
-      keys.insert(String(content[range]))
-    }
-  }
-
-  // App Intents metadata must be compile-time literals, so those strings are
-  // declared as `LocalizedStringResource("key", ...)` at the use site instead of
-  // going through the L10n helpers. Count them as referenced keys.
-  let sourceRoot = repoRoot.appendingPathComponent("Rockshot")
-  let resourceRegex = try NSRegularExpression(pattern: #"LocalizedStringResource\(\s*"([a-z0-9][a-z0-9.-]*\.[a-z0-9][a-z0-9.-]*)""#)
-  let sourceEnumerator = fileManager.enumerator(at: sourceRoot, includingPropertiesForKeys: [.isRegularFileKey])
-  while case let fileURL as URL = sourceEnumerator?.nextObject() {
-    guard fileURL.pathExtension == "swift" else { continue }
-
-    let content = try String(contentsOf: fileURL, encoding: .utf8)
-    let range = NSRange(content.startIndex ..< content.endIndex, in: content)
-    for match in resourceRegex.matches(in: content, range: range) {
       guard let range = Range(match.range(at: 1), in: content) else { continue }
       keys.insert(String(content[range]))
     }

@@ -245,7 +245,7 @@ struct ShortcutsView: View {
 
   private var captureSectionTitle: String {
     onboardingLocalization.string(
-      "shortcut-overlay.capture-section",
+      "shortcut-overlay.section-capture",
       defaultValue: "Capture",
       comment: "Capture section title in shortcut overlay"
     )
