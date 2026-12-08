@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.9.1</title>
+      <sparkle:version>264</sparkle:version>
+      <sparkle:shortVersionString>2.9.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Tue, 08 Dec 2026 19:02:28 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>剪贴板「最近常用」与全量交互修复、独立「中转架」设置与设置页全局搜索（v2.9.1）</h3><ul><li><strong>剪贴板新增「最近常用」分类</strong>：位于「全部」下方，自动收录复用次数 ≥ 2（<code>×2</code> 及以上）的高频条目并按频次倒序排；点「放入中转架」后保持剪贴板面板打开方便连续收集，搜索框为空时直接按 <code>Delete</code> 可删除当前焦点条目。</li><li><strong>全面修复剪贴板悬停按钮、点击复制反馈与删除问题</strong>：修复切换分类（如短列表「代码」）、删除条目或缩放窗口后残留坐标导致悬停不出操作按钮、无法删除及点击落穿无反应的问题；修复列表模式悬停按钮遮挡 <code>✓ 已复制</code>、触控板轻点微晃吞掉点击、右侧检查栏不同步与清理图片确认框偶发锁死悬停。</li><li><strong>独立「中转架」设置分区 + 设置页全局搜索（<code>⌘F</code>）</strong>：将临时中转架从「快速访问」折叠块独立为一级侧栏分区并默认关闭「拖起文件自动弹出中转盒」（保留左右晃两下/按空格/菜单栏/右缘主动唤出）；设置页左侧栏顶部新增全局搜索框，自动展开折叠块并滚动闪烁高亮目标行。</li><li><strong>修复更新说明窗口版本排序与「当前版本」徽章错位</strong>：合并日志严格按语义版本降序排列，徽章按当前运行版本号精准匹配。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.9.1/Rockshot-v2.9.1.dmg"
+        sparkle:edSignature="mDEscWr/h2rIQHdhiZzBdmzhr15HqGQXYNOHgKU7e6PWKz5NKwXfYmnUF8DY84Nn7yLt4Gw4qWZHPdqbAjFWCw=="
+        length="92340975"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.9.1/Rockshot-263-to-264.delta"
+          sparkle:deltaFrom="263"
+          length="4486014"
+          type="application/octet-stream"
+          sparkle:edSignature="q9+bOcLjI7Sg6WOXgI8izBU+7HpxYHX/7LQk1/cKq9BSmugc+cfpAR5V07+6Kn3MonvHlv3RjznRCsGOA2P9DQ=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.9.0</title>
       <sparkle:version>263</sparkle:version>
       <sparkle:shortVersionString>2.9.0</sparkle:shortVersionString>
