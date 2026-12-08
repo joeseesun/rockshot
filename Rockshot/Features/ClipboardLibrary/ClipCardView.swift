@@ -2,15 +2,15 @@
 //  ClipCardView.swift
 //  Rockshot
 //
-//  [INPUT]: ClipFeedItem；ClipVisualStyle 与 ClipThumbnailCache（视觉样式与缩略图缓存）；
-//           NativeFileDragSourceView（AppKit 原生文件/文本拖拽桥）；ClipboardPanelController（拖出避让）
-//  [OUTPUT]: ClipCardView（网格卡片）、ClipCardActions、ClipKindBadge、ClipImageThumbnail、
-//            ClipSelectionCheckbox（可点击多选框）、ClipHoverButton、ClipShortcutHint、ClipReuseCountBadge、
-//            ClipCopiedBadge、ClipPressStyle
-//  [POS]: 剪贴板面板网格卡片与共享视觉零件；样式缓存已拆至 ClipVisualStyle.swift，列表行已拆至 ClipRowView.swift。
-//         卡片头部为来源 App + 类型 + 时间，悬停时时间让位给复制、收藏、删除。
-//         卡片主体（NativeFileDragSourceView 单击/双击/原生拖出）与右上角动作按钮、左上角复选框、右下角放大按钮
-//         通过 excludedHitRects 精确分离热区，零悬停抖动、不劫持子按钮悬停或点击。
+//  [INPUT]: ClipFeedItem、ClipDisplayMeta、ClipPanelPointerTracker、ClipItemActionSink；
+//           ClipVisualStyle 与 ClipThumbnailCache（纯内存读取与后台解码）；
+//           NativeFileDragSourceView（AppKit 原生文件/文本拖拽桥与行热区注册）；TooltipController；ClipboardPanelController
+//  [OUTPUT]: ClipCardView（Equatable 网格卡片）、ClipKindBadge、
+//            ClipContentPreview、ClipImageThumbnail、ClipSecretWarningBadge、ClipSelectionCheckbox、
+//            ClipHoverButton、ClipShortcutHint、ClipReuseCountBadge、ClipCopiedBadge、ClipPressStyle
+//  [POS]: 剪贴板面板网格卡片与共享视觉零件；样式缓存拆在 ClipVisualStyle.swift，列表行拆在 ClipRowView.swift。
+//         悬停态由窗口级 ClipPanelPointerTracker 单一驱动，未悬停卡片不挂载任何隐藏按钮与 NSTrackingArea，
+//         固定高度表面上按需叠放复选框与动作按钮（放入中转架/复制/收藏/删除），实现 100% 零悬停抖动。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -23,15 +23,16 @@ import SwiftUI
 
 struct ClipKindBadge: View {
   let item: ClipFeedItem
+  var iconName: String? = nil
+  var precomputedTint: Color? = nil
+  var precomputedNSTint: NSColor? = nil
   var size: CGFloat = 20
 
   var body: some View {
-    let tint = ClipVisualStyle.tint(for: item)
-    Image(systemName: ClipVisualStyle.icon(for: item))
-      .font(.system(size: size * 0.5, weight: .semibold))
-      .foregroundStyle(tint)
+    let icon = iconName ?? ClipVisualStyle.icon(for: item)
+    let nsTint = precomputedNSTint ?? NSColor(precomputedTint ?? ClipVisualStyle.tint(for: item))
+    Image(nsImage: ClipThumbnailCache.shared.kindBadge(iconName: icon, nsTint: nsTint, size: size))
       .frame(width: size, height: size)
-      .background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
   }
 }
 
@@ -40,20 +41,22 @@ struct ClipTagChips: View {
   var limit = 2
 
   var body: some View {
-    HStack(spacing: 4) {
-      ForEach(tags.prefix(limit), id: \.self) { tag in
-        Text("#\(tag)")
-          .font(.system(size: 11.5, weight: .semibold))
-          .lineLimit(1)
-          .padding(.horizontal, 6)
-          .padding(.vertical, 2)
-          .background(Color.accentColor.opacity(0.22), in: Capsule())
-          .foregroundStyle(Color.accentColor)
-      }
-      if tags.count > limit {
-        Text("+\(tags.count - limit)")
-          .font(.system(size: 11.5, weight: .medium))
-          .foregroundStyle(.secondary)
+    if !tags.isEmpty {
+      HStack(spacing: 4) {
+        ForEach(tags.prefix(limit), id: \.self) { tag in
+          Text("#\(tag)")
+            .font(.system(size: 11.5, weight: .semibold))
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color.accentColor.opacity(0.22), in: Capsule())
+            .foregroundStyle(Color.accentColor)
+        }
+        if tags.count > limit {
+          Text("+\(tags.count - limit)")
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(.secondary)
+        }
       }
     }
   }
@@ -64,7 +67,7 @@ struct ClipAppIcon: View {
   var size: CGFloat = 14
 
   var body: some View {
-    if let icon = ClipThumbnailCache.shared.appIcon(bundleID: bundleID) {
+    if let icon = (size <= 16 ? ClipThumbnailCache.shared.smallAppIcon(bundleID: bundleID) : ClipThumbnailCache.shared.appIcon(bundleID: bundleID)) {
       Image(nsImage: icon)
         .resizable()
         .frame(width: size, height: size)
@@ -72,9 +75,35 @@ struct ClipAppIcon: View {
   }
 }
 
-/// 条目主体：按类别画色块、缩略图、代码、文件图标或文字。
+struct ClipSecretWarningBadge: View {
+  let isRowHovered: Bool
+  private static let helpText = "检测到敏感凭证，右键或按 ⌘⇧D 可脱敏复制"
+
+  var body: some View {
+    if isRowHovered {
+      icon.tip(Self.helpText)
+    } else {
+      icon.accessibilityHint(Self.helpText)
+    }
+  }
+
+  private var icon: some View {
+    Group {
+      if let cached = ClipThumbnailCache.shared.cachedSecretWarningIcon() {
+        Image(nsImage: cached)
+      } else {
+        Image(systemName: "eye.slash.fill")
+          .font(.system(size: 10))
+          .foregroundStyle(.orange)
+      }
+    }
+  }
+}
+
+/// 条目主体：按类别画预解析色块、纯内存缩略图、代码、文件图标或文字。
 struct ClipContentPreview: View {
   let item: ClipFeedItem
+  let meta: ClipDisplayMeta
   var lineLimit = 4
 
   var body: some View {
@@ -82,7 +111,7 @@ struct ClipContentPreview: View {
     case .clip(let record):
       clipBody(record)
     case .capture:
-      ClipImageThumbnail(item: item)
+      ClipImageThumbnail(item: item, isVideoFlag: meta.isVideo, fallbackIconName: meta.iconName)
     }
   }
 
@@ -92,20 +121,20 @@ struct ClipContentPreview: View {
     case .color:
       HStack(spacing: 10) {
         RoundedRectangle(cornerRadius: 10, style: .continuous)
-          .fill(Color(nsColor: ClipColorParser.parse(record.title) ?? .clear))
+          .fill(meta.parsedColor?.swiftUIColor ?? Color.clear)
           .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.primary.opacity(0.12)))
           .frame(width: 44, height: 44)
-        Text(record.title)
+        Text(meta.cardTitle)
           .font(.system(size: 14.5, weight: .semibold, design: .monospaced))
           .lineLimit(1)
         Spacer(minLength: 0)
       }
       .frame(maxHeight: .infinity, alignment: .top)
     case .image:
-      ClipImageThumbnail(item: item)
+      ClipImageThumbnail(item: item, isVideoFlag: false, fallbackIconName: meta.iconName)
     case .file:
-      if ClipVisualStyle.isVideo(item) {
-        ClipImageThumbnail(item: item)
+      if meta.isVideo {
+        ClipImageThumbnail(item: item, isVideoFlag: true, fallbackIconName: meta.iconName)
       } else {
         HStack(alignment: .top, spacing: 8) {
           if let url = record.fileURLs.first {
@@ -113,7 +142,7 @@ struct ClipContentPreview: View {
               .resizable()
               .frame(width: 36, height: 36)
           }
-          Text(record.title)
+          Text(meta.cardTitle)
             .font(.system(size: 13.5, weight: .medium))
             .lineLimit(lineLimit)
           Spacer(minLength: 0)
@@ -121,8 +150,9 @@ struct ClipContentPreview: View {
         .frame(maxHeight: .infinity, alignment: .top)
       }
     case .code:
-      Text(record.title)
-        .font(.system(size: 12.5, design: .monospaced))
+      Text(meta.cardTitle)
+        .font(.system(size: 12.5, design: meta.isWhitespaceOnly ? .default : .monospaced))
+        .foregroundStyle(meta.isWhitespaceOnly ? .secondary : .primary)
         .lineLimit(lineLimit)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     case .link:
@@ -130,48 +160,45 @@ struct ClipContentPreview: View {
         Image(systemName: "globe")
           .font(.system(size: 18))
           .foregroundStyle(.secondary)
-        Text(record.title)
+        Text(meta.cardTitle)
           .font(.system(size: 13.5, weight: .medium))
           .lineLimit(lineLimit)
         Spacer(minLength: 0)
       }
       .frame(maxHeight: .infinity, alignment: .top)
     case .text, .richText:
-      // 开头的空行会把正文挤出可见行数，卡片上去掉首尾空白。
-      Text(record.title.trimmingCharacters(in: .whitespacesAndNewlines))
+      Text(meta.cardTitle)
         .font(.system(size: 13.5))
+        .foregroundStyle(meta.isWhitespaceOnly ? .secondary : .primary)
         .lineLimit(lineLimit)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
   }
-
 }
 
 // ============================================================
 // MARK: - Image thumbnail
 // ============================================================
 
-/// 图片缩略图。同一张图缩到 20px 再放大铺满底层（ClipThumbnailCache.backdrop），原图浮在上面。
-/// 比例接近卡片的图整张可见；比卡片窄很多的长图（竖屏截图、长文）
-/// 改为宽度铺满、从顶部开始显示，否则会缩成看不清的细条。
+/// 图片缩略图。渲染帧只查纯内存 NSCache（零主线程磁盘 I/O 与 CGContext），未命中时走 .task 后台解码并生成 20px 底图。
 struct ClipImageThumbnail: View {
   let item: ClipFeedItem
   var cornerRadius: CGFloat = 8
-  /// 原图与卡片边的间距。列表行的小缩略图用 2。
   var inset: CGFloat = 6
+  var isVideoFlag: Bool? = nil
+  var fallbackIconName: String? = nil
 
   @State private var asyncThumbnail: NSImage?
   @State private var asyncBackdrop: NSImage?
   @State private var asyncDurationText: String?
 
-  /// 整图显示时宽度至少占框宽的比例，低于它就改为顶部铺满。
   static let minimumFitWidthFraction: CGFloat = 0.55
 
   var body: some View {
-    let currentThumb = ClipThumbnailCache.shared.thumbnail(for: item) ?? asyncThumbnail
-    let currentBackdrop = ClipThumbnailCache.shared.backdrop(for: item) ?? asyncBackdrop
-    // 每层各挂一个 overlay：overlay 只按 Color.clear 的尺寸提议，
-    // fill 的底图再大也撑不破外框，也不会把上层的 fit 图一起拉大（ZStack 会）。
+    let isVid = isVideoFlag ?? ClipVisualStyle.isVideo(item)
+    let currentThumb = ClipThumbnailCache.shared.cachedThumbnail(for: item.id) ?? asyncThumbnail
+    let currentBackdrop = ClipThumbnailCache.shared.cachedBackdrop(for: item.id) ?? asyncBackdrop
+
     Color.clear
       .overlay {
         if let backdrop = currentBackdrop {
@@ -191,13 +218,13 @@ struct ClipImageThumbnail: View {
             foreground(image, in: proxy.size)
           }
         } else {
-          Image(systemName: ClipVisualStyle.icon(for: item))
+          Image(systemName: fallbackIconName ?? ClipVisualStyle.icon(for: item))
             .font(.system(size: 22, weight: .light))
             .foregroundStyle(.secondary)
         }
       }
       .overlay(alignment: .bottomLeading) {
-        if ClipVisualStyle.isVideo(item), inset >= 4 {
+        if isVid, inset >= 4 {
           let durationText = ClipThumbnailCache.shared.videoDuration(for: item).map(ClipVisualStyle.formatDuration)
             ?? asyncDurationText
           HStack(spacing: 3) {
@@ -217,13 +244,16 @@ struct ClipImageThumbnail: View {
         }
       }
       .task(id: item.id) {
-        guard currentThumb == nil || (ClipVisualStyle.isVideo(item) && ClipThumbnailCache.shared.videoDuration(for: item) == nil) else {
-          return
-        }
+        guard currentThumb == nil
+          || currentBackdrop == nil
+          || (isVid && ClipThumbnailCache.shared.videoDuration(for: item) == nil)
+        else { return }
         let loaded = await ClipThumbnailCache.shared.loadThumbnailIfNeeded(for: item)
         asyncThumbnail = loaded.thumbnail
         asyncBackdrop = loaded.backdrop
-        asyncDurationText = ClipThumbnailCache.shared.videoDuration(for: item).map(ClipVisualStyle.formatDuration)
+        if isVid {
+          asyncDurationText = ClipThumbnailCache.shared.videoDuration(for: item).map(ClipVisualStyle.formatDuration)
+        }
       }
       .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
       .overlay(
@@ -240,22 +270,18 @@ struct ClipImageThumbnail: View {
         .resizable()
         .aspectRatio(contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-        .shadow(color: .black.opacity(0.22), radius: 3, y: 1)
         .frame(width: box.width, height: box.height)
         .position(x: size.width / 2, y: size.height / 2)
     } else {
-      // 顶部铺满：底边贴着卡片边被裁掉，像一页纸从模糊底座里露出来。
       Image(nsImage: image)
         .resizable()
         .aspectRatio(contentMode: .fill)
         .frame(width: box.width, height: size.height - inset, alignment: .top)
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3, style: .continuous))
-        .shadow(color: .black.opacity(0.22), radius: 3, y: 1)
         .position(x: size.width / 2, y: inset + (size.height - inset) / 2)
     }
   }
 
-  /// 等比放进 `box` 后宽度占比够大，才整图显示。
   nonisolated static func fitsWhole(image: CGSize, in box: CGSize) -> Bool {
     guard image.width > 0, image.height > 0, box.width > 0, box.height > 0 else { return true }
     let fittedWidth = min(box.width, box.height * image.width / image.height)
@@ -264,125 +290,165 @@ struct ClipImageThumbnail: View {
 }
 
 // ============================================================
-// MARK: - Grid card
+// MARK: - Grid Card
 // ============================================================
 
-/// 卡片与列表行共用的动作回调。主单击/拖拽与按钮点击通过 excludedHitRects 分离在兄弟层中。
-struct ClipCardActions {
-  let primaryTap: (_ modifiers: NSEvent.ModifierFlags, _ clickCount: Int) -> Void
-  let toggleSelect: (_ extend: Bool) -> Void
-  let copy: () -> Void
-  let favorite: () -> Void
-  let delete: () -> Void
-  /// 图片/视频专有：打开灯箱大图或视频内联预览。
-  let enlarge: () -> Void
-  var dragPayload: () -> NativeDragPayload = { .text("", previewTitle: "") }
-}
-
-struct ClipCardView: View {
+struct ClipCardView: View, Equatable {
   let item: ClipFeedItem
+  let meta: ClipDisplayMeta
   let isFocused: Bool
-  /// 在多选集合里：左上角打勾，底色加深。
+  let isHovered: Bool
   let isSelected: Bool
-  /// 处于多选模式（显式开启或已有条目被选中）。
   let isSelectionActive: Bool
-  /// 刚被复制：内容上方浮一枚「已复制」，边框转绿。
   let isJustCopied: Bool
-  /// 前 9 条显示 ⌘1…⌘9，按下即粘贴。
   let shortcutIndex: Int?
-  /// 当前搜索关键词，用于展示 OCR 命中片段与高亮提示。
-  var highlightWords: [String] = []
-  let actions: ClipCardActions
+  var highlightWords: [String]
+  let actionTarget: ClipCellActionTarget
+  weak var pointerTracker: ClipPanelPointerTracker?
+  let initialHoveringForTesting: Bool
 
-  @State private var isHovering: Bool
+  init(
+    item: ClipFeedItem,
+    meta: ClipDisplayMeta,
+    isFocused: Bool,
+    isHovered: Bool,
+    isSelected: Bool,
+    isSelectionActive: Bool,
+    isJustCopied: Bool,
+    shortcutIndex: Int?,
+    highlightWords: [String] = [],
+    actionSink: ClipItemActionSink,
+    pointerTracker: ClipPanelPointerTracker?
+  ) {
+    self.item = item
+    self.meta = meta
+    self.isFocused = isFocused
+    self.isHovered = isHovered
+    self.isSelected = isSelected
+    self.isSelectionActive = isSelectionActive
+    self.isJustCopied = isJustCopied
+    self.shortcutIndex = shortcutIndex
+    self.highlightWords = highlightWords
+    self.actionTarget = .sink(actionSink)
+    self.pointerTracker = pointerTracker
+    self.initialHoveringForTesting = false
+  }
 
   init(
     item: ClipFeedItem,
     isFocused: Bool,
+    isHovered: Bool = false,
     isSelected: Bool,
     isSelectionActive: Bool,
     isJustCopied: Bool,
     shortcutIndex: Int?,
     highlightWords: [String] = [],
     actions: ClipCardActions,
+    pointerTracker: ClipPanelPointerTracker? = nil,
     initialHoveringForTesting: Bool = false
   ) {
     self.item = item
+    self.meta = ClipDisplayMeta.build(for: item)
     self.isFocused = isFocused
+    self.isHovered = isHovered
     self.isSelected = isSelected
     self.isSelectionActive = isSelectionActive
     self.isJustCopied = isJustCopied
     self.shortcutIndex = shortcutIndex
     self.highlightWords = highlightWords
-    self.actions = actions
-    _isHovering = State(initialValue: initialHoveringForTesting)
+    self.actionTarget = .custom(actions)
+    self.pointerTracker = pointerTracker
+    self.initialHoveringForTesting = initialHoveringForTesting
+  }
+
+  static func == (lhs: ClipCardView, rhs: ClipCardView) -> Bool {
+    lhs.item == rhs.item
+      && lhs.meta == rhs.meta
+      && lhs.isFocused == rhs.isFocused
+      && lhs.isHovered == rhs.isHovered
+      && lhs.isSelected == rhs.isSelected
+      && lhs.isSelectionActive == rhs.isSelectionActive
+      && lhs.isJustCopied == rhs.isJustCopied
+      && lhs.shortcutIndex == rhs.shortcutIndex
+      && lhs.highlightWords == rhs.highlightWords
+      && lhs.initialHoveringForTesting == rhs.initialHoveringForTesting
+  }
+
+  private var hovered: Bool {
+    isHovered || initialHoveringForTesting
   }
 
   private var showsCheckbox: Bool {
-    isSelected || isSelectionActive || isHovering
+    isSelected || isSelectionActive || hovered
   }
 
   private var showsActionButtons: Bool {
-    isHovering && !isSelectionActive
+    hovered && !isSelectionActive
   }
 
   var body: some View {
     ZStack(alignment: .topLeading) {
       cardSurface
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-          NativeFileDragSourceView(
-            payloadProvider: actions.dragPayload,
-            excludedHitRects: { bounds in
-              Self.excludedInteractiveRects(
-                in: bounds,
-                showsCheckbox: showsCheckbox,
-                showsActionButtons: showsActionButtons,
-                hasMediaButton: ClipVisualStyle.isVisualMedia(item)
-              )
-            },
-            onTap: actions.primaryTap,
-            onDragWillBegin: { ClipboardPanelController.shared.beginExternalDrag() },
-            onDragDidEnd: { succeeded, _ in
-              ClipboardPanelController.shared.endExternalDrag(succeeded: succeeded)
-            }
-          )
-        }
-
-      // 兄弟层：按钮不在 onTapGesture / onDrag 子树内，点击不会误触发外层复制。
-      ClipSelectionCheckbox(isSelected: isSelected) { extend in
-        actions.toggleSelect(extend)
-      }
-      .padding(.top, 9)
-      .padding(.leading, 8)
-      .opacity(showsCheckbox ? 1 : 0)
-      .allowsHitTesting(showsCheckbox)
-
-      HStack(spacing: 0) {
-        Spacer(minLength: 0)
-        actionButtons
-      }
-      .padding(.top, 10)
-      .padding(.trailing, 10)
-      .opacity(showsActionButtons ? 1 : 0)
-      .allowsHitTesting(showsActionButtons)
-
-      if ClipVisualStyle.isVisualMedia(item) {
-        VStack(spacing: 0) {
-          Spacer(minLength: 0)
-          HStack(spacing: 0) {
-            Spacer(minLength: 0)
-            mediaActionButton
+        .background {
+          if actionTarget.usesSharedFeedOverlay {
+            ClipCellGeometryTracker(id: item.id, isVisualMedia: meta.isVisualMedia, tracker: pointerTracker)
           }
         }
-        .padding(.bottom, 45)
-        .padding(.trailing, 20)
-        .opacity(showsActionButtons ? 1 : 0)
-        .allowsHitTesting(showsActionButtons)
+        .overlay {
+          if !actionTarget.usesSharedFeedOverlay {
+            NativeFileDragSourceView(
+              payloadProvider: { actionTarget.dragPayload(item: item) },
+              itemID: item.id,
+              pointerTracker: pointerTracker,
+              excludedHitRects: { bounds in
+                Self.excludedInteractiveRects(
+                  in: bounds,
+                  showsCheckbox: showsCheckbox,
+                  showsActionButtons: showsActionButtons,
+                  hasMediaButton: meta.isVisualMedia
+                )
+              },
+              contextMenuProvider: { actionTarget.contextMenu(item: item) },
+              onTap: { modifiers, clickCount in
+                actionTarget.primaryTap(item: item, modifiers: modifiers, clickCount: clickCount)
+              },
+              onDragWillBegin: { ClipboardPanelController.shared.beginExternalDrag() },
+              onDragDidEnd: { succeeded, _ in
+                ClipboardPanelController.shared.endExternalDrag(succeeded: succeeded)
+              }
+            )
+          }
+        }
+
+      if showsCheckbox {
+        ClipSelectionCheckbox(isSelected: isSelected) { extend in
+          actionTarget.toggleSelect(item: item, extend: extend)
+        }
+        .padding(.top, 9)
+        .padding(.leading, 8)
       }
-    }
-    .alwaysHover { hovering in
-      withAnimation(.easeOut(duration: 0.14)) { isHovering = hovering }
+
+      if showsActionButtons {
+        HStack(spacing: 0) {
+          Spacer(minLength: 0)
+          actionButtons
+        }
+        .padding(.top, 10)
+        .padding(.trailing, 10)
+
+        if meta.isVisualMedia {
+          VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+              Spacer(minLength: 0)
+              mediaActionButton
+            }
+          }
+          .padding(.bottom, 45)
+          .padding(.trailing, 20)
+        }
+      }
     }
   }
 
@@ -390,15 +456,19 @@ struct ClipCardView: View {
     VStack(alignment: .leading, spacing: 7) {
       header
 
-      // 所有类型同高：网格一行的卡片必须齐平。
-      ClipContentPreview(item: item)
+      ClipContentPreview(item: item, meta: meta)
         .frame(height: 106)
         .overlay(alignment: .bottomLeading) {
-          if let ocrSnippet = ClipSmartIntentEngine.ocrMatchSnippet(for: item, highlightWords: highlightWords) {
+          if !highlightWords.isEmpty,
+             let ocrSnippet = ClipSmartIntentEngine.ocrMatchSnippet(for: item, highlightWords: highlightWords) {
             ClipOCRMatchBadge(snippet: ocrSnippet)
           }
         }
-        .overlay { ClipCopiedBadge(isVisible: isJustCopied) }
+        .overlay {
+          if isJustCopied {
+            ClipCopiedBadge(isVisible: true)
+          }
+        }
 
       footer
     }
@@ -411,26 +481,24 @@ struct ClipCardView: View {
       RoundedRectangle(cornerRadius: 12, style: .continuous)
         .strokeBorder(borderColor, lineWidth: isFocused || isSelected || isJustCopied ? 1.5 : 0.75)
     )
-    .shadow(color: .black.opacity(isSelected || isFocused ? 0.12 : 0.05), radius: 4, y: 1)
-    .animation(.easeOut(duration: 0.16), value: isJustCopied)
   }
 
   private var backgroundColor: Color {
     if isSelected { return Color.accentColor.opacity(0.18) }
     if isFocused { return Color.accentColor.opacity(0.11) }
-    return Color(nsColor: .controlBackgroundColor).opacity(isHovering ? 0.86 : 0.62)
+    return Color(nsColor: .controlBackgroundColor).opacity(hovered ? 0.88 : 0.64)
   }
 
   private var borderColor: Color {
     if isJustCopied { return Color.green.opacity(0.85) }
     if isFocused || isSelected { return Color.accentColor.opacity(0.88) }
-    return Color.primary.opacity(isHovering ? 0.16 : 0.08)
+    return Color.primary.opacity(hovered ? 0.17 : 0.085)
   }
 
   private var mediaActionButton: some View {
-    let isVideo = ClipVisualStyle.isVideo(item)
-    return Button(action: actions.enlarge) {
-      Image(systemName: isVideo ? "play.fill" : "arrow.up.left.and.arrow.down.right")
+    let isVid = meta.isVideo
+    return Button { actionTarget.enlarge(item: item) } label: {
+      Image(systemName: isVid ? "play.fill" : "arrow.up.left.and.arrow.down.right")
         .font(.system(size: 11, weight: .semibold))
         .foregroundStyle(.white)
         .frame(width: 26, height: 26)
@@ -438,18 +506,17 @@ struct ClipCardView: View {
         .contentShape(Circle())
     }
     .buttonStyle(ClipPressStyle())
-    .tip(isVideo ? L10n.ClipboardLibrary.preview : L10n.ClipboardLibrary.viewLarge)
-    .accessibilityLabel(isVideo ? L10n.ClipboardLibrary.preview : L10n.ClipboardLibrary.viewLarge)
+    .tip(isVid ? L10n.ClipboardLibrary.preview : L10n.ClipboardLibrary.viewLarge)
+    .accessibilityLabel(isVid ? L10n.ClipboardLibrary.preview : L10n.ClipboardLibrary.viewLarge)
   }
 
-  /// 左：来源 App（悬停或多选时让位给左上角复选框）+ 类型名。右：时间（悬停时让位给右上角按钮）。
   private var header: some View {
     HStack(spacing: 5) {
       Group {
         if item.sourceAppBundleID != nil {
           ClipAppIcon(bundleID: item.sourceAppBundleID, size: 14)
         } else {
-          Image(systemName: ClipVisualStyle.icon(for: item))
+          Image(systemName: meta.iconName)
             .font(.system(size: 11.5, weight: .semibold))
             .foregroundStyle(ClipVisualStyle.tint(for: item))
             .frame(width: 14, height: 14)
@@ -458,7 +525,7 @@ struct ClipCardView: View {
       .frame(width: 18, height: 18)
       .opacity(showsCheckbox ? 0 : 1)
 
-      Text(ClipVisualStyle.typeTitle(for: item))
+      Text(meta.typeTitle)
         .font(.system(size: 12.5, weight: .medium))
         .foregroundStyle(.secondary)
         .lineLimit(1)
@@ -470,49 +537,56 @@ struct ClipCardView: View {
       if case .clip(let record) = item, record.useCount > 0 {
         ClipReuseCountBadge(totalCount: record.useCount + 1)
       }
-      if ClipSmartIntentEngine.hasHighRiskSecret(item) {
-        Image(systemName: "eye.slash.fill")
-          .font(.system(size: 10))
-          .foregroundStyle(.orange)
-          .tip("检测到敏感凭证，右键或按 ⌘⇧D 可脱敏复制")
+      if meta.hasHighRiskSecret {
+        ClipSecretWarningBadge(isRowHovered: hovered)
       }
       Spacer(minLength: 4)
       if let shortcutIndex {
         ClipShortcutHint(index: shortcutIndex)
           .opacity(showsActionButtons ? 0 : 1)
       }
-      Text(ClipVisualStyle.timeLabel(for: item.date))
-        .font(.system(size: 11.5).monospacedDigit())
-        .foregroundStyle(.secondary)
-        .opacity(showsActionButtons ? 0 : 1)
+      Text(
+        meta.isOlderThanOneMinuteAtIndex
+          ? meta.clockTimeText
+          : ClipVisualStyle.fastTimeLabel(for: item.date, preformattedClock: meta.clockTimeText)
+      )
+      .font(.system(size: 11.5).monospacedDigit())
+      .foregroundStyle(.secondary)
+      .opacity(showsActionButtons ? 0 : 1)
     }
     .frame(height: 22)
   }
 
   private var actionButtons: some View {
     HStack(spacing: 2) {
-      ClipHoverButton(symbol: "doc.on.doc", help: L10n.ClipboardLibrary.copy, action: actions.copy)
+      ClipHoverButton(symbol: "tray.and.arrow.down", help: L10n.ClipboardLibrary.dropShelfAdd) {
+        actionTarget.stashToShelf(item: item)
+      }
+      ClipHoverButton(symbol: "doc.on.doc", help: L10n.ClipboardLibrary.copy) {
+        actionTarget.copy(item: item)
+      }
       ClipHoverButton(
         symbol: item.isFavorite ? "star.fill" : "star",
         help: item.isFavorite ? L10n.ClipboardLibrary.unfavorite : L10n.ClipboardLibrary.favorite,
         tint: item.isFavorite ? .yellow : nil,
-        hoverTint: .yellow,
-        action: actions.favorite
-      )
+        hoverTint: .yellow
+      ) {
+        actionTarget.favorite(item: item)
+      }
       ClipHoverButton(
         symbol: "trash",
         help: L10n.ClipboardLibrary.delete,
-        hoverTint: .red,
-        action: actions.delete
-      )
+        hoverTint: .red
+      ) {
+        actionTarget.delete(item: item)
+      }
     }
   }
 
-  /// 图片与视频显示时长/尺寸与大小；其他类型显示标签。
   private var footer: some View {
     HStack(spacing: 6) {
-      if ClipVisualStyle.isVisualMedia(item) {
-        Text(ClipVisualStyle.mediaCaption(of: item))
+      if meta.isVisualMedia {
+        Text(ClipVisualStyle.mediaCaption(of: item, isVideoFlag: meta.isVideo, precomputedImageCaption: meta.staticMediaCaption))
           .font(.system(size: 11.5).monospacedDigit())
           .foregroundStyle(.secondary)
           .lineLimit(1)
@@ -535,7 +609,7 @@ struct ClipCardView: View {
       rects.append(CGRect(x: 4, y: 5, width: 30, height: 30))
     }
     if showsActionButtons {
-      rects.append(CGRect(x: max(0, bounds.width - 84), y: 6, width: 78, height: 30))
+      rects.append(CGRect(x: max(0, bounds.width - 112), y: 6, width: 106, height: 30))
       if hasMediaButton {
         rects.append(CGRect(
           x: max(0, bounds.width - 49),
@@ -549,14 +623,16 @@ struct ClipCardView: View {
   }
 }
 
-/// 可点击多选复选框。网格卡片左上角与列表行首共用。
+/// 可点击多选复选框。仅在悬停或已选中/多选态下按需挂载，单一追踪区兼顾高亮与 Tooltip。
 struct ClipSelectionCheckbox: View {
   let isSelected: Bool
   let action: (_ extend: Bool) -> Void
 
   @State private var isHovering = false
+  @State private var tooltipToken = UUID()
 
   var body: some View {
+    let helpText = isSelected ? L10n.ClipboardLibrary.deselect : L10n.ClipboardLibrary.select
     Button {
       let extend = NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false
       action(extend)
@@ -582,19 +658,28 @@ struct ClipSelectionCheckbox: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(ClipPressStyle())
-    .alwaysHover { isHovering = $0 }
-    .tip(isSelected ? L10n.ClipboardLibrary.deselect : L10n.ClipboardLibrary.select)
-    .accessibilityLabel(isSelected ? L10n.ClipboardLibrary.deselect : L10n.ClipboardLibrary.select)
+    .alwaysHover { hovering in
+      isHovering = hovering
+      if hovering {
+        TooltipController.shared.schedule(helpText, token: tooltipToken)
+      } else {
+        TooltipController.shared.cancel(token: tooltipToken)
+      }
+    }
+    .onDisappear { TooltipController.shared.cancel(token: tooltipToken) }
+    .accessibilityHint(helpText)
+    .accessibilityLabel(helpText)
   }
 }
 
 /// ⌘1…⌘9 键帽提示。网格与列表共用。
 struct ClipShortcutHint: View {
+  private static let hintFont = Font.system(size: 10.5, weight: .semibold, design: .rounded).monospacedDigit()
   let index: Int
 
   var body: some View {
     Text("⌘\(index)")
-      .font(.system(size: 10.5, weight: .semibold, design: .rounded).monospacedDigit())
+      .font(Self.hintFont)
       .foregroundStyle(.tertiary)
       .padding(.horizontal, 4)
       .frame(height: 15)
@@ -604,11 +689,12 @@ struct ClipShortcutHint: View {
 
 /// 去重/再次使用的累计次数微徽章（如 ×2）。常驻固定尺寸，悬停不改宽高，零抖动。
 struct ClipReuseCountBadge: View {
+  private static let badgeFont = Font.system(size: 10.5, weight: .medium, design: .rounded).monospacedDigit()
   let totalCount: Int
 
   var body: some View {
     Text(L10n.ClipboardLibrary.compactUseCount(totalCount))
-      .font(.system(size: 10.5, weight: .medium, design: .rounded).monospacedDigit())
+      .font(Self.badgeFont)
       .foregroundStyle(.tertiary)
       .padding(.horizontal, 4.5)
       .frame(height: 15)
@@ -617,7 +703,7 @@ struct ClipReuseCountBadge: View {
   }
 }
 
-/// 复制成功的就地反馈。常驻、只换透明度与缩放。
+/// 复制成功的就地反馈。
 struct ClipCopiedBadge: View {
   let isVisible: Bool
 
@@ -628,7 +714,6 @@ struct ClipCopiedBadge: View {
       .padding(.horizontal, 10)
       .frame(height: 24)
       .background(Capsule().fill(Color.green.opacity(0.92)))
-      .shadow(color: .black.opacity(0.18), radius: 4, y: 1)
       .scaleEffect(isVisible ? 1 : 0.9)
       .opacity(isVisible ? 1 : 0)
       .allowsHitTesting(false)
@@ -636,7 +721,6 @@ struct ClipCopiedBadge: View {
 }
 
 /// 剪贴板面板所有按钮的按压反馈：按下缩到 0.9、压暗，80ms 回弹。
-/// 没有按压态的按钮，点了像没点上。快捷访问的 QuickAccessPressStyle 同一思路。
 struct ClipPressStyle: ButtonStyle {
   var pressedScale: CGFloat = 0.9
 
@@ -648,7 +732,7 @@ struct ClipPressStyle: ButtonStyle {
   }
 }
 
-/// 卡片与列表头部的 20pt 小按钮。悬停只给平涂底色，支持独立悬停前景色。
+/// 卡片与列表头部的 22pt 小按钮。单一追踪区同时驱动悬停底色与 Tooltip，仅在当前悬停的那 1 行按需挂载。
 struct ClipHoverButton: View {
   let symbol: String
   let help: String
@@ -657,6 +741,7 @@ struct ClipHoverButton: View {
   let action: () -> Void
 
   @State private var isHovering = false
+  @State private var tooltipToken = UUID()
 
   var body: some View {
     Button(action: action) {
@@ -671,8 +756,16 @@ struct ClipHoverButton: View {
         .contentShape(Rectangle())
     }
     .buttonStyle(ClipPressStyle())
-    .alwaysHover { isHovering = $0 }
-    .tip(help)
+    .alwaysHover { hovering in
+      isHovering = hovering
+      if hovering {
+        TooltipController.shared.schedule(help, token: tooltipToken)
+      } else {
+        TooltipController.shared.cancel(token: tooltipToken)
+      }
+    }
+    .onDisappear { TooltipController.shared.cancel(token: tooltipToken) }
+    .accessibilityHint(help)
     .accessibilityLabel(help)
   }
 }

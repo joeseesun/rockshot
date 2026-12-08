@@ -1,10 +1,10 @@
 /**
- * [INPUT]: 依赖 AppKit（NSView / NSDraggingSource / NSDraggingSession / NSPasteboardItem / NSWorkspace）
- *          与 SandboxFileAccessManager（安全作用域文件访问令牌）。
+ * [INPUT]: 依赖 AppKit（NSView / NSDraggingSource / NSDraggingSession / NSPasteboardItem / NSWorkspace）、
+ *          SandboxFileAccessManager（安全作用域文件访问令牌）及可选 ClipPanelPointerTracker（剪贴板面板单悬停注册表）。
  * [OUTPUT]: 提供 NativeDragFileItem、NativeDragPayload、NativeFileDragSourceView 与 NativeFileDragSourceNSView。
  * [POS]: Shared/Components 的跨模块原生拖拽源桥。解决 SwiftUI `.onDrag` 在 `.nonactivatingPanel` 失灵、
  *        无法向微信 4.1 等沙盒应用授予实体文件读取令牌及多文件顺序错乱的问题；通过 `isFlipped` 与
- *        `excludedHitRects` 精确避让兄弟 SwiftUI 按钮热区，保留悬停提示与右键菜单响应链。
+ *        `excludedHitRects` 精确避让兄弟 SwiftUI 按钮热区，并在挂载到窗口时向 ClipPanelPointerTracker 零追踪区注册行矩形。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -31,9 +31,12 @@ enum NativeDragPayload {
 
 struct NativeFileDragSourceView: NSViewRepresentable {
   let payloadProvider: () -> NativeDragPayload
+  var itemID: UUID? = nil
+  weak var pointerTracker: ClipPanelPointerTracker? = nil
   var allowsCommandMove: Bool = false
   var cursor: NSCursor? = nil
   var excludedHitRects: ((CGRect) -> [CGRect])? = nil
+  var contextMenuProvider: (() -> NSMenu?)? = nil
   var onTap: ((_ modifiers: NSEvent.ModifierFlags, _ clickCount: Int) -> Void)? = nil
   var onDragWillBegin: (() -> Void)? = nil
   var onDragDidEnd: ((_ succeeded: Bool, _ operation: NSDragOperation) -> Void)? = nil
@@ -48,10 +51,17 @@ struct NativeFileDragSourceView: NSViewRepresentable {
     configure(nsView)
   }
 
+  func sizeThatFits(_ proposal: ProposedViewSize, nsView _: NativeFileDragSourceNSView, context _: Context) -> CGSize? {
+    CGSize(width: proposal.width ?? 0, height: proposal.height ?? 0)
+  }
+
   private func configure(_ view: NativeFileDragSourceNSView) {
+    view.itemID = itemID
+    view.pointerTracker = pointerTracker
     view.payloadProvider = payloadProvider
     view.allowsCommandMove = allowsCommandMove
     view.excludedHitRects = excludedHitRects
+    view.contextMenuProvider = contextMenuProvider
     view.onTap = onTap
     view.onDragWillBegin = onDragWillBegin
     view.onDragDidEnd = onDragDidEnd
@@ -66,16 +76,37 @@ struct NativeFileDragSourceView: NSViewRepresentable {
 // MARK: - AppKit NSDraggingSource View
 // ============================================================================
 
-final class NativeFileDragSourceNSView: NSView, NSDraggingSource {
+class NativeFileDragSourceNSView: NSView, NSDraggingSource {
   static let dragThreshold: CGFloat = 4
   private static let filePreviewSize = NSSize(width: 108, height: 76)
   private static let textPreviewSize = NSSize(width: 136, height: 64)
   private static let trackedTapModifiers: NSEvent.ModifierFlags = [.command, .shift, .option, .control]
 
   var payloadProvider: (() -> NativeDragPayload)?
+  var itemID: UUID? {
+    didSet {
+      guard oldValue != itemID else { return }
+      if window != nil {
+        pointerTracker?.register(self)
+        if let oldValue, pointerTracker?.hoveredID == oldValue {
+          pointerTracker?.updateHover(in: window)
+        }
+      }
+    }
+  }
+  weak var pointerTracker: ClipPanelPointerTracker? {
+    didSet {
+      guard pointerTracker !== oldValue else { return }
+      oldValue?.unregister(self)
+      if window != nil {
+        pointerTracker?.register(self)
+      }
+    }
+  }
   var allowsCommandMove: Bool = false
   var customCursor: NSCursor?
   var excludedHitRects: ((CGRect) -> [CGRect])?
+  var contextMenuProvider: (() -> NSMenu?)?
   var onTap: ((_ modifiers: NSEvent.ModifierFlags, _ clickCount: Int) -> Void)?
   var onDragWillBegin: (() -> Void)?
   var onDragDidEnd: ((_ succeeded: Bool, _ operation: NSDragOperation) -> Void)?
@@ -92,6 +123,15 @@ final class NativeFileDragSourceNSView: NSView, NSDraggingSource {
     true
   }
 
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window != nil {
+      pointerTracker?.register(self)
+    } else {
+      pointerTracker?.unregister(self)
+    }
+  }
+
   deinit {
     for access in scopedAccesses {
       access.stop()
@@ -101,6 +141,10 @@ final class NativeFileDragSourceNSView: NSView, NSDraggingSource {
   override func hitTest(_ point: NSPoint) -> NSView? {
     let local = convert(point, from: superview)
     guard bounds.contains(local) else { return nil }
+    if let event = NSApp.currentEvent,
+       event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)) {
+      return self
+    }
     if let excluded = excludedHitRects?(bounds),
        excluded.contains(where: { $0.contains(local) }) {
       return nil
@@ -109,6 +153,9 @@ final class NativeFileDragSourceNSView: NSView, NSDraggingSource {
   }
 
   override func menu(for event: NSEvent) -> NSMenu? {
+    if let built = contextMenuProvider?() {
+      return built
+    }
     if let menu = super.menu(for: event) {
       return menu
     }

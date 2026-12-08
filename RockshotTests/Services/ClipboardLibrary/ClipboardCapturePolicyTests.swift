@@ -293,4 +293,14 @@ final class ClipboardCapturePolicyTests: XCTestCase {
     XCTAssertFalse(monitor.isPaused)
     XCTAssertNil(monitor.remainingPauseMinutes)
   }
+
+  func testRejectsPureWhitespaceAndEmptyTextSnapshots() {
+    let rules = ClipboardCaptureRules()
+    XCTAssertNil(ClipboardCapturePolicy.apply(makeTextSnapshot(""), isRockshotWrite: false, isLiveCollecting: false, rules: rules))
+    XCTAssertNil(ClipboardCapturePolicy.apply(makeTextSnapshot("   "), isRockshotWrite: false, isLiveCollecting: false, rules: rules))
+    XCTAssertNil(ClipboardCapturePolicy.apply(makeTextSnapshot("\n\t\r\n "), isRockshotWrite: false, isLiveCollecting: false, rules: rules))
+    XCTAssertNotNil(ClipboardCapturePolicy.apply(makeTextSnapshot("  blsfs01  "), isRockshotWrite: false, isLiveCollecting: false, rules: rules))
+    XCTAssertNotNil(ClipboardCapturePolicy.apply(makeImageSnapshot(), isRockshotWrite: false, isLiveCollecting: false, rules: rules))
+    XCTAssertNotNil(ClipboardCapturePolicy.apply(makeFileSnapshot(path: "/tmp/file.txt"), isRockshotWrite: false, isLiveCollecting: false, rules: rules))
+  }
 }

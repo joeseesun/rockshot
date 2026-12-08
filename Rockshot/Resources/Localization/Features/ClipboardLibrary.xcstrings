@@ -4575,6 +4575,102 @@
           }
         }
       }
+    },
+    "clipboard-library.placeholder.whitespace-count": {
+      "comment": "Placeholder label for legacy clipboard items containing only whitespace or newlines",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "␣ Whitespace / Newline (%d chars)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "␣ 空白 / 换行（%d 字符）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "␣ 空白 / 換行（%d 字元）"
+          }
+        }
+      }
+    },
+    "clipboard-library.placeholder.empty": {
+      "comment": "Placeholder label for empty clipboard text entry",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "␣ Empty Text"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "␣ 空白文本"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "␣ 空白文字"
+          }
+        }
+      }
+    },
+    "clipboard-library.time.just-now": {
+      "comment": "Fast relative timestamp for clips copied less than 5 seconds ago",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Just now"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刚刚"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剛剛"
+          }
+        }
+      }
+    },
+    "clipboard-library.time.seconds-ago": {
+      "comment": "Fast relative timestamp in seconds for clips copied less than 60 seconds ago",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%ds ago"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 秒前"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 秒前"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

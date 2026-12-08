@@ -71,6 +71,14 @@ nonisolated enum ClipSmartIntentEngine {
   ]
 
   private static let sensitiveDetector = AnnotateSensitiveDataDetector()
+  private static let clipboardSecretPolicy = AnnotateRedactionPolicy(
+    detectCredentials: true,
+    detectPhone: false,
+    detectEmail: false,
+    detectCardAndID: true,
+    detectPersonName: false,
+    detectURLAndIP: false
+  )
 
   private static let localDateFormatter: DateFormatter = {
     let fmt = DateFormatter()
@@ -144,7 +152,7 @@ nonisolated enum ClipSmartIntentEngine {
     // Fast prefix/keyword gate before invoking regexes so 99% of ordinary prose costs <1us.
     let prefixes = ["sk-", "AKIA", "ASIA", "ghp_", "gho_", "github_pat_", "xoxb-", "xoxp-", "AIza", "Bearer ", "eyJ", "api_key", "apiKey", "secret", "token"]
     guard prefixes.contains(where: { text.contains($0) }) else { return false }
-    return sensitiveDetector.detect(in: text).contains {
+    return sensitiveDetector.detect(in: text, policy: clipboardSecretPolicy).contains {
       ($0.kind == .accessToken || $0.kind == .credential || $0.kind == .creditCard) && $0.confidence >= 0.9
     }
   }
@@ -178,7 +186,7 @@ nonisolated enum ClipSmartIntentEngine {
   // ============================================================
 
   static func maskSensitiveCredentials(in text: String) -> ClipSmartInsight.MaskedSecrets? {
-    let matches = sensitiveDetector.detect(in: text).filter { match in
+    let matches = sensitiveDetector.detect(in: text, policy: clipboardSecretPolicy).filter { match in
       switch match.kind {
       case .accessToken, .credential, .creditCard:
         return match.confidence >= 0.9

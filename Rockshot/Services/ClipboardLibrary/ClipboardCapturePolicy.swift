@@ -5,7 +5,7 @@
 //  [INPUT]: ClipboardSnapshot；ClipClassifier；ClipboardSnapshotReader.imageTypes
 //  [OUTPUT]: ClipboardCaptureMode、ClipboardAppFilterMode、ClipboardCaptureRules、ClipboardCapturePolicy
 //  [POS]: ClipboardLibrary 服务的准入与瘦身裁决层。纯函数，无副作用，可独立单测。
-//         ClipboardMonitor 在读取剪贴板前后调用它：先按来源应用快速放行/拦截，
+//         ClipboardMonitor 在读取剪贴板前后调用它：先按来源应用快速放行/拦截，拦截纯空白/纯换行噪音复制，
 //         再剥离富文本伴生位图，最后按收录模式、内容类型、单条体积、最小像素与应用级图片黑名单裁决。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
@@ -74,6 +74,9 @@ enum ClipboardCapturePolicy {
 
     var current = snapshot
     let trimmedText = current.plainText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    if current.fileURLs.isEmpty, !current.hasImageData, trimmedText.isEmpty {
+      return nil
+    }
     let isAppImageExcluded = current.sourceAppBundleID.map { rules.imageExcludedBundleIDs.contains($0) } ?? false
 
     // 表格（Excel/WPS）与演示文稿复制文字时常附带单元格截图位图；剥离位图仅留文本与 HTML/RTF，根治隐形图片膨胀。

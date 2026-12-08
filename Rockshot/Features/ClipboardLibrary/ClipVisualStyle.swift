@@ -4,10 +4,11 @@
 //
 //  [INPUT]: ClipFeedItem；ClipPayloadStore（剪贴缩略图）；CaptureHistoryRecord.thumbnailURL；
 //           NSWorkspace（App 图标）；Notification.Name.captureHistoryFileDidChange
-//  [OUTPUT]: ClipVisualStyle（图标、色相、类型名、尺寸文案）、ClipThumbnailCache（缩略图/模糊底图/App 图标缓存）
+//  [OUTPUT]: ClipVisualStyle（图标、色相、类型名、尺寸与预格式化时间）、
+//            ClipThumbnailCache（纯内存读取 cachedThumbnail/cachedBackdrop、后台底图降采样、App 图标负缓存与 16pt 菜单图标缓存）
 //  [POS]: 剪贴板面板的视觉规则与缓存层，从 ClipCardView.swift 拆出。
 //         侧栏、卡片、列表行、预览与灯箱共用同一份类型名与缩略图缓存。
-//         图片剪贴缺缩略图时，loadThumbnailIfNeeded 在后台调 ClipPayloadStore.ensureThumbnail 补一次。
+//         渲染帧只走纯 RAM NSCache 命中，磁盘解码与 20px 底图 CGContext 降采样一律异步落后台。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -196,8 +197,8 @@ enum ClipVisualStyle {
 
   /// 图片或视频卡片底部的说明：时长 · 尺寸 · 文件大小。
   @MainActor
-  static func mediaCaption(of item: ClipFeedItem) -> String {
-    if isVideo(item) {
+  static func mediaCaption(of item: ClipFeedItem, isVideoFlag: Bool? = nil, precomputedImageCaption: String? = nil) -> String {
+    if isVideoFlag ?? isVideo(item) {
       let bytes: Int64
       let explicitDuration: TimeInterval?
       switch item {
@@ -213,7 +214,7 @@ enum ClipVisualStyle {
       let byteLabel = bytes > 0 ? byteFormatter.string(fromByteCount: bytes) : nil
       return [durationLabel, resolutionLabel, byteLabel].compactMap { $0 }.joined(separator: " · ")
     }
-    return imageCaption(of: item)
+    return precomputedImageCaption ?? imageCaption(of: item)
   }
 
   private static let timeFormatter: DateFormatter = {
@@ -222,6 +223,23 @@ enum ClipVisualStyle {
     formatter.dateStyle = .none
     return formatter
   }()
+
+  /// 索引阶段调用一次生成钟点字符串，避免滚动与方向键移动期间反复抢 DateFormatter ICU 锁。
+  static func clockTimeString(for date: Date) -> String {
+    timeFormatter.string(from: date)
+  }
+
+  /// 零 ICU 锁渲染时间：≥ 60 秒直接返回预计算钟点；< 60 秒走纯整数判断。
+  static func fastTimeLabel(for date: Date, preformattedClock: String, now: Date = Date()) -> String {
+    let elapsed = now.timeIntervalSince(date)
+    if elapsed >= 60 || elapsed < -60 {
+      return preformattedClock
+    }
+    if elapsed < 5 {
+      return L10n.ClipboardLibrary.justNow
+    }
+    return L10n.ClipboardLibrary.secondsAgo(Int(elapsed))
+  }
 
   /// 一分钟内显示“刚刚”式的相对时间，其余显示钟点。
   static func timeLabel(for date: Date, now: Date = Date()) -> String {
@@ -244,6 +262,11 @@ final class ClipThumbnailCache {
   private let images = NSCache<NSString, NSImage>()
   private let backdrops = NSCache<NSString, NSImage>()
   private let icons = NSCache<NSString, NSImage>()
+  private let smallIcons = NSCache<NSString, NSImage>()
+  private let menuIcons = NSCache<NSString, NSImage>()
+  private var kindBadgeImages: [String: NSImage] = [:]
+  private var secretBadgeImage: NSImage?
+  private var missingAppBundleIDs: Set<String> = []
   private var videoDurations: [UUID: TimeInterval] = [:]
   private var videoResolutions: [UUID: String] = [:]
   /// 已尝试补过缩略图的剪贴，避免解不出的条目每次出现都重解原图。
@@ -255,12 +278,16 @@ final class ClipThumbnailCache {
   private var fileChangeObserver: NSObjectProtocol?
 
   private init() {
-    images.countLimit = 96
-    images.totalCostLimit = 16 * 1024 * 1024
-    backdrops.countLimit = 96
-    backdrops.totalCostLimit = 512 * 1024
-    icons.countLimit = 64
+    images.countLimit = 256
+    images.totalCostLimit = 32 * 1024 * 1024
+    backdrops.countLimit = 256
+    backdrops.totalCostLimit = 1024 * 1024
+    icons.countLimit = 96
     icons.totalCostLimit = 4 * 1024 * 1024
+    smallIcons.countLimit = 128
+    smallIcons.totalCostLimit = 512 * 1024
+    menuIcons.countLimit = 128
+    menuIcons.totalCostLimit = 512 * 1024
     fileChangeObserver = NotificationCenter.default.addObserver(
       forName: .captureHistoryFileDidChange,
       object: nil,
@@ -277,6 +304,9 @@ final class ClipThumbnailCache {
     backdrops.removeAllObjects()
     if aggressive {
       icons.removeAllObjects()
+      smallIcons.removeAllObjects()
+      menuIcons.removeAllObjects()
+      missingAppBundleIDs.removeAll()
     }
   }
 
@@ -342,6 +372,16 @@ final class ClipThumbnailCache {
     videoResolutions[item.id]
   }
 
+  /// 纯 RAM 命中查询：零磁盘 I/O，专供 SwiftUI body 同步渲染帧使用。
+  func cachedThumbnail(for id: UUID) -> NSImage? {
+    images.object(forKey: id.uuidString as NSString)
+  }
+
+  /// 纯 RAM 命中查询：零磁盘 I/O、零 CGContext 绘图，专供 SwiftUI body 同步渲染帧使用。
+  func cachedBackdrop(for id: UUID) -> NSImage? {
+    backdrops.object(forKey: id.uuidString as NSString)
+  }
+
   func thumbnail(for item: ClipFeedItem) -> NSImage? {
     let key = item.id.uuidString as NSString
     if let cached = images.object(forKey: key) { return cached }
@@ -358,13 +398,21 @@ final class ClipThumbnailCache {
     return image
   }
 
-  /// 异步补齐截图 / GIF / 录屏缩略图与 20px 模糊底图，主线程零大图解码阻塞。
+  /// 异步补齐截图 / GIF / 录屏缩略图与 20px 模糊底图，主线程零大图解码与零 CGContext 降采样阻塞。
   func loadThumbnailIfNeeded(for item: ClipFeedItem) async -> (thumbnail: NSImage?, backdrop: NSImage?) {
     let key = item.id.uuidString as NSString
     if let cached = images.object(forKey: key) {
-      return (cached, backdrop(for: item))
+      if let cachedBg = backdrops.object(forKey: key) {
+        return (cached, cachedBg)
+      }
+      let bg = await Task.detached(priority: .utility) { Self.makeBackdropImage(from: cached) }.value
+      if let bg {
+        backdrops.setObject(bg, forKey: key, cost: Self.estimatedByteCost(of: bg))
+      }
+      return (cached, bg)
     }
     let resolvedImage: NSImage?
+    var prebuiltBackdrop: NSImage?
     switch item {
     case .clip(let record):
       if let vURL = ClipVisualStyle.videoURL(of: item) {
@@ -372,17 +420,22 @@ final class ClipThumbnailCache {
         if let dur = extracted.duration, dur > 0 { videoDurations[item.id] = dur }
         if let res = extracted.resolution { videoResolutions[item.id] = res }
         resolvedImage = extracted.image
+        if let img = extracted.image {
+          prebuiltBackdrop = await Task.detached(priority: .utility) { Self.makeBackdropImage(from: img) }.value
+        }
       } else {
         let payloads = ClipLibraryStore.shared.payloads
         let id = record.id
         // 图片类缺缩略图时（旧版入库只试文件）在后台补一张；每条只补一次，失败不反复解码。
         let fileURLs = ClipVisualStyle.isImage(item) && !thumbnailRepairAttempted.contains(id) ? record.fileURLs : nil
         if fileURLs != nil { thumbnailRepairAttempted.insert(id) }
-        resolvedImage = await Task.detached(priority: .utility) {
+        let pair: (NSImage?, NSImage?) = await Task.detached(priority: .utility) {
           let url = fileURLs.map { payloads.ensureThumbnail(id: id, fileURLs: $0) } ?? payloads.thumbnailURL(for: id)
-          guard let url else { return nil }
-          return Self.decodeImage(at: url)
+          guard let url, let decoded = Self.decodeImage(at: url) else { return (nil, nil) }
+          return (decoded, Self.makeBackdropImage(from: decoded))
         }.value
+        resolvedImage = pair.0
+        prebuiltBackdrop = pair.1
       }
     case .capture(let record, _, _):
       if record.captureType == .video, record.duration == nil, record.fileExists {
@@ -390,12 +443,41 @@ final class ClipThumbnailCache {
         if let dur = meta.duration, dur > 0 { videoDurations[item.id] = dur }
         if let res = meta.resolution { videoResolutions[item.id] = res }
       }
-      resolvedImage = await HistoryThumbnailGenerator.shared.loadThumbnailImage(for: record)
+      let loaded = await HistoryThumbnailGenerator.shared.loadThumbnailImage(for: record)
+      resolvedImage = loaded
+      if let loaded {
+        prebuiltBackdrop = await Task.detached(priority: .utility) { Self.makeBackdropImage(from: loaded) }.value
+      }
     }
     guard let resolvedImage else { return (nil, nil) }
     images.setObject(resolvedImage, forKey: key, cost: Self.estimatedByteCost(of: resolvedImage))
-    let resolvedBackdrop = backdrop(for: item)
-    return (resolvedImage, resolvedBackdrop)
+    if let prebuiltBackdrop {
+      backdrops.setObject(prebuiltBackdrop, forKey: key, cost: Self.estimatedByteCost(of: prebuiltBackdrop))
+    }
+    return (resolvedImage, prebuiltBackdrop)
+  }
+
+  nonisolated static func makeBackdropImage(from image: NSImage) -> NSImage? {
+    autoreleasepool {
+      guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+      let side = CGFloat(backdropPixelSize)
+      let scale = side / max(CGFloat(cg.width), CGFloat(cg.height))
+      let width = max(Int(CGFloat(cg.width) * scale), 1)
+      let height = max(Int(CGFloat(cg.height) * scale), 1)
+      guard let context = CGContext(
+        data: nil,
+        width: width,
+        height: height,
+        bitsPerComponent: 8,
+        bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+      ) else { return nil }
+      context.interpolationQuality = .medium
+      context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+      guard let small = context.makeImage() else { return nil }
+      return NSImage(cgImage: small, size: NSSize(width: width, height: height))
+    }
   }
 
   /// 缩略图缩到约 20px 的版本，作卡片的模糊底。
@@ -404,29 +486,123 @@ final class ClipThumbnailCache {
     let key = item.id.uuidString as NSString
     if let cached = backdrops.object(forKey: key) { return cached }
     guard let image = thumbnail(for: item),
-          let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-    let side = CGFloat(Self.backdropPixelSize)
-    let scale = side / max(CGFloat(cg.width), CGFloat(cg.height))
-    let width = max(Int(CGFloat(cg.width) * scale), 1), height = max(Int(CGFloat(cg.height) * scale), 1)
-    guard let context = CGContext(
-      data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    ) else { return nil }
-    context.interpolationQuality = .medium
-    context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
-    guard let small = context.makeImage() else { return nil }
-    let result = NSImage(cgImage: small, size: NSSize(width: width, height: height))
-    backdrops.setObject(result, forKey: key, cost: width * height * 4)
+          let result = Self.makeBackdropImage(from: image)
+    else { return nil }
+    backdrops.setObject(result, forKey: key, cost: Self.estimatedByteCost(of: result))
     return result
   }
 
   func appIcon(bundleID: String?) -> NSImage? {
-    guard let bundleID else { return nil }
+    guard let bundleID, !bundleID.isEmpty else { return nil }
+    if missingAppBundleIDs.contains(bundleID) { return nil }
     if let cached = icons.object(forKey: bundleID as NSString) { return cached }
-    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+      missingAppBundleIDs.insert(bundleID)
+      return nil
+    }
     let icon = NSWorkspace.shared.icon(forFile: url.path)
     icons.setObject(icon, forKey: bundleID as NSString, cost: 32 * 32 * 4)
     return icon
+  }
+
+  /// 卡片与列表行专用的 28×28 单一位图缓存图标，避免滚动时每行对 1024×1024 多表示 NSWorkspace 图标现场光栅化。
+  func smallAppIcon(bundleID: String?) -> NSImage? {
+    guard let bundleID, !bundleID.isEmpty else { return nil }
+    if let cached = smallIcons.object(forKey: bundleID as NSString) { return cached }
+    guard let base = appIcon(bundleID: bundleID) else { return nil }
+    let pixelSide = 28
+    guard let context = CGContext(
+      data: nil,
+      width: pixelSide,
+      height: pixelSide,
+      bitsPerComponent: 8,
+      bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { return base }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+    context.interpolationQuality = .high
+    base.draw(
+      in: NSRect(x: 0, y: 0, width: pixelSide, height: pixelSide),
+      from: .zero,
+      operation: .sourceOver,
+      fraction: 1.0
+    )
+    NSGraphicsContext.restoreGraphicsState()
+    guard let cg = context.makeImage() else { return base }
+    let rasterized = NSImage(cgImage: cg, size: NSSize(width: 14, height: 14))
+    smallIcons.setObject(rasterized, forKey: bundleID as NSString, cost: pixelSide * pixelSide * 4)
+    return rasterized
+  }
+
+  /// 预光栅化 22×22pt（@2x 44×44px）类型角标位图（全局仅 ~10 种组合），滚动时零 CUICatalog 矢量符号排版与零圆角图层合成。
+  func kindBadge(iconName: String, nsTint: NSColor, size: CGFloat = 22) -> NSImage {
+    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+    (nsTint.usingColorSpace(.sRGB) ?? nsTint).getRed(&r, green: &g, blue: &b, alpha: &a)
+    let key = "\(iconName)|\(Int(size))|\(Int(r * 255))|\(Int(g * 255))|\(Int(b * 255))"
+    if let cached = kindBadgeImages[key] { return cached }
+
+    let scale: CGFloat = 2
+    let px = max(Int(size * scale), 2)
+    let img = NSImage(size: NSSize(width: size, height: size))
+    if let ctx = CGContext(
+      data: nil,
+      width: px,
+      height: px,
+      bitsPerComponent: 8,
+      bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) {
+      ctx.scaleBy(x: scale, y: scale)
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+      let rect = NSRect(x: 0, y: 0, width: size, height: size)
+      let path = NSBezierPath(roundedRect: rect, xRadius: size * 0.28, yRadius: size * 0.28)
+      nsTint.withAlphaComponent(0.18).setFill()
+      path.fill()
+
+      let cfg = NSImage.SymbolConfiguration(pointSize: size * 0.5, weight: .semibold)
+        .applying(.init(hierarchicalColor: nsTint))
+      if let sym = NSImage(systemSymbolName: iconName, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) {
+        let symSize = sym.size
+        let drawRect = NSRect(
+          x: (size - symSize.width) * 0.5,
+          y: (size - symSize.height) * 0.5,
+          width: symSize.width,
+          height: symSize.height
+        )
+        sym.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+      }
+      NSGraphicsContext.restoreGraphicsState()
+      if let cg = ctx.makeImage() {
+        img.addRepresentation(NSBitmapImageRep(cgImage: cg))
+      }
+    }
+    kindBadgeImages[key] = img
+    return img
+  }
+
+  func cachedSecretWarningIcon() -> NSImage? {
+    if let secretBadgeImage { return secretBadgeImage }
+    let cfg = NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+      .applying(.init(hierarchicalColor: .systemOrange))
+    let img = NSImage(systemSymbolName: "eye.slash.fill", accessibilityDescription: nil)?
+      .withSymbolConfiguration(cfg)
+    secretBadgeImage = img
+    return img
+  }
+
+  /// 顶栏来源菜单专用的 16×16 缓存图标，避免每次菜单渲染都复制 30 份 NSImage。
+  func menuAppIcon(bundleID: String?) -> NSImage? {
+    guard let bundleID, !bundleID.isEmpty else { return nil }
+    if let cached = menuIcons.object(forKey: bundleID as NSString) { return cached }
+    guard let base = appIcon(bundleID: bundleID) else { return nil }
+    let small = (base.copy() as? NSImage) ?? base
+    small.size = NSSize(width: 16, height: 16)
+    menuIcons.setObject(small, forKey: bundleID as NSString, cost: 16 * 16 * 4)
+    return small
   }
 
   func fileIcon(for url: URL) -> NSImage {

@@ -4,7 +4,7 @@
 //
 //  [INPUT]: DatabaseManager 的 dbPool（clipRecord / clipRecordFTS / captureTextIndex / captureFavorite 表）；
 //           ClipPayloadStore；ClipClassifier；ClipboardLibraryPreferences；DiagnosticLogger
-//  [OUTPUT]: ClipLibraryStore（@Published records / captureTexts / favoriteCaptureIDs，同步/异步入库、FTS5 检索、去重与复用计数、收藏、标签、删除、仅清图片 clearImageClips、refreshRecords、实时 O(1) 天数过期淘汰 enforceRetentionDays 及条数/磁盘配额保留策略）
+//  [OUTPUT]: ClipLibraryStore（@Published records / captureTexts / favoriteCaptureIDs，同步/异步入库、跨应用语义文本去重与历史重复合并 compactSemanticTextDuplicates、FTS5 检索、复用计数、收藏、标签、删除、仅清图片 clearImageClips、refreshRecords、实时 O(1) 天数过期淘汰 enforceRetentionDays 及条数/磁盘配额保留策略）
 //  [POS]: ClipboardLibrary 服务的唯一写入口。ClipboardMonitor 调 ingest / ingestAsync，
 //         面板经由它改收藏/标签/删除/清理，ClipOCRIndexer 经由它回写识别文字。
 //         内存状态随本类每次写事务 O(1) 原地同步，避免每次微改触发全表重查与解码；外部直写数据库时经 refreshRecords 对账同步。
@@ -118,8 +118,73 @@ final class ClipLibraryStore: ObservableObject {
       captureTexts = snapshot.1
       favoriteCaptureIDs = snapshot.2
       syncedWriterChangesCount = currentWriterChangesCount()
+      compactSemanticTextDuplicates()
     } catch {
       logger.error("Initial clip state load failed: \(error.localizedDescription)")
+    }
+  }
+
+  /// 首载时 O(N) 扫描内存列表，将旧版因动态 HTML/RTF 哈希差异遗留的同文纯文本/富文本记录合并为最新一条（无重复时 0 数据库写入）。
+  @discardableResult
+  func compactSemanticTextDuplicates() -> Int {
+    guard let dbPool, records.count >= 2 else { return 0 }
+
+    var groupsByPlainText: [String: [ClipRecord]] = [:]
+    groupsByPlainText.reserveCapacity(records.count)
+    for record in records {
+      guard record.filePaths == nil,
+            record.kind != .image,
+            record.kind != .file,
+            let plain = record.plainText,
+            !plain.isEmpty
+      else { continue }
+      groupsByPlainText[plain, default: []].append(record)
+    }
+
+    var updatedSurvivors: [ClipRecord] = []
+    var duplicateIDsToDelete: [UUID] = []
+
+    for (plain, group) in groupsByPlainText where group.count >= 2 {
+      var survivor = group[0]
+      let duplicates = Array(group.dropFirst())
+      survivor.useCount += duplicates.reduce(0) { $0 + $1.useCount + 1 }
+      survivor.isFavorite = group.contains(where: \.isFavorite)
+      survivor.tagsStorage = ClipRecord.encodeTags(group.flatMap(\.tags))
+      survivor.contentHash = ClipboardSnapshot.semanticTextHash(for: plain)
+      if let maxUsed = group.map(\.lastUsedAt).max(), maxUsed > survivor.lastUsedAt {
+        survivor.lastUsedAt = maxUsed
+      }
+      if survivor.ocrText == nil {
+        survivor.ocrText = group.compactMap(\.ocrText).first
+      }
+      updatedSurvivors.append(survivor)
+      duplicateIDsToDelete.append(contentsOf: duplicates.map(\.id))
+    }
+
+    guard !duplicateIDsToDelete.isEmpty else { return 0 }
+
+    do {
+      var writerChanges = 0
+      try dbPool.write { db in
+        _ = try ClipRecord.deleteAll(db, ids: duplicateIDsToDelete)
+        for survivor in updatedSurvivors {
+          try survivor.update(db)
+        }
+        writerChanges = db.totalChangesCount
+      }
+      duplicateIDsToDelete.forEach(payloads.delete)
+
+      let deletedSet = Set(duplicateIDsToDelete)
+      let survivorByID = Dictionary(uniqueKeysWithValues: updatedSurvivors.map { ($0.id, $0) })
+      records = records.compactMap { rec in
+        if deletedSet.contains(rec.id) { return nil }
+        return survivorByID[rec.id] ?? rec
+      }
+      syncedWriterChangesCount = writerChanges
+      return duplicateIDsToDelete.count
+    } catch {
+      logger.error("Semantic text duplicate compaction failed: \(error.localizedDescription)")
+      return 0
     }
   }
 
@@ -212,7 +277,7 @@ final class ClipLibraryStore: ObservableObject {
     Self.ingestIOQueue.async { [weak self] in
       let hash = snapshot.contentHash
       let existingHit: Bool = (try? dbPool.read { db in
-        try ClipRecord.filter(Column("contentHash") == hash).fetchCount(db) > 0
+        try Self.findMatchingExistingRecord(hash: hash, snapshot: snapshot, in: db) != nil
       }) ?? false
 
       if existingHit {
@@ -270,6 +335,31 @@ final class ClipLibraryStore: ObservableObject {
     }
   }
 
+  private nonisolated static func findMatchingExistingRecord(
+    hash: String,
+    snapshot: ClipboardSnapshot,
+    in db: Database
+  ) throws -> ClipRecord? {
+    if let byHash = try ClipRecord.filter(Column("contentHash") == hash).order(Column("createdAt").desc).fetchOne(db) {
+      return byHash
+    }
+    if snapshot.fileURLs.isEmpty,
+       !snapshot.hasImageData,
+       let plain = snapshot.plainText,
+       !plain.isEmpty {
+      return try ClipRecord
+        .filter(
+          Column("filePaths") == nil
+            && Column("kind") != ClipKind.image.rawValue
+            && Column("kind") != ClipKind.file.rawValue
+            && Column("plainText") == plain
+        )
+        .order(Column("createdAt").desc)
+        .fetchOne(db)
+    }
+    return nil
+  }
+
   private func promoteExistingIfMatched(
     hash: String,
     snapshot: ClipboardSnapshot,
@@ -277,15 +367,22 @@ final class ClipLibraryStore: ObservableObject {
     in dbPool: DatabasePool
   ) throws -> ClipRecord? {
     guard var existing = try dbPool.read({ db in
-      try ClipRecord.filter(Column("contentHash") == hash).fetchOne(db)
+      try Self.findMatchingExistingRecord(hash: hash, snapshot: snapshot, in: db)
     }) else {
       return nil
     }
     existing.createdAt = now
     existing.lastUsedAt = now
     existing.useCount += 1
+    existing.contentHash = hash
     existing.sourceAppBundleID = snapshot.sourceAppBundleID ?? existing.sourceAppBundleID
     existing.sourceAppName = snapshot.sourceAppName ?? existing.sourceAppName
+    if snapshot.hasRichText {
+      if let persistedBytes = try? payloads.save(snapshot, id: existing.id) {
+        existing.byteSize = persistedBytes
+      }
+      existing.kind = ClipClassifier.classify(snapshot)
+    }
     var writerChanges = 0
     try dbPool.write { db in
       try existing.update(db)

@@ -287,37 +287,65 @@ extension ClipboardPanelViewModel {
     return true
   }
 
-  /// 随当前焦点内容自适应的底部轻量捷径提示。
+  /// 随当前焦点内容自适应的底部轻量捷径提示（复用预计算 displayMeta，零正则扫描热路径）。
   var contextualShortcutsSummary: [(key: String, label: String)] {
-    guard let item = focusedItem else {
-      return [("⏎", "复制结果"), ("/", "智能筛选"), ("Esc", "关闭")]
+    let item = focusedItem
+    let isEmpty = (item == nil)
+    if cachedContextualHintsEmpty == isEmpty,
+       cachedContextualHintsKey == item?.id,
+       cachedContextualHintsTitle == item?.title,
+       !cachedContextualHints.isEmpty {
+      return cachedContextualHints
     }
-    var hints: [(String, String)] = [("⏎", "粘贴"), ("␣", ClipVisualStyle.isImage(item) ? "大图" : "预览")]
-    if ClipVisualStyle.isImage(item) {
-      hints.append(("⌘E", "标注"))
-      hints.append(("⌘⇧O", "提取文字"))
-      if ClipSmartIntentEngine.analyze(item).isTallSlicableImage {
-        hints.append(("⌘⇧K", "长图切片"))
+
+    let computed: [(key: String, label: String)]
+    if let item {
+      let meta = displayMeta(for: item)
+      var hints: [(String, String)] = [("⏎", "粘贴"), ("␣", meta.isImage ? "大图" : "预览")]
+      if meta.isImage {
+        hints.append(("⌘E", "标注"))
+        hints.append(("⌘⇧O", "提取文字"))
+        let isTall = item.pixelDimensions.map { $0.width > 0 && $0.height >= 900 && Double($0.height) / Double($0.width) >= 1.6 } ?? false
+        if isTall {
+          hints.append(("⌘⇧K", "长图切片"))
+        } else {
+          hints.append(("⌘⇧C", "AI优化图"))
+        }
+        computed = hints
       } else {
-        hints.append(("⌘⇧C", "AI优化图"))
+        if case .clip(let record) = item, let rawText = record.plainText {
+          if record.kind == .link || rawText.hasPrefix("http://") || rawText.hasPrefix("https://") {
+            let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if ClipSmartIntentEngine.cleanTrackingURL(trimmed) != nil {
+              hints.append(("⌘⇧U", "净化链接"))
+            }
+          }
+          if meta.hasHighRiskSecret {
+            hints.append(("⌘⇧D", "脱敏复制"))
+          }
+          let trimmedLead = rawText.drop(while: \.isWhitespace).first
+          if trimmedLead == "{" || trimmedLead == "[" {
+            let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let json = ClipSmartIntentEngine.toggleJSONFormatting(trimmed) {
+              hints.append(("⌘⇧J", json.isMinifying ? "压缩JSON" : "美化JSON"))
+            }
+          }
+        }
+        if hints.count < 5 {
+          hints.append(("⌥⏎", "纯文本"))
+          hints.append(("⌘⇧S", "入粘贴栈"))
+        }
+        computed = hints
       }
-      return hints
+    } else {
+      computed = [("⏎", "复制结果"), ("/", "智能筛选"), ("Esc", "关闭")]
     }
-    let insight = ClipSmartIntentEngine.analyze(item)
-    if insight.cleanedURL != nil {
-      hints.append(("⌘⇧U", "净化链接"))
-    }
-    if insight.maskedSecrets != nil {
-      hints.append(("⌘⇧D", "脱敏复制"))
-    }
-    if insight.formattedJSON != nil {
-      hints.append(("⌘⇧J", insight.formattedJSON?.isMinifying == true ? "压缩JSON" : "美化JSON"))
-    }
-    if hints.count < 5 {
-      hints.append(("⌥⏎", "纯文本"))
-      hints.append(("⌘⇧S", "入粘贴栈"))
-    }
-    return hints
+
+    cachedContextualHintsEmpty = isEmpty
+    cachedContextualHintsKey = item?.id
+    cachedContextualHintsTitle = item?.title
+    cachedContextualHints = computed
+    return computed
   }
 }
 
@@ -557,9 +585,19 @@ private extension Double {
   }
 }
 
-/// 面板底部的轻量自适应快捷键提示条。
-struct ClipContextualShortcutHUD: View {
+/// 面板底部的轻量自适应快捷键提示条（Equatable 隔离 + 纯色半透胶囊，零 NSVisualEffectView 尺寸重排）。
+struct ClipContextualShortcutHUD: View, Equatable {
   let hints: [(key: String, label: String)]
+
+  static func == (lhs: ClipContextualShortcutHUD, rhs: ClipContextualShortcutHUD) -> Bool {
+    guard lhs.hints.count == rhs.hints.count else { return false }
+    for idx in lhs.hints.indices {
+      if lhs.hints[idx].key != rhs.hints[idx].key || lhs.hints[idx].label != rhs.hints[idx].label {
+        return false
+      }
+    }
+    return true
+  }
 
   var body: some View {
     HStack(spacing: 12) {
@@ -579,8 +617,8 @@ struct ClipContextualShortcutHUD: View {
     }
     .padding(.horizontal, 12)
     .padding(.vertical, 5)
-    .background(.ultraThinMaterial, in: Capsule(style: .continuous))
-    .overlay(Capsule(style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+    .background(Color(nsColor: .controlBackgroundColor).opacity(0.92), in: Capsule(style: .continuous))
+    .overlay(Capsule(style: .continuous).stroke(Color.primary.opacity(0.09), lineWidth: 0.5))
     .padding(.bottom, 8)
     .allowsHitTesting(false)
   }

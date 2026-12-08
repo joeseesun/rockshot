@@ -2,11 +2,13 @@
 //  ClipboardPanelChromeViews.swift
 //  Rockshot
 //
-//  [INPUT]: ClipDaySection；ClipboardPanelViewModel；ClipPressStyle；L10n.ClipboardLibrary；
+//  [INPUT]: ClipDaySection / ClipFacet；ClipboardPanelViewModel；ClipboardLibraryPreferences；
+//           ClipThumbnailCache；ClipPressStyle；L10n.ClipboardLibrary；
 //           AppKit 的 NSView / NSEvent（顶栏拖动与双击复位）
 //  [OUTPUT]: ClipSectionHeader、ClipToolbarIconButton、ClipLayoutSegmentButton、ClipFilterChip、
-//            ClipSidebarRowButton、ClipHotkeyCyclingBar、ClipConfirmDialog、ClipboardPanelDragArea
-//  [POS]: 从 ClipboardPanelView.swift 拆出的面板外壳与辅助控件（固定高度零抖动置顶日期头、顶栏工具按钮、
+//            ClipSidebarRowButton、ClipHotkeyCyclingBar、ClipConfirmDialog、ClipboardPanelDragArea、
+//            ClipPanelSourceMenuView、ClipPanelGearMenuView
+//  [POS]: 从 ClipboardPanelView.swift 拆出的面板外壳与辅助控件（固定高度零抖动置顶日期头、顶栏工具按钮、Equatable 隔离菜单、
 //         侧栏分类行、快捷键循环提示胶囊、自定义高浮层确认弹窗、顶栏 AppKit 窗口拖动区）。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
@@ -14,38 +16,45 @@
 import AppKit
 import SwiftUI
 
-struct ClipSectionHeader: View {
-  let section: ClipDaySection
-  @ObservedObject var viewModel: ClipboardPanelViewModel
+struct ClipSectionHeader: View, Equatable {
+  let title: String
+  let itemCount: Int
+  let isSelectionActive: Bool
+  let isFullySelected: Bool
+  let onToggleSelectDay: () -> Void
   @State private var isHovering = false
 
+  static func == (lhs: ClipSectionHeader, rhs: ClipSectionHeader) -> Bool {
+    lhs.title == rhs.title
+      && lhs.itemCount == rhs.itemCount
+      && lhs.isSelectionActive == rhs.isSelectionActive
+      && lhs.isFullySelected == rhs.isFullySelected
+  }
+
   var body: some View {
-    let allSelected = viewModel.isSectionFullySelected(section)
-    let showsSelectButton = viewModel.isSelectionActive || isHovering
+    let showsSelectButton = isSelectionActive || isHovering
 
     // 固定高度 + 按钮常驻占位只切 opacity：彻底消除悬停「今天/昨天」时因高度变化引发的置顶标题抖动。
     HStack(spacing: 7) {
-      Text(section.title)
+      Text(title)
         .font(.system(size: 12, weight: .semibold))
         .foregroundStyle(.primary.opacity(0.78))
-      Text("\(section.items.count)")
+      Text("\(itemCount)")
         .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
         .foregroundStyle(.secondary)
         .padding(.horizontal, 6)
         .frame(height: 17)
         .background(Capsule(style: .continuous).fill(Color.primary.opacity(0.06)))
       Spacer(minLength: 0)
-      Button {
-        viewModel.toggleSectionSelection(section)
-      } label: {
-        Text(allSelected ? L10n.ClipboardLibrary.deselectDay : L10n.ClipboardLibrary.selectDay)
+      Button(action: onToggleSelectDay) {
+        Text(isFullySelected ? L10n.ClipboardLibrary.deselectDay : L10n.ClipboardLibrary.selectDay)
           .font(.system(size: 11, weight: .medium))
-          .foregroundStyle(allSelected ? Color.accentColor : Color.secondary)
+          .foregroundStyle(isFullySelected ? Color.accentColor : Color.secondary)
           .padding(.horizontal, 8)
           .frame(height: 20)
           .background(
             Capsule(style: .continuous)
-              .fill(allSelected ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.07))
+              .fill(isFullySelected ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.07))
           )
       }
       .buttonStyle(ClipPressStyle(pressedScale: 0.96))
@@ -75,6 +84,7 @@ struct ClipToolbarIconButton: View {
   let action: () -> Void
 
   @State private var isHovering = false
+  @State private var tooltipToken = UUID()
 
   var body: some View {
     Button(action: action) {
@@ -93,8 +103,16 @@ struct ClipToolbarIconButton: View {
         .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
     .buttonStyle(ClipPressStyle(pressedScale: 0.96))
-    .alwaysHover { isHovering = $0 }
-    .tip(help)
+    .alwaysHover { hovering in
+      isHovering = hovering
+      if hovering {
+        TooltipController.shared.schedule(help, token: tooltipToken)
+      } else {
+        TooltipController.shared.cancel(token: tooltipToken)
+      }
+    }
+    .onDisappear { TooltipController.shared.cancel(token: tooltipToken) }
+    .accessibilityHint(help)
   }
 }
 
@@ -142,26 +160,27 @@ struct ClipFilterChip: View {
 }
 
 struct ClipSidebarRowButton: View {
+  let rowKey: String
   let icon: String
   let tint: Color
   let title: String
   let count: Int
   let isOn: Bool
+  let isHovered: Bool
   let indent: Bool
+  var pointerTracker: ClipPanelPointerTracker? = nil
   let action: () -> Void
-
-  @State private var isHovering = false
 
   var body: some View {
     Button(action: action) {
       HStack(spacing: 8) {
         Image(systemName: icon)
           .font(.system(size: indent ? 11.5 : 12.5, weight: .semibold))
-          .foregroundStyle(isOn ? tint : tint.opacity(isHovering ? 0.95 : 0.85))
+          .foregroundStyle(isOn ? tint : tint.opacity(isHovered ? 0.95 : 0.85))
           .frame(width: 16)
         Text(title)
           .font(.system(size: indent ? 12.5 : 13, weight: isOn ? .semibold : .regular))
-          .foregroundStyle(isOn ? Color.primary : Color.primary.opacity(isHovering ? 0.95 : 0.82))
+          .foregroundStyle(isOn ? Color.primary : Color.primary.opacity(isHovered ? 0.95 : 0.82))
           .lineLimit(1)
         Spacer(minLength: 4)
         Text("\(count)")
@@ -182,13 +201,24 @@ struct ClipSidebarRowButton: View {
           .fill(
             isOn
               ? Color.accentColor.opacity(0.16)
-              : (isHovering ? Color.primary.opacity(0.05) : Color.clear)
+              : (isHovered ? Color.primary.opacity(0.05) : Color.clear)
           )
       )
+      .background {
+        if let pointerTracker {
+          GeometryReader { proxy in
+            let _ = pointerTracker.recordSidebarRow(
+              key: rowKey,
+              panelTopLeftRect: proxy.frame(in: .named(ClipPanelCoordinateSpace.panelRoot))
+            )
+            Color.clear
+              .onDisappear { pointerTracker.removeSidebarRow(key: rowKey) }
+          }
+        }
+      }
       .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
     .buttonStyle(ClipPressStyle(pressedScale: 0.985))
-    .alwaysHover { isHovering = $0 }
   }
 }
 
@@ -281,5 +311,143 @@ struct ClipboardPanelDragArea: NSViewRepresentable {
         window?.performDrag(with: event)
       }
     }
+  }
+}
+
+// ============================================================
+// MARK: - Isolated Header Menus (Zero Focus Re-Diffing)
+// ============================================================
+
+struct ClipPanelSourceMenuView: View, Equatable {
+  let appFilter: String?
+  let appFacets: [ClipFacet]
+  let onSelectApp: (String?) -> Void
+
+  static func == (lhs: ClipPanelSourceMenuView, rhs: ClipPanelSourceMenuView) -> Bool {
+    lhs.appFilter == rhs.appFilter && lhs.appFacets == rhs.appFacets
+  }
+
+  private var selectedAppTitle: String {
+    guard let key = appFilter else { return L10n.ClipboardLibrary.filterSource }
+    return appFacets.first { $0.value == key }?.title ?? key
+  }
+
+  var body: some View {
+    Menu {
+      Button(L10n.ClipboardLibrary.filterAllApps) { onSelectApp(nil) }
+      Divider()
+      ForEach(appFacets) { facet in
+        Button {
+          onSelectApp(facet.value)
+        } label: {
+          if let icon = ClipThumbnailCache.shared.menuAppIcon(bundleID: facet.value) {
+            Image(nsImage: icon)
+          }
+          Text("\(facet.title)  \(facet.count)")
+        }
+      }
+    } label: {
+      HStack(spacing: 5) {
+        if let key = appFilter, let icon = ClipThumbnailCache.shared.appIcon(bundleID: key) {
+          Image(nsImage: icon).resizable().frame(width: 15, height: 15)
+        } else {
+          Image(systemName: "app.dashed").font(.system(size: 12.5, weight: .medium))
+        }
+        Text(selectedAppTitle).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+        Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .bold)).foregroundStyle(.secondary)
+      }
+      .padding(.horizontal, 9)
+      .frame(height: 30)
+      .background(
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+          .fill(appFilter == nil ? Color.primary.opacity(0.06) : Color.accentColor.opacity(0.18))
+      )
+    }
+    .menuStyle(.borderlessButton)
+    .menuIndicator(.hidden)
+    .fixedSize()
+    .tip(L10n.ClipboardLibrary.filterSource)
+  }
+}
+
+struct ClipPanelGearMenuView: View, Equatable {
+  let isPaused: Bool
+  let retentionDays: Int
+  let onSelectRetentionTier: (ClipboardRetentionTier) -> Void
+  let onToggleOrPause30m: () -> Void
+  let onIgnoreNext: () -> Void
+  let onOpenSettings: () -> Void
+  let onClearImages: () -> Void
+  let onClearHistory: () -> Void
+
+  static func == (lhs: ClipPanelGearMenuView, rhs: ClipPanelGearMenuView) -> Bool {
+    lhs.isPaused == rhs.isPaused && lhs.retentionDays == rhs.retentionDays
+  }
+
+  var body: some View {
+    Menu {
+      Menu(L10n.ClipboardLibrary.guardModeTitle) {
+        let currentMode = ClipboardLibraryPreferences.captureMode()
+        Button {
+          ClipboardLibraryPreferences.setCaptureMode(.all)
+        } label: {
+          if currentMode == .all {
+            Label(L10n.ClipboardLibrary.guardModeAll, systemImage: "checkmark")
+          } else {
+            Text(L10n.ClipboardLibrary.guardModeAll)
+          }
+        }
+        Button {
+          ClipboardLibraryPreferences.setCaptureMode(.light)
+        } label: {
+          if currentMode == .light {
+            Label(L10n.ClipboardLibrary.guardModeLight, systemImage: "checkmark")
+          } else {
+            Text(L10n.ClipboardLibrary.guardModeLight)
+          }
+        }
+        Button {
+          ClipboardLibraryPreferences.setCaptureMode(.collectOnly)
+        } label: {
+          if currentMode == .collectOnly {
+            Label(L10n.ClipboardLibrary.guardModeCollectOnly, systemImage: "checkmark")
+          } else {
+            Text(L10n.ClipboardLibrary.guardModeCollectOnly)
+          }
+        }
+      }
+      Menu(L10n.ClipboardLibrary.retentionMenuTitle) {
+        ForEach(ClipboardRetentionTier.allCases) { tier in
+          Button {
+            onSelectRetentionTier(tier)
+          } label: {
+            if retentionDays == tier.rawValue {
+              Label(L10n.ClipboardLibrary.retentionMenuLabel(for: tier), systemImage: "checkmark")
+            } else {
+              Text(L10n.ClipboardLibrary.retentionMenuLabel(for: tier))
+            }
+          }
+        }
+        if ClipboardLibraryPreferences.retentionTier(for: retentionDays) == nil, retentionDays > 0 {
+          Divider()
+          Button {} label: {
+            Label(L10n.ClipboardLibrary.prefsDays(retentionDays), systemImage: "checkmark")
+          }
+        }
+      }
+      Button(isPaused ? L10n.ClipboardLibrary.resume : L10n.ClipboardLibrary.guardPause30m, action: onToggleOrPause30m)
+      Button(L10n.ClipboardLibrary.guardIgnoreNext, action: onIgnoreNext)
+      Divider()
+      Button(L10n.ClipboardLibrary.settings, action: onOpenSettings)
+      Divider()
+      Button(L10n.ClipboardLibrary.guardClearImages, role: .destructive, action: onClearImages)
+      Button(L10n.ClipboardLibrary.clearHistory, role: .destructive, action: onClearHistory)
+    } label: {
+      Image(systemName: "gearshape.fill").font(.system(size: 13.5))
+    }
+    .menuStyle(.borderlessButton)
+    .menuIndicator(.hidden)
+    .fixedSize()
+    .tip(L10n.ClipboardLibrary.settings)
   }
 }

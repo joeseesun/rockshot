@@ -193,6 +193,7 @@ final class ClipboardPanelViewModelTests: XCTestCase {
     )
     var primaryTapCount = 0
     var toggleSelectCount = 0
+    var stashCount = 0
     var copyCount = 0
     var favoriteCount = 0
     var deleteCount = 0
@@ -207,6 +208,7 @@ final class ClipboardPanelViewModelTests: XCTestCase {
       actions: ClipCardActions(
         primaryTap: { _, _ in primaryTapCount += 1 },
         toggleSelect: { _ in toggleSelectCount += 1 },
+        stashToShelf: { stashCount += 1 },
         copy: { copyCount += 1 },
         favorite: { favoriteCount += 1 },
         delete: { deleteCount += 1 },
@@ -268,10 +270,15 @@ final class ClipboardPanelViewModelTests: XCTestCase {
     XCTAssertEqual(favoriteCount, 1)
     XCTAssertEqual(primaryTapCount, 0, "Clicking favorite must NOT trigger card primaryTap/copy")
 
-    // Copy (leftmost of 3 buttons): midX=171, midY=157
+    // Copy (3rd from right of 4 buttons): midX=171, midY=157
     try click(at: NSPoint(x: 171, y: 157))
     XCTAssertEqual(copyCount, 1)
     XCTAssertEqual(primaryTapCount, 0, "Clicking copy button must NOT trigger card primaryTap")
+
+    // Stash to Drop Shelf (leftmost of 4 buttons): midX=147, midY=157
+    try click(at: NSPoint(x: 147, y: 157))
+    XCTAssertEqual(stashCount, 1)
+    XCTAssertEqual(primaryTapCount, 0, "Clicking stash-to-shelf button must NOT trigger card primaryTap")
 
     // Selection checkbox (top-leading padding top 9, leading 8, 22×22): midX=19, midY=158
     try click(at: NSPoint(x: 19, y: 158))
@@ -592,5 +599,79 @@ final class ClipboardPanelViewModelTests: XCTestCase {
     viewModel.reveal(imageItem)
     XCTAssertEqual(eventOrder, ["reveal"])
     XCTAssertEqual(revealedURLs, [materializedURL])
+  }
+
+  func testPointerTrackerSingleHoverScrollSuppressionAndWhitespaceDisplayMeta() async throws {
+    let legacyWhitespace = ClipRecord(
+      id: UUID(),
+      kind: .text,
+      title: "",
+      plainText: "\n\n",
+      ocrText: nil,
+      contentHash: "legacy-whitespace-hash",
+      sourceAppBundleID: "com.apple.Terminal",
+      sourceAppName: "Terminal",
+      createdAt: Date(),
+      lastUsedAt: Date(),
+      useCount: 0,
+      isFavorite: false,
+      tagsStorage: "",
+      byteSize: 2,
+      imageWidth: nil,
+      imageHeight: nil,
+      filePaths: nil
+    )
+    let meta = ClipDisplayMeta.build(for: .clip(legacyWhitespace))
+    XCTAssertTrue(meta.isWhitespaceOnly)
+    XCTAssertFalse(meta.singleLineTitle.isEmpty)
+    XCTAssertTrue(meta.singleLineTitle.contains("2"))
+
+    let now = Date()
+    let r1 = try XCTUnwrap(store.ingest(makeTextSnapshot("RowAlpha"), now: now))
+    let r2 = try XCTUnwrap(store.ingest(makeTextSnapshot("RowBeta"), now: now.addingTimeInterval(1)))
+    await waitForFeedCount(2)
+    viewModel.layout = .list
+
+    let window = NSPanel(
+      contentRect: NSRect(x: 80, y: 80, width: 880, height: 600),
+      styleMask: [.borderless, .nonactivatingPanel],
+      backing: .buffered,
+      defer: false
+    )
+    window.isReleasedWhenClosed = false
+    let host = NSHostingView(rootView: ClipboardPanelView(viewModel: viewModel))
+    host.frame = NSRect(x: 0, y: 0, width: 880, height: 600)
+    window.contentView = host
+    window.orderFrontRegardless()
+    host.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    host.layoutSubtreeIfNeeded()
+    defer {
+      window.contentView = nil
+      window.orderOut(nil)
+      window.close()
+    }
+
+    let rectNewest = try XCTUnwrap(viewModel.pointerTracker.windowRect(for: r2.id, in: window))
+    let rectOlder = try XCTUnwrap(viewModel.pointerTracker.windowRect(for: r1.id, in: window))
+
+    let ptNewest = NSPoint(x: rectNewest.midX, y: rectNewest.midY)
+    let ptOlder = NSPoint(x: rectOlder.midX, y: rectOlder.midY)
+
+    viewModel.pointerTracker.updateHover(at: ptNewest, in: window)
+    XCTAssertEqual(viewModel.pointerTracker.hoveredID, r2.id)
+
+    viewModel.pointerTracker.updateHover(at: ptOlder, in: window)
+    XCTAssertEqual(viewModel.pointerTracker.hoveredID, r1.id)
+
+    // Scroll wheel immediately clears hover and suppresses hover churn until scrolling settles
+    viewModel.pointerTracker.handleScrollWheel(in: window)
+    XCTAssertNil(viewModel.pointerTracker.hoveredID)
+    XCTAssertTrue(viewModel.pointerTracker.isScrolling)
+    viewModel.pointerTracker.updateHover(at: ptNewest, in: window)
+    XCTAssertNil(viewModel.pointerTracker.hoveredID)
+
+    viewModel.pointerTracker.clearHover()
+    XCTAssertFalse(viewModel.pointerTracker.isScrolling)
   }
 }

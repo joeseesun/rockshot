@@ -232,4 +232,38 @@ extension L10n.ClipboardLibrary {
       count
     )
   }
+
+  // MARK: - Whitespace Placeholder & Fast Relative Time
+  static func whitespacePlaceholder(_ charCount: Int) -> String {
+    if charCount > 0 {
+      return L10n.format(
+        "clipboard-library.placeholder.whitespace-count",
+        defaultValue: "␣ Whitespace / Newline (%d chars)",
+        comment: "Placeholder label for legacy clipboard items containing only whitespace or newlines",
+        charCount
+      )
+    }
+    return L10n.string(
+      "clipboard-library.placeholder.empty",
+      defaultValue: "␣ Empty Text",
+      comment: "Placeholder label for empty clipboard text entry"
+    )
+  }
+
+  static var justNow: String {
+    L10n.string(
+      "clipboard-library.time.just-now",
+      defaultValue: "Just now",
+      comment: "Fast relative timestamp for clips copied less than 5 seconds ago"
+    )
+  }
+
+  static func secondsAgo(_ seconds: Int) -> String {
+    L10n.format(
+      "clipboard-library.time.seconds-ago",
+      defaultValue: "%ds ago",
+      comment: "Fast relative timestamp in seconds for clips copied less than 60 seconds ago",
+      max(1, seconds)
+    )
+  }
 }

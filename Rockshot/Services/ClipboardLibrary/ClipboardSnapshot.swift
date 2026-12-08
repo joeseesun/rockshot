@@ -3,9 +3,10 @@
 //  Rockshot
 //
 //  [INPUT]: AppKit 的 NSPasteboard / NSWorkspace；ImageIO；CryptoKit 的 SHA256
-//  [OUTPUT]: ClipboardSnapshot（一次剪贴的全部表示）与 ClipboardSnapshotReader
+//  [OUTPUT]: ClipboardSnapshot（一次剪贴的全部表示与跨应用语义文本 contentHash）与 ClipboardSnapshotReader
 //  [POS]: ClipboardLibrary 服务的读取层。ClipboardMonitor 在 changeCount 变化后调用 reader，
-//         在同项已有压缩图或指向本机可读图片文件时跳过未压缩 TIFF 与 Finder 文件图标，再交给 ClipboardCapturePolicy 与 ClipLibraryStore。
+//         在同项已有压缩图或指向本机可读图片文件时跳过未压缩 TIFF 与 Finder 文件图标，对纯文本/富文本统一按语义纯文本计算 SHA-256，
+//         再交给 ClipboardCapturePolicy 与 ClipLibraryStore。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -39,10 +40,30 @@ struct ClipboardSnapshot {
     Int64(items.reduce(0) { $0 + $1.reduce(0) { $0 + $1.data.count } })
   }
 
-  private static let hexDigits = Array("0123456789abcdef".utf8)
+  private nonisolated static let hexDigits = Array("0123456789abcdef".utf8)
 
-  /// 对类型与字节一起做哈希：同样的文字从不同 App 复制会去重为一条。
+  nonisolated static func semanticTextHash(for plainText: String) -> String {
+    var hasher = SHA256()
+    hasher.update(data: Data("semantic-text:\n".utf8))
+    hasher.update(data: Data(plainText.utf8))
+    return hexEncode(hasher.finalize())
+  }
+
+  private nonisolated static func hexEncode(_ digest: SHA256.Digest) -> String {
+    var out = [UInt8]()
+    out.reserveCapacity(64)
+    for byte in digest {
+      out.append(hexDigits[Int(byte >> 4)])
+      out.append(hexDigits[Int(byte & 0x0F)])
+    }
+    return String(decoding: out, as: UTF8.self)
+  }
+
+  /// 纯文本/富文本按语义纯文本做 SHA-256（不同 App 动态 HTML/RTF 元数据不再拆成多条重复记录）；图片与文件对有效表示求值。
   var contentHash: String {
+    if fileURLs.isEmpty, !hasImageData, let plainText, !plainText.isEmpty {
+      return Self.semanticTextHash(for: plainText)
+    }
     var hasher = SHA256()
     for item in items {
       let hasPNG = item.contains { $0.type == NSPasteboard.PasteboardType.png.rawValue }
@@ -52,14 +73,7 @@ struct ClipboardSnapshot {
         hasher.update(data: rep.data)
       }
     }
-    let digest = hasher.finalize()
-    var out = [UInt8]()
-    out.reserveCapacity(64)
-    for byte in digest {
-      out.append(Self.hexDigits[Int(byte >> 4)])
-      out.append(Self.hexDigits[Int(byte & 0x0F)])
-    }
-    return String(decoding: out, as: UTF8.self)
+    return Self.hexEncode(hasher.finalize())
   }
 }
 

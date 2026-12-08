@@ -2,12 +2,13 @@
 //  ClipboardPanelController.swift
 //  Rockshot
 //
-//  [INPUT]: ClipboardPanelViewModel；ClipboardPanelView；ClipboardPanelGeometry；KeyboardShortcutManager；
+//  [INPUT]: ClipboardPanelViewModel（含 ClipPanelPointerTracker）；ClipboardPanelView；ClipboardPanelGeometry；KeyboardShortcutManager；
 //           RockshotMotionPreferences；AppKit 的 NSPanel / NSHostingView / NSAnimationContext
 //  [OUTPUT]: ClipboardPanelController（show / hide / toggle / handleShortcutTrigger / beginExternalDrag / endExternalDrag）、
-//           ClipboardPanel（键盘路由）、ClipboardHotkeyCycleState、Notification.Name.clipboardPanelWillShow / clipboardPanelDidShow
+//           ClipboardPanel（键盘与滚轮/指针悬停路由）、ClipboardHotkeyCycleState、Notification.Name.clipboardPanelWillShow / clipboardPanelDidShow
 //  [POS]: 剪贴板面板的窗口层。窗口层级设为最高可用浮层（.popUpMenu - 2 / 置顶 -1），始终盖住截图标注编辑窗、
 //         钉图窗与各类状态浮窗，并在唤出时通知选区行内标注让出 .screenSaver 层级，同时保持右键菜单与工具提示在最上层。
+//         整窗由单一 ClipPanelTrackingContainerView + sendEvent 驱动 ClipPanelPointerTracker，滚轮期间冻结悬停重绘并在隐藏时清空悬停。
 //         外部拖拽期间通过 beginExternalDrag 将面板淡出并设为鼠标穿透（不 orderOut 销毁拖拽源视图），彻底避让微信/访达等落点窗口。
 //         支持类 Maccy 的按住/连按/方向键循环选定并松开修饰键即复制；每次 show() 触发 enforceRetentionDays 与 reconcileDeletedFiles 清理过期与磁盘已删条目。
 //         键盘路由分三态：确认框（Esc 取消 / 回车确认 / 其余吞掉）、灯箱（左右换图）、主视图（多选态下 Esc 退出多选、空搜索词时单按 Delete 删除）；
@@ -169,7 +170,8 @@ final class ClipboardPanelController {
     panel.orderFrontRegardless()
     panel.makeKeyAndOrderFront(nil)
     NotificationCenter.default.post(name: .clipboardPanelDidShow, object: panel)
-    Task { @MainActor [weak self] in
+    Task { @MainActor [weak self, weak panel] in
+      self?.viewModel.pointerTracker.updateHover(in: panel)
       self?.viewModel.store.enforceRetentionDays()
       self?.viewModel.reconcileDeletedFiles()
     }
@@ -178,6 +180,7 @@ final class ClipboardPanelController {
 
   func hide(reason: String = "request") {
     cancelHotkeySession()
+    viewModel.pointerTracker.clearHover()
     isExternalDragActive = false
     panel?.ignoresMouseEvents = false
     panel?.alphaValue = 1.0
@@ -218,6 +221,7 @@ final class ClipboardPanelController {
 
   func beginExternalDrag() {
     cancelHotkeySession()
+    viewModel.pointerTracker.clearHover()
     isExternalDragActive = true
     idleReclaimTask?.cancel()
     idleReclaimTask = nil
@@ -366,7 +370,7 @@ final class ClipboardPanelController {
     host.frame = NSRect(origin: .zero, size: ClipboardPanelGeometry.defaultSize)
     // 窗口尺寸由用户拖边决定，SwiftUI 只跟随，不反向约束窗口。
     host.sizingOptions = []
-    panel.contentView = ClipboardPanelResizeHandles.container(wrapping: host)
+    panel.contentView = ClipboardPanelResizeHandles.container(wrapping: host, pointerTracker: viewModel.pointerTracker)
     panel.onFrameChangedByUser = { [weak self] frame in self?.savedFrame = frame }
     panel.onUserInteraction = { [weak self] in self?.cancelHotkeySession() }
     panel.isHotkeySessionActive = { [weak self] in
@@ -473,6 +477,7 @@ final class ClipboardPanel: NSPanel {
     isOpaque = false
     backgroundColor = .clear
     hasShadow = true
+    acceptsMouseMovedEvents = true
     // 只有顶栏能拖动窗口（透明标题栏 + ClipboardPanelDragArea）。整窗背景可拖会让卡片拖出、滚动都变成移窗。
     isMovableByWindowBackground = false
     minSize = ClipboardPanelGeometry.minimumSize
@@ -505,8 +510,14 @@ final class ClipboardPanel: NSPanel {
     if event.type == .leftMouseDown || event.type == .rightMouseDown {
       onUserInteraction?()
     }
+    if event.type == .scrollWheel {
+      viewModel?.pointerTracker.handleScrollWheel(in: self)
+    }
     if event.type == .keyDown, handleKey(event) { return }
     super.sendEvent(event)
+    if event.type == .mouseMoved || event.type == .leftMouseUp {
+      viewModel?.pointerTracker.updateHover(at: event.locationInWindow, in: self)
+    }
   }
 
   /// ⌘ 组合键先走主菜单的快捷键（⌘A 会变成输入框的「全选」），到不了 sendEvent。

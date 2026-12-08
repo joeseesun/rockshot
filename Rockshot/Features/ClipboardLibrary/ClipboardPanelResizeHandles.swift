@@ -2,9 +2,10 @@
 //  ClipboardPanelResizeHandles.swift
 //  Rockshot
 //
-//  [INPUT]: ClipboardPanel（onFrameChangedByUser）；ClipboardPanelGeometry.minimumSize；AppKit 光标
-//  [OUTPUT]: ClipboardPanelResizeHandles.container(wrapping:)，返回带八个缩放抓手的内容视图
-//  [POS]: 剪贴板面板的缩放层。无边框窗口的系统热区只有内侧几个像素，透明圆角还会点穿，
+//  [INPUT]: ClipboardPanel（onFrameChangedByUser）；ClipboardPanelGeometry.minimumSize；
+//           ClipPanelPointerTracker；AppKit 光标与 NSTrackingArea
+//  [OUTPUT]: ClipboardPanelResizeHandles.container(wrapping:pointerTracker:)、ClipPanelTrackingContainerView
+//  [POS]: 剪贴板面板的缩放与窗口级鼠标追踪容器层。无边框窗口的系统热区只有内侧几个像素，透明圆角还会点穿，
 //         所以四边各铺 6pt、四角各铺 16pt 的抓手，自己算新窗口尺寸。只服务 ClipboardPanelController。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
@@ -15,9 +16,9 @@ enum ClipboardPanelResizeHandles {
   static let edgeThickness: CGFloat = 6
   static let cornerSize: CGFloat = 16
 
-  /// 内容视图 = SwiftUI 宿主视图铺满 + 八个抓手叠在最上层。
-  static func container(wrapping content: NSView) -> NSView {
-    let container = NSView(frame: content.frame)
+  /// 内容视图 = 单窗口级追踪容器 + SwiftUI 宿主视图铺满 + 八个抓手叠在最上层。
+  static func container(wrapping content: NSView, pointerTracker: ClipPanelPointerTracker? = nil) -> NSView {
+    let container = ClipPanelTrackingContainerView(frame: content.frame, pointerTracker: pointerTracker)
     content.frame = container.bounds
     content.autoresizingMask = [.width, .height]
     container.addSubview(content)
@@ -140,5 +141,52 @@ enum ClipboardPanelResizeHandles {
       guard let panel = window as? ClipboardPanel, panel.frame != startFrame else { return }
       panel.onFrameChangedByUser?(panel.frame)
     }
+  }
+}
+
+// ============================================================
+// MARK: - Single Window-Level Tracking Container
+// ============================================================
+
+final class ClipPanelTrackingContainerView: NSView {
+  weak var pointerTracker: ClipPanelPointerTracker?
+  private var trackingAreaRef: NSTrackingArea?
+
+  init(frame frameRect: NSRect, pointerTracker: ClipPanelPointerTracker?) {
+    self.pointerTracker = pointerTracker
+    super.init(frame: frameRect)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let trackingAreaRef {
+      removeTrackingArea(trackingAreaRef)
+    }
+    let area = NSTrackingArea(
+      rect: .zero,
+      options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+      owner: self,
+      userInfo: nil
+    )
+    addTrackingArea(area)
+    trackingAreaRef = area
+  }
+
+  override func mouseEntered(with event: NSEvent) {
+    super.mouseEntered(with: event)
+    pointerTracker?.updateHover(at: event.locationInWindow, in: window)
+  }
+
+  override func mouseMoved(with event: NSEvent) {
+    super.mouseMoved(with: event)
+    pointerTracker?.updateHover(at: event.locationInWindow, in: window)
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    super.mouseExited(with: event)
+    pointerTracker?.clearHover()
   }
 }

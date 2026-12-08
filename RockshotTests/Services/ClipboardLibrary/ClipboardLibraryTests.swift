@@ -682,4 +682,109 @@ final class ClipboardLibraryTests: XCTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: store.payloads.directory(for: starred.id).path))
     XCTAssertTrue(FileManager.default.fileExists(atPath: store.payloads.directory(for: fresh.id).path))
   }
+
+  func testCrossAppSemanticTextDeduplicationPromotesSingleRecordAndPreservesRichPayload() throws {
+    let t0 = Date(timeIntervalSince1970: 10_000), t1 = Date(timeIntervalSince1970: 10_120)
+    let terminalSnap = ClipboardSnapshot(
+      items: [[ClipRepresentation(type: NSPasteboard.PasteboardType.string.rawValue, data: Data("blsfs01".utf8))]],
+      plainText: "blsfs01", fileURLs: [], hasImageData: false, hasRichText: false, imageSize: nil,
+      sourceAppBundleID: "com.apple.Terminal", sourceAppName: "Terminal"
+    )
+    let htmlBytes = Data("<span data-lark-id=\"98765\" style=\"font-weight:600\">blsfs01</span>".utf8)
+    let rtfBytes = Data("{\\rtf1\\ansi\\b blsfs01\\b0}".utf8)
+    let safariSnap = ClipboardSnapshot(
+      items: [[
+        ClipRepresentation(type: NSPasteboard.PasteboardType.string.rawValue, data: Data("blsfs01".utf8)),
+        ClipRepresentation(type: NSPasteboard.PasteboardType.html.rawValue, data: htmlBytes),
+        ClipRepresentation(type: NSPasteboard.PasteboardType.rtf.rawValue, data: rtfBytes),
+      ]],
+      plainText: "blsfs01", fileURLs: [], hasImageData: false, hasRichText: true, imageSize: nil,
+      sourceAppBundleID: "com.apple.Safari", sourceAppName: "Safari"
+    )
+    XCTAssertEqual(terminalSnap.contentHash, safariSnap.contentHash)
+
+    let first = try XCTUnwrap(store.ingest(terminalSnap, now: t0))
+    let second = try XCTUnwrap(store.ingest(safariSnap, now: t1))
+    XCTAssertEqual(first.id, second.id)
+    XCTAssertEqual(store.records.count, 1)
+    let only = try XCTUnwrap(try store.fetchRecords().first)
+    XCTAssertEqual(only.useCount, 1)
+    XCTAssertEqual(only.sourceAppBundleID, "com.apple.Safari")
+    XCTAssertEqual(only.sourceAppName, "Safari")
+    XCTAssertEqual(only.createdAt, t1)
+
+    let pb = NSPasteboard(name: NSPasteboard.Name("RockshotTests.SemanticRich.\(UUID().uuidString)"))
+    defer { pb.releaseGlobally() }
+    XCTAssertTrue(store.payloads.write(id: only.id, to: pb))
+    XCTAssertEqual(pb.string(forType: .string), "blsfs01")
+    XCTAssertEqual(pb.data(forType: .html), htmlBytes)
+    XCTAssertEqual(pb.data(forType: .rtf), rtfBytes)
+  }
+
+  func testCompactSemanticTextDuplicatesMergesLegacyRowsOnStoreInit() throws {
+    let dbURL = directory.appendingPathComponent("compact-legacy.db")
+    let db = try DatabaseManager.openDatabase(at: dbURL)
+    let payloads = ClipPayloadStore(rootURL: directory.appendingPathComponent("compact-payloads", isDirectory: true))
+
+    let text = "K9#mP2$xL7@n"
+    let t0 = Date(timeIntervalSince1970: 5_000)
+    let idOldest = UUID()
+    let idMiddle = UUID()
+    let idNewest = UUID()
+
+    let legacyRows: [ClipRecord] = [
+      ClipRecord(
+        id: idOldest, kind: .text, title: text, plainText: text, ocrText: nil,
+        contentHash: "legacy-raw-hash-1", sourceAppBundleID: "com.apple.Terminal", sourceAppName: "Terminal",
+        createdAt: t0, lastUsedAt: t0, useCount: 0, isFavorite: false,
+        tagsStorage: ClipRecord.encodeTags(["prod"]), byteSize: 12,
+        imageWidth: nil, imageHeight: nil, filePaths: nil
+      ),
+      ClipRecord(
+        id: idMiddle, kind: .richText, title: text, plainText: text, ocrText: nil,
+        contentHash: "legacy-raw-hash-2", sourceAppBundleID: "com.apple.Safari", sourceAppName: "Safari",
+        createdAt: t0.addingTimeInterval(30), lastUsedAt: t0.addingTimeInterval(30), useCount: 0, isFavorite: true,
+        tagsStorage: ClipRecord.encodeTags(["ops"]), byteSize: 48,
+        imageWidth: nil, imageHeight: nil, filePaths: nil
+      ),
+      ClipRecord(
+        id: idNewest, kind: .text, title: text, plainText: text, ocrText: nil,
+        contentHash: "legacy-raw-hash-3", sourceAppBundleID: "com.apple.Notes", sourceAppName: "Notes",
+        createdAt: t0.addingTimeInterval(60), lastUsedAt: t0.addingTimeInterval(60), useCount: 0, isFavorite: false,
+        tagsStorage: "", byteSize: 12,
+        imageWidth: nil, imageHeight: nil, filePaths: nil
+      ),
+    ]
+
+    for row in legacyRows {
+      let snap = ClipboardSnapshot(
+        items: [[ClipRepresentation(type: NSPasteboard.PasteboardType.string.rawValue, data: Data(text.utf8))]],
+        plainText: text, fileURLs: [], hasImageData: false, hasRichText: false,
+        imageSize: nil, sourceAppBundleID: row.sourceAppBundleID, sourceAppName: row.sourceAppName
+      )
+      _ = try payloads.save(snap, id: row.id)
+      XCTAssertTrue(FileManager.default.fileExists(atPath: payloads.directory(for: row.id).path))
+    }
+
+    try db.dbPool.write { conn in
+      for row in legacyRows {
+        try row.insert(conn)
+      }
+    }
+
+    let compactedStore = ClipLibraryStore(dbPool: db.dbPool, payloads: payloads, defaults: testDefaults)
+    Self.retainedStores.append(compactedStore)
+
+    XCTAssertEqual(compactedStore.records.count, 1)
+    let survivor = try XCTUnwrap(compactedStore.records.first)
+    XCTAssertEqual(survivor.id, idNewest)
+    XCTAssertEqual(survivor.useCount, 2)
+    XCTAssertTrue(survivor.isFavorite)
+    XCTAssertEqual(Set(survivor.tags), ["ops", "prod"])
+    XCTAssertEqual(survivor.contentHash, ClipboardSnapshot.semanticTextHash(for: text))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: payloads.directory(for: idNewest).path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: payloads.directory(for: idMiddle).path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: payloads.directory(for: idOldest).path))
+    XCTAssertEqual(try compactedStore.fetchRecords().count, 1)
+  }
 }

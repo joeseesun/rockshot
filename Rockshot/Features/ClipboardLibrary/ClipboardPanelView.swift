@@ -2,16 +2,15 @@
 //  ClipboardPanelView.swift
 //  Rockshot
 //
-//  [INPUT]: ClipboardPanelViewModel（含 +PasteStack 与 +CaptureGuard）；ClipCardView / ClipRowView / ClipPreviewView / ClipLightboxView / ClipTagEditorView / ClipItemContextMenu / ClipSmartTokenBar / ClipboardPanelChromeViews；
+//  [INPUT]: ClipboardPanelViewModel（含 +PasteStack、+CaptureGuard、pointerTracker、actionSink、scrollRequests）；
+//           ClipCardView / ClipRowView / ClipPreviewView / ClipLightboxView / ClipTagEditorView / ClipItemContextMenu / ClipSmartTokenBar / ClipboardPanelChromeViews；
 //           PasteQueueManager（连续收集开关态）；ClipboardLibraryPreferences；AppToastManager；
 //           PreferencesWindowController（打开设置）；ClipboardMonitor.readAccess + ClipboardAccess（授权横幅）
-//  [OUTPUT]: ClipboardPanelView（面板根视图）
-//  [POS]: 剪贴板面板的布局层：顶栏（搜索框 + 来源筛选 + 多选开关 + 连续收集开关 + 工具按钮 + 含收录模式与保留时长的齿轮菜单）、左侧分组分类与标签、
-//         按天分组（含全选当天）的网格或列表、底部多选操作栏（含加入粘贴栈与放入中转架）与快捷键循环提示、
-//         预览 / 灯箱 / 标签编辑 / 自定义确认弹窗浮层。外壳辅助组件拆在 ClipboardPanelChromeViews.swift。
-//         收藏、标签、来源靠点选筛选；搜索框占位符给出智能令牌示例，敲 `/` 时顶栏下方出现令牌补全条。
-//         键盘事件不在这里处理，由 ClipboardPanel 统一转发给视图模型。
-//         卡片/行的主单击与拖拽在各自内部兄弟层处理，不在容器外包 onTapGesture / onDrag。
+//  [OUTPUT]: ClipboardPanelView（面板根视图）、ClipPanelSidebarView（隔离重绘侧栏）、ClipPanelFeedListView（真视口虚拟化列表/网格）
+//  [POS]: 剪贴板面板的布局层：顶栏、Equatable 隔离侧栏、按天分组的真 O(视口) 虚拟化列表/网格、底部多选操作栏与快捷键提示、
+//         预览 / 灯箱 / 标签编辑 / 自定义确认弹窗浮层。
+//         列表模式直接在 Section 下展开 ForEach（无外层非惰性 VStack），仅挂载视口内 ~15 行；
+//         ClipPanelFeedListView 独立订阅 pointerTracker，鼠标滑动绝不重算顶栏与侧栏；仅键盘导航 scrollRequests 驱动无动画即时滚动。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -43,11 +42,26 @@ struct ClipboardPanelView: View {
         Divider().opacity(0.4)
       }
       HStack(spacing: 0) {
-        sidebar
+        ClipPanelSidebarContainerView(
+          visibleCategories: viewModel.visibleCategories,
+          categoryCounts: viewModel.categoryCounts,
+          selectedCategory: viewModel.category,
+          tagFacets: Array(viewModel.tagFacets.prefix(30)),
+          tagFilter: viewModel.tagFilter,
+          sidebarHover: viewModel.pointerTracker.sidebarHover,
+          pointerTracker: viewModel.pointerTracker,
+          onSelectCategory: { viewModel.category = $0 },
+          onToggleTag: { tag in
+            viewModel.tagFilter = viewModel.tagFilter == tag ? nil : tag
+          }
+        )
+
         Rectangle()
           .fill(Color.primary.opacity(0.08))
           .frame(width: 0.5)
+
         content
+          .background(Color(nsColor: .windowBackgroundColor).opacity(0.18))
           .overlay(alignment: .bottom) { bottomOverlayBar }
           .animation(.easeOut(duration: 0.16), value: viewModel.isSelectionActive)
           .animation(.easeOut(duration: 0.14), value: viewModel.isHotkeyCycling)
@@ -62,6 +76,7 @@ struct ClipboardPanelView: View {
         .strokeBorder(Color.primary.opacity(0.11), lineWidth: 1)
     )
     .overlay { overlays }
+    .coordinateSpace(name: ClipPanelCoordinateSpace.panelRoot)
     .environment(\.usesNonActivatingHoverTracking, true)
     .onAppear { searchFocused = true }
     .onReceive(NotificationCenter.default.publisher(for: .clipboardPanelDidShow)) { _ in
@@ -77,7 +92,6 @@ struct ClipboardPanelView: View {
   // MARK: - Access banner
   // ============================================================
 
-  /// 未获「始终允许」时，监视器不读剪贴板；这里给出唯一的修复入口。
   private var accessBanner: some View {
     HStack(spacing: 10) {
       Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
@@ -97,7 +111,6 @@ struct ClipboardPanelView: View {
   // MARK: - Smart token bar
   // ============================================================
 
-  /// 搜索词末尾是未敲完的 `/令牌` 时，在顶栏下方列出可补全的令牌；点一下补全并回到搜索框。
   @ViewBuilder
   private var smartTokenBar: some View {
     let suggestions = ClipSmartQueryParser.slashSuggestions(for: viewModel.queryText)
@@ -117,7 +130,12 @@ struct ClipboardPanelView: View {
   private var header: some View {
     HStack(spacing: 10) {
       searchField
-      sourceMenu
+      ClipPanelSourceMenuView(
+        appFilter: viewModel.appFilter,
+        appFacets: Array(viewModel.appFacets.prefix(30)),
+        onSelectApp: { viewModel.appFilter = $0 }
+      )
+      .equatable()
       if viewModel.isPaused {
         Text(monitor.remainingPauseMinutes.map(L10n.ClipboardLibrary.guardPausedMinutes) ?? L10n.ClipboardLibrary.paused)
           .font(.system(size: 11.5, weight: .semibold))
@@ -155,94 +173,30 @@ struct ClipboardPanelView: View {
         RoundedRectangle(cornerRadius: 8, style: .continuous)
           .fill(Color.primary.opacity(0.06))
       )
-      Menu {
-        Menu(L10n.ClipboardLibrary.guardModeTitle) {
-          let currentMode = ClipboardLibraryPreferences.captureMode()
-          Button {
-            ClipboardLibraryPreferences.setCaptureMode(.all)
-          } label: {
-            if currentMode == .all {
-              Label(L10n.ClipboardLibrary.guardModeAll, systemImage: "checkmark")
-            } else {
-              Text(L10n.ClipboardLibrary.guardModeAll)
-            }
-          }
-          Button {
-            ClipboardLibraryPreferences.setCaptureMode(.light)
-          } label: {
-            if currentMode == .light {
-              Label(L10n.ClipboardLibrary.guardModeLight, systemImage: "checkmark")
-            } else {
-              Text(L10n.ClipboardLibrary.guardModeLight)
-            }
-          }
-          Button {
-            ClipboardLibraryPreferences.setCaptureMode(.collectOnly)
-          } label: {
-            if currentMode == .collectOnly {
-              Label(L10n.ClipboardLibrary.guardModeCollectOnly, systemImage: "checkmark")
-            } else {
-              Text(L10n.ClipboardLibrary.guardModeCollectOnly)
-            }
-          }
-        }
-        retentionMenu
-        Button(viewModel.isPaused ? L10n.ClipboardLibrary.resume : L10n.ClipboardLibrary.guardPause30m) {
-          if viewModel.isPaused {
-            viewModel.togglePause()
-          } else {
-            viewModel.pauseFor30Minutes()
-          }
-        }
-        Button(L10n.ClipboardLibrary.guardIgnoreNext) {
-          viewModel.ignoreNextCopy()
-        }
-        Divider()
-        Button(L10n.ClipboardLibrary.settings) {
+      ClipPanelGearMenuView(
+        isPaused: viewModel.isPaused,
+        retentionDays: retentionDays,
+        onSelectRetentionTier: { selectRetentionTier($0) },
+        onToggleOrPause30m: {
+          if viewModel.isPaused { viewModel.togglePause() } else { viewModel.pauseFor30Minutes() }
+        },
+        onIgnoreNext: { viewModel.ignoreNextCopy() },
+        onOpenSettings: {
           viewModel.closeRequests.send()
           PreferencesWindowController.shared.show(tab: .clipboard)
-        }
-        Divider()
-        Button(L10n.ClipboardLibrary.guardClearImages, role: .destructive) { viewModel.requestClearImages() }
-        Button(L10n.ClipboardLibrary.clearHistory, role: .destructive) { viewModel.requestClearHistory() }
-      } label: {
-        Image(systemName: "gearshape.fill").font(.system(size: 13.5))
-      }
-      .menuStyle(.borderlessButton)
-      .menuIndicator(.hidden)
-      .fixedSize()
-      .tip(L10n.ClipboardLibrary.settings)
+        },
+        onClearImages: { viewModel.requestClearImages() },
+        onClearHistory: { viewModel.requestClearHistory() }
+      )
+      .equatable()
     }
     .padding(.horizontal, 14)
     .frame(height: 54)
-    // 按钮叠在拖动区上面，照常响应点击；空白处拖动移窗，双击复位。
     .background(ClipboardPanelDragArea(onDoubleClick: { ClipboardPanelController.shared.resetFrame() }))
   }
 
   private func toolbarButton(_ symbol: String, help: String, isOn: Bool, action: @escaping () -> Void) -> some View {
     ClipToolbarIconButton(symbol: symbol, help: help, isOn: isOn, action: action)
-  }
-
-  private var retentionMenu: some View {
-    Menu(L10n.ClipboardLibrary.retentionMenuTitle) {
-      ForEach(ClipboardRetentionTier.allCases) { tier in
-        Button {
-          selectRetentionTier(tier)
-        } label: {
-          if retentionDays == tier.rawValue {
-            Label(L10n.ClipboardLibrary.retentionMenuLabel(for: tier), systemImage: "checkmark")
-          } else {
-            Text(L10n.ClipboardLibrary.retentionMenuLabel(for: tier))
-          }
-        }
-      }
-      if ClipboardLibraryPreferences.retentionTier(for: retentionDays) == nil, retentionDays > 0 {
-        Divider()
-        Button {} label: {
-          Label(L10n.ClipboardLibrary.prefsDays(retentionDays), systemImage: "checkmark")
-        }
-      }
-    }
   }
 
   private func selectRetentionTier(_ tier: ClipboardRetentionTier) {
@@ -257,73 +211,6 @@ struct ClipboardPanelView: View {
   }
 
   // ============================================================
-  // MARK: - Sidebar
-  // ============================================================
-
-  /// 侧栏：资料库（全部、收藏、截图）、内容、媒体、文件（子类缩进、为 0 隐藏）、标签。
-  private var sidebar: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 2) {
-        let visible = viewModel.visibleCategories
-        ForEach(ClipFeedCategory.Group.allCases, id: \.self) { group in
-          if let title = ClipVisualStyle.title(for: group) {
-            sidebarHeader(title)
-          }
-          ForEach(visible.filter { $0.group == group }) { category in
-            sidebarRow(
-              icon: category.systemIconName,
-              tint: ClipVisualStyle.tint(for: category),
-              title: ClipVisualStyle.title(for: category),
-              count: viewModel.categoryCounts[category] ?? 0,
-              isOn: viewModel.category == category,
-              indent: category.isFileSubcategory
-            ) { viewModel.category = category }
-          }
-        }
-        if !viewModel.tagFacets.isEmpty {
-          sidebarHeader(L10n.ClipboardLibrary.groupTags)
-          ForEach(viewModel.tagFacets.prefix(30)) { facet in
-            sidebarRow(
-              icon: "number", tint: .accentColor, title: facet.value, count: facet.count,
-              isOn: viewModel.tagFilter == facet.value, indent: false
-            ) {
-              viewModel.tagFilter = viewModel.tagFilter == facet.value ? nil : facet.value
-            }
-          }
-        }
-      }
-      .padding(.horizontal, 8)
-      .padding(.vertical, 10)
-    }
-    .frame(width: 188)
-    .background(Color.primary.opacity(0.02))
-  }
-
-  private func sidebarHeader(_ title: String) -> some View {
-    Text(title)
-      .font(.system(size: 11, weight: .semibold))
-      .foregroundStyle(.tertiary)
-      .padding(.horizontal, 10)
-      .padding(.top, 12)
-      .padding(.bottom, 3)
-  }
-
-  private func sidebarRow(
-    icon: String, tint: Color, title: String, count: Int, isOn: Bool, indent: Bool,
-    action: @escaping () -> Void
-  ) -> some View {
-    ClipSidebarRowButton(
-      icon: icon,
-      tint: tint,
-      title: title,
-      count: count,
-      isOn: isOn,
-      indent: indent,
-      action: action
-    )
-  }
-
-  // ============================================================
   // MARK: - Content
   // ============================================================
 
@@ -332,118 +219,10 @@ struct ClipboardPanelView: View {
     if viewModel.flatItems.isEmpty {
       emptyState
     } else {
-      ScrollViewReader { proxy in
-        ScrollView {
-          LazyVStack(alignment: .leading, spacing: 10, pinnedViews: [.sectionHeaders]) {
-            ForEach(viewModel.sections) { section in
-              Section {
-                sectionBody(section)
-              } header: {
-                ClipSectionHeader(section: section, viewModel: viewModel)
-              }
-            }
-          }
-          .padding(12)
-          // 多选栏、循环提示或轻量上下文捷径条浮在底部，留出底部间距避免遮挡末行。
-          .padding(.bottom, (viewModel.isSelectionActive || viewModel.isHotkeyCycling) ? 56 : 34)
-        }
-        .onChange(of: viewModel.focusedID) { id in
-          guard let id else { return }
-          withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(id) }
-        }
-      }
-      .background(
-        GeometryReader { geometry in
-          Color.clear
-            .onAppear { updateColumns(for: geometry.size.width) }
-            .onChange(of: geometry.size.width) { updateColumns(for: $0) }
-        }
-      )
+      ClipPanelFeedListView(viewModel: viewModel)
     }
   }
 
-  /// 内容区宽度减去左右内边距 24，按卡片最小宽度切列。
-  private func updateColumns(for width: CGFloat) {
-    let columns = ClipboardPanelGeometry.columns(forContentWidth: width - 24)
-    if columns != viewModel.gridColumns { viewModel.gridColumns = columns }
-  }
-
-  @ViewBuilder
-  private func sectionBody(_ section: ClipDaySection) -> some View {
-    let highlightWords = viewModel.activeSearchHighlightWords
-    switch viewModel.layout {
-    case .grid:
-      LazyVGrid(
-        columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: viewModel.gridColumns),
-        spacing: 10
-      ) {
-        ForEach(section.items) { item in
-          ClipCardView(
-            item: item,
-            isFocused: viewModel.focusedID == item.id,
-            isSelected: viewModel.selectedIDs.contains(item.id),
-            isSelectionActive: viewModel.isSelectionActive,
-            isJustCopied: viewModel.lastCopiedID == item.id,
-            shortcutIndex: shortcutIndex(of: item),
-            highlightWords: highlightWords,
-            actions: itemActions(for: item)
-          )
-          .id(item.id)
-          .contextMenu { ClipItemContextMenu(item: item, viewModel: viewModel) }
-        }
-      }
-    case .list:
-      VStack(spacing: 2) {
-        ForEach(section.items) { item in
-          ClipRowView(
-            item: item,
-            isFocused: viewModel.focusedID == item.id,
-            isSelected: viewModel.selectedIDs.contains(item.id),
-            isSelectionActive: viewModel.isSelectionActive,
-            isJustCopied: viewModel.lastCopiedID == item.id,
-            shortcutIndex: shortcutIndex(of: item),
-            actions: itemActions(for: item)
-          )
-          .id(item.id)
-          .contextMenu { ClipItemContextMenu(item: item, viewModel: viewModel) }
-        }
-      }
-    }
-  }
-
-  private func itemActions(for item: ClipFeedItem) -> ClipCardActions {
-    ClipCardActions(
-      primaryTap: { modifiers, clickCount in
-        if clickCount == 2, modifiers.isEmpty, !viewModel.isSelectionActive {
-          viewModel.activate(item)
-        } else {
-          viewModel.click(item, modifiers: modifiers)
-        }
-      },
-      toggleSelect: { extend in
-        viewModel.toggleSelection(item, extend: extend)
-      },
-      copy: { viewModel.copy(item) },
-      favorite: { viewModel.toggleFavorite(item) },
-      delete: { viewModel.requestDelete(item) },
-      enlarge: {
-        if ClipVisualStyle.isVideo(item) {
-          viewModel.focusedID = item.id
-          viewModel.previewItem = (viewModel.previewItem?.id == item.id) ? nil : item
-        } else {
-          viewModel.openLightbox(item)
-        }
-      },
-      dragPayload: { viewModel.dragPayload(startingFrom: item) }
-    )
-  }
-
-  private func shortcutIndex(of item: ClipFeedItem) -> Int? {
-    guard let index = viewModel.flatItems.prefix(9).firstIndex(where: { $0.id == item.id }) else { return nil }
-    return index + 1
-  }
-
-  /// 整个库为空才显示欢迎文案；否则是筛选或搜索没有命中。
   private var emptyState: some View {
     let libraryIsEmpty = (viewModel.categoryCounts[.all] ?? 0) == 0
     return VStack(spacing: 8) {
@@ -465,10 +244,9 @@ struct ClipboardPanelView: View {
   }
 
   // ============================================================
-  // MARK: - Search
+  // MARK: - Search & Source Menu
   // ============================================================
 
-  /// 顶栏搜索框。标签筛选以胶囊显示在框内，点 × 取消；右侧是结果数与清除按钮。
   private var searchField: some View {
     HStack(spacing: 6) {
       Image(systemName: "magnifyingglass")
@@ -507,56 +285,6 @@ struct ClipboardPanelView: View {
     )
   }
 
-  /// 来源 App 筛选。选中后按钮显示该 App 图标与名字。
-  private var sourceMenu: some View {
-    Menu {
-      Button(L10n.ClipboardLibrary.filterAllApps) { viewModel.appFilter = nil }
-      Divider()
-      ForEach(viewModel.appFacets.prefix(30)) { facet in
-        Button {
-          viewModel.appFilter = facet.value
-        } label: {
-          if let icon = ClipThumbnailCache.shared.appIcon(bundleID: facet.value) {
-            Image(nsImage: Self.menuIcon(icon))
-          }
-          Text("\(facet.title)  \(facet.count)")
-        }
-      }
-    } label: {
-      HStack(spacing: 5) {
-        if let key = viewModel.appFilter, let icon = ClipThumbnailCache.shared.appIcon(bundleID: key) {
-          Image(nsImage: icon).resizable().frame(width: 15, height: 15)
-        } else {
-          Image(systemName: "app.dashed").font(.system(size: 12.5, weight: .medium))
-        }
-        Text(selectedAppTitle).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
-        Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .bold)).foregroundStyle(.secondary)
-      }
-      .padding(.horizontal, 9)
-      .frame(height: 30)
-      .background(
-        RoundedRectangle(cornerRadius: 7, style: .continuous)
-          .fill(viewModel.appFilter == nil ? Color.primary.opacity(0.06) : Color.accentColor.opacity(0.18))
-      )
-    }
-    .menuStyle(.borderlessButton)
-    .menuIndicator(.hidden)
-    .fixedSize()
-    .tip(L10n.ClipboardLibrary.filterSource)
-  }
-
-  private var selectedAppTitle: String {
-    guard let key = viewModel.appFilter else { return L10n.ClipboardLibrary.filterSource }
-    return viewModel.appFacets.first { $0.value == key }?.title ?? key
-  }
-
-  /// 菜单项图标须是 16pt 的 NSImage，SwiftUI 的 resizable 在 NSMenu 里不生效。
-  private static func menuIcon(_ icon: NSImage) -> NSImage {
-    let small = icon.copy() as? NSImage ?? icon
-    small.size = NSSize(width: 16, height: 16)
-    return small
-  }
-
   // ============================================================
   // MARK: - Selection bar
   // ============================================================
@@ -568,11 +296,10 @@ struct ClipboardPanelView: View {
     } else if viewModel.isHotkeyCycling {
       ClipHotkeyCyclingBar()
     } else if !viewModel.flatItems.isEmpty {
-      ClipContextualShortcutHUD(hints: viewModel.contextualShortcutsSummary)
+      ClipPanelBottomShortcutBar(viewModel: viewModel, focusState: viewModel.pointerTracker.focusState)
     }
   }
 
-  /// 多选时浮在内容区底部：引导或数量、全选/取消全选、收藏、删除、完成。
   private var selectionBar: some View {
     let allSelected = !viewModel.flatItems.isEmpty && viewModel.selectedIDs.count == viewModel.flatItems.count
     let count = viewModel.selectedIDs.count
@@ -680,5 +407,273 @@ struct ClipboardPanelView: View {
         onCancel: { viewModel.isConfirmingClear = false }
       )
     }
+  }
+}
+
+// ============================================================
+// MARK: - Isolated Sidebar (Zero Focus/Hover Re-Evaluation)
+// ============================================================
+
+private struct ClipPanelSidebarContainerView: View {
+  let visibleCategories: [ClipFeedCategory]
+  let categoryCounts: [ClipFeedCategory: Int]
+  let selectedCategory: ClipFeedCategory
+  let tagFacets: [ClipFacet]
+  let tagFilter: String?
+  @ObservedObject var sidebarHover: ClipSidebarHoverState
+  let pointerTracker: ClipPanelPointerTracker
+  let onSelectCategory: (ClipFeedCategory) -> Void
+  let onToggleTag: (String) -> Void
+
+  var body: some View {
+    ClipPanelSidebarView(
+      visibleCategories: visibleCategories,
+      categoryCounts: categoryCounts,
+      selectedCategory: selectedCategory,
+      tagFacets: tagFacets,
+      tagFilter: tagFilter,
+      hoveredSidebarKey: sidebarHover.hoveredSidebarKey,
+      pointerTracker: pointerTracker,
+      onSelectCategory: onSelectCategory,
+      onToggleTag: onToggleTag
+    )
+    .equatable()
+  }
+}
+
+struct ClipPanelSidebarView: View, Equatable {
+  let visibleCategories: [ClipFeedCategory]
+  let categoryCounts: [ClipFeedCategory: Int]
+  let selectedCategory: ClipFeedCategory
+  let tagFacets: [ClipFacet]
+  let tagFilter: String?
+  let hoveredSidebarKey: String?
+  let pointerTracker: ClipPanelPointerTracker
+  let onSelectCategory: (ClipFeedCategory) -> Void
+  let onToggleTag: (String) -> Void
+
+  static func == (lhs: ClipPanelSidebarView, rhs: ClipPanelSidebarView) -> Bool {
+    lhs.visibleCategories == rhs.visibleCategories
+      && lhs.categoryCounts == rhs.categoryCounts
+      && lhs.selectedCategory == rhs.selectedCategory
+      && lhs.tagFacets == rhs.tagFacets
+      && lhs.tagFilter == rhs.tagFilter
+      && lhs.hoveredSidebarKey == rhs.hoveredSidebarKey
+  }
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 2) {
+        ForEach(ClipFeedCategory.Group.allCases, id: \.self) { group in
+          if let title = ClipVisualStyle.title(for: group) {
+            sidebarHeader(title)
+          }
+          ForEach(visibleCategories.filter { $0.group == group }) { category in
+            let key = "cat:" + category.rawValue
+            ClipSidebarRowButton(
+              rowKey: key,
+              icon: category.systemIconName,
+              tint: ClipVisualStyle.tint(for: category),
+              title: ClipVisualStyle.title(for: category),
+              count: categoryCounts[category] ?? 0,
+              isOn: selectedCategory == category,
+              isHovered: hoveredSidebarKey == key,
+              indent: category.isFileSubcategory,
+              pointerTracker: pointerTracker
+            ) {
+              onSelectCategory(category)
+            }
+          }
+        }
+        if !tagFacets.isEmpty {
+          sidebarHeader(L10n.ClipboardLibrary.groupTags)
+          ForEach(tagFacets) { facet in
+            let key = "tag:" + facet.value
+            ClipSidebarRowButton(
+              rowKey: key,
+              icon: "number",
+              tint: .accentColor,
+              title: facet.value,
+              count: facet.count,
+              isOn: tagFilter == facet.value,
+              isHovered: hoveredSidebarKey == key,
+              indent: false,
+              pointerTracker: pointerTracker
+            ) {
+              onToggleTag(facet.value)
+            }
+          }
+        }
+      }
+      .padding(.horizontal, 8)
+      .padding(.vertical, 10)
+    }
+    .frame(width: 188)
+    .background(Color.primary.opacity(0.02))
+  }
+
+  private func sidebarHeader(_ title: String) -> some View {
+    Text(title)
+      .font(.system(size: 11, weight: .semibold))
+      .foregroundStyle(.tertiary)
+      .padding(.horizontal, 10)
+      .padding(.top, 12)
+      .padding(.bottom, 3)
+  }
+}
+
+// ============================================================
+// MARK: - Virtualized Feed List / Grid (Zero Per-Cell NSViews)
+// ============================================================
+
+private struct ClipPanelBottomShortcutBar: View {
+  let viewModel: ClipboardPanelViewModel
+  @ObservedObject var focusState: ClipPanelFocusState
+
+  var body: some View {
+    let _ = focusState.focusedID
+    ClipContextualShortcutHUD(hints: viewModel.contextualShortcutsSummary)
+      .equatable()
+  }
+}
+
+private struct ClipGridSectionBodyView: View {
+  let entries: [ClipFeedIndexedEntry]
+  let gridColumns: Int
+  let hoveredID: UUID?
+  let selectedIDs: Set<UUID>
+  let isSelectionActive: Bool
+  let lastCopiedID: UUID?
+  let shortcuts: [UUID: Int]
+  let highlightWords: [String]
+  let actionSink: ClipItemActionSink
+  @ObservedObject var focusState: ClipPanelFocusState
+  let pointerTracker: ClipPanelPointerTracker
+
+  var body: some View {
+    let focusedID = focusState.focusedID
+    LazyVGrid(
+      columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: gridColumns),
+      spacing: 10
+    ) {
+      ForEach(entries) { entry in
+        ClipCardView(
+          item: entry.item,
+          meta: entry.displayMeta,
+          isFocused: focusedID == entry.id,
+          isHovered: hoveredID == entry.id,
+          isSelected: selectedIDs.contains(entry.id),
+          isSelectionActive: isSelectionActive,
+          isJustCopied: lastCopiedID == entry.id,
+          shortcutIndex: shortcuts[entry.id],
+          highlightWords: highlightWords,
+          actionSink: actionSink,
+          pointerTracker: pointerTracker
+        )
+        .equatable()
+      }
+    }
+  }
+}
+
+struct ClipPanelFeedListView: View {
+  @ObservedObject var viewModel: ClipboardPanelViewModel
+  @ObservedObject var pointerTracker: ClipPanelPointerTracker
+
+  init(viewModel: ClipboardPanelViewModel) {
+    self.viewModel = viewModel
+    self.pointerTracker = viewModel.pointerTracker
+  }
+
+  var body: some View {
+    let isList = (viewModel.layout == .list)
+    let hoveredID = pointerTracker.hoveredID
+    let highlightWords = isList ? [] : viewModel.activeSearchHighlightWords
+    let shortcuts = viewModel.shortcutIndices
+    let selectedIDs = viewModel.selectedIDs
+    let isSelectionActive = viewModel.isSelectionActive
+    let lastCopiedID = viewModel.lastCopiedID
+    let actionSink = viewModel.actionSink
+
+    ScrollView {
+      LazyVStack(
+        alignment: .leading,
+        spacing: isList ? 2 : 10,
+        pinnedViews: [.sectionHeaders]
+      ) {
+        ForEach(viewModel.sections) { section in
+          Section {
+            switch viewModel.layout {
+            case .grid:
+              ClipGridSectionBodyView(
+                entries: section.entries,
+                gridColumns: viewModel.gridColumns,
+                hoveredID: hoveredID,
+                selectedIDs: selectedIDs,
+                isSelectionActive: isSelectionActive,
+                lastCopiedID: lastCopiedID,
+                shortcuts: shortcuts,
+                highlightWords: highlightWords,
+                actionSink: actionSink,
+                focusState: pointerTracker.focusState,
+                pointerTracker: pointerTracker
+              )
+            case .list:
+              ForEach(section.entries) { entry in
+                ClipRowView(
+                  item: entry.item,
+                  meta: entry.displayMeta,
+                  isFocused: false,
+                  isHovered: hoveredID == entry.id,
+                  isSelected: selectedIDs.contains(entry.id),
+                  isSelectionActive: isSelectionActive,
+                  isJustCopied: lastCopiedID == entry.id,
+                  shortcutIndex: shortcuts[entry.id],
+                  tracksGeometry: entry.isListGeometryAnchor,
+                  actionSink: actionSink,
+                  pointerTracker: pointerTracker
+                )
+                .equatable()
+              }
+            }
+          } header: {
+            ClipSectionHeader(
+              title: section.title,
+              itemCount: section.entries.count,
+              isSelectionActive: isSelectionActive,
+              isFullySelected: isSelectionActive ? viewModel.isSectionFullySelected(section) : false,
+              onToggleSelectDay: { viewModel.toggleSectionSelection(section) }
+            )
+            .equatable()
+          }
+        }
+      }
+      .padding(12)
+      .padding(.bottom, (isSelectionActive || viewModel.isHotkeyCycling) ? 56 : 34)
+      .coordinateSpace(name: ClipPanelCoordinateSpace.feedDocument)
+    }
+    .overlay {
+      ClipFeedInteractionOverlayView(viewModel: viewModel, pointerTracker: pointerTracker)
+        .equatable()
+    }
+    .onReceive(viewModel.scrollRequests) { id in
+      pointerTracker.scrollItemIntoView(
+        id: id,
+        index: viewModel.indexOfItem(id: id),
+        totalCount: viewModel.flatItems.count
+      )
+    }
+    .background(
+      GeometryReader { geometry in
+        Color.clear
+          .onAppear { updateColumns(for: geometry.size.width) }
+          .onChange(of: geometry.size.width) { updateColumns(for: $0) }
+      }
+    )
+  }
+
+  private func updateColumns(for width: CGFloat) {
+    let columns = ClipboardPanelGeometry.columns(forContentWidth: width - 24)
+    if columns != viewModel.gridColumns { viewModel.gridColumns = columns }
   }
 }

@@ -2,21 +2,333 @@
 //  ClipboardPanelFeedIndex.swift
 //  Rockshot
 //
-//  [INPUT]: ClipFeedItem、ClipRecord、CaptureHistoryRecord、ClipFeedCategory、ClipSearchQuery
-//  [OUTPUT]: ClipFeedIndexedEntry、ClipFeedIndexCache（O(1) 增量索引复用、文件可用性短期缓存、原地元数据快路径）
-//  [POS]: Features/ClipboardLibrary 的增量检索索引层，供 ClipboardPanelViewModel 调用。
-//         将单条新增/收藏/计数变更从 O(N) 全量 ICU 变音折叠与同步磁盘 stat 降为 O(1) 增量更新。
+//  [INPUT]: ClipFeedItem、ClipRecord、CaptureHistoryRecord、ClipFeedCategory、ClipSearchQuery、
+//           ClipVisualStyle、ClipSmartIntentEngine、ClipColorParser、L10n.ClipboardLibrary
+//  [OUTPUT]: ClipDisplayMeta（预计算单行标题、空白占位、钟点字符串、类型/图标、高危凭证标记与解析色值）、
+//            ClipDaySection、ClipFacet、ClipFeedIndexedEntry、ClipFeedIndexCache（O(1) 增量索引复用、文件可用性短期缓存、原地元数据快路径）
+//  [POS]: Features/ClipboardLibrary 的增量检索索引与渲染元数据预计算层，供 ClipboardPanelViewModel 与卡片/行视图调用。
+//         将单条新增/收藏/计数变更从 O(N) 全量 ICU 变音折叠与同步磁盘 stat 降为 O(1) 增量更新，
+//         并彻底消除滚动与方向键移动期间的 DateFormatter ICU 锁、正则凭证扫描、颜色解析与磁盘 stat。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
+import AppKit
 import Foundation
+import SwiftUI
 
-struct ClipFeedIndexedEntry {
+// ============================================================
+// MARK: - Precomputed Display Metadata
+// ============================================================
+
+struct ClipDisplayMeta: Equatable {
+  struct RGBAColor: Equatable {
+    let red: Double
+    let green: Double
+    let blue: Double
+    let alpha: Double
+
+    var swiftUIColor: Color {
+      Color(.sRGB, red: red, green: green, blue: blue, opacity: alpha)
+    }
+  }
+
+  let singleLineTitle: String
+  let cardTitle: String
+  let isWhitespaceOnly: Bool
+  let clockTimeText: String
+  let isOlderThanOneMinuteAtIndex: Bool
+  let typeTitle: String
+  let iconName: String
+  let badgeTint: Color
+  let badgeNSTint: NSColor
+  let isImage: Bool
+  let isVideo: Bool
+  let isVisualMedia: Bool
+  let isMonospacedText: Bool
+  let hasHighRiskSecret: Bool
+  let staticMediaCaption: String
+  let parsedColor: RGBAColor?
+
+  static func build(for item: ClipFeedItem) -> ClipDisplayMeta {
+    let isImg = ClipVisualStyle.isImage(item)
+    let isVid = ClipVisualStyle.isVideo(item)
+    let isMedia = isImg || isVid
+    let typeLabel = ClipVisualStyle.typeTitle(for: item)
+    let icon = ClipVisualStyle.icon(for: item)
+    let tint = ClipVisualStyle.tint(for: item)
+    let nsTint = NSColor(tint)
+    let clock = ClipVisualStyle.clockTimeString(for: item.date)
+    let olderThan1m = Date().timeIntervalSince(item.date) >= 60
+    let secret = ClipSmartIntentEngine.hasHighRiskSecret(item)
+    let staticCaption = isMedia ? ClipVisualStyle.imageCaption(of: item) : ""
+
+    switch item {
+    case .capture(let record, _, _):
+      let title = record.fileName.isEmpty ? typeLabel : record.fileName
+      return ClipDisplayMeta(
+        singleLineTitle: title,
+        cardTitle: title,
+        isWhitespaceOnly: false,
+        clockTimeText: clock,
+        isOlderThanOneMinuteAtIndex: olderThan1m,
+        typeTitle: typeLabel,
+        iconName: icon,
+        badgeTint: tint,
+        badgeNSTint: nsTint,
+        isImage: isImg,
+        isVideo: isVid,
+        isVisualMedia: isMedia,
+        isMonospacedText: false,
+        hasHighRiskSecret: false,
+        staticMediaCaption: staticCaption,
+        parsedColor: nil
+      )
+
+    case .clip(let record):
+      if record.kind == .image || record.kind == .file {
+        let title = record.title.isEmpty ? typeLabel : record.title
+        return ClipDisplayMeta(
+          singleLineTitle: title,
+          cardTitle: title,
+          isWhitespaceOnly: false,
+          clockTimeText: clock,
+          isOlderThanOneMinuteAtIndex: olderThan1m,
+          typeTitle: typeLabel,
+          iconName: icon,
+          badgeTint: tint,
+          badgeNSTint: nsTint,
+          isImage: isImg,
+          isVideo: isVid,
+          isVisualMedia: isMedia,
+          isMonospacedText: false,
+          hasHighRiskSecret: false,
+          staticMediaCaption: staticCaption,
+          parsedColor: nil
+        )
+      }
+
+      let rawTitle = record.title
+      let trimmedTitle = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+      let rawPlain = record.plainText ?? ""
+      let trimmedPlain = rawPlain.trimmingCharacters(in: .whitespacesAndNewlines)
+
+      if trimmedTitle.isEmpty && trimmedPlain.isEmpty {
+        let placeholder = L10n.ClipboardLibrary.whitespacePlaceholder(rawPlain.count)
+        return ClipDisplayMeta(
+          singleLineTitle: placeholder,
+          cardTitle: placeholder,
+          isWhitespaceOnly: true,
+          clockTimeText: clock,
+          isOlderThanOneMinuteAtIndex: olderThan1m,
+          typeTitle: typeLabel,
+          iconName: icon,
+          badgeTint: tint,
+          badgeNSTint: nsTint,
+          isImage: false,
+          isVideo: false,
+          isVisualMedia: false,
+          isMonospacedText: false,
+          hasHighRiskSecret: false,
+          staticMediaCaption: "",
+          parsedColor: nil
+        )
+      }
+
+      let sourceForSingleLine = trimmedTitle.isEmpty ? String(trimmedPlain.prefix(ClipTitleBuilder.maxLength)) : rawTitle
+      let singleLine = Self.collapseToSingleLine(sourceForSingleLine)
+      let cardText: String
+      switch record.kind {
+      case .text, .richText:
+        cardText = trimmedTitle.isEmpty ? String(trimmedPlain.prefix(ClipTitleBuilder.maxLength)) : trimmedTitle
+      default:
+        cardText = trimmedTitle.isEmpty ? String(trimmedPlain.prefix(ClipTitleBuilder.maxLength)) : rawTitle
+      }
+
+      var colorValue: RGBAColor?
+      if record.kind == .color,
+         let srgb = ClipColorParser.parse(cardText)?.usingColorSpace(.sRGB) {
+        colorValue = RGBAColor(
+          red: Double(srgb.redComponent),
+          green: Double(srgb.greenComponent),
+          blue: Double(srgb.blueComponent),
+          alpha: Double(srgb.alphaComponent)
+        )
+      }
+
+      return ClipDisplayMeta(
+        singleLineTitle: singleLine,
+        cardTitle: cardText,
+        isWhitespaceOnly: false,
+        clockTimeText: clock,
+        isOlderThanOneMinuteAtIndex: olderThan1m,
+        typeTitle: typeLabel,
+        iconName: icon,
+        badgeTint: tint,
+        badgeNSTint: nsTint,
+        isImage: false,
+        isVideo: false,
+        isVisualMedia: false,
+        isMonospacedText: record.kind == .code || record.kind == .color,
+        hasHighRiskSecret: secret,
+        staticMediaCaption: "",
+        parsedColor: colorValue
+      )
+    }
+  }
+
+  nonisolated static func collapseToSingleLine(_ text: String, maxChars: Int = 140) -> String {
+    var out = ""
+    out.reserveCapacity(min(text.utf8.count, maxChars * 3) + 8)
+    var count = 0
+    var lastWasTab = false
+    var index = text.startIndex
+    while index < text.endIndex {
+      if count >= maxChars {
+        out.append("…")
+        break
+      }
+      let ch = text[index]
+      if ch == "\r\n" || ch == "\n" || ch == "\r" {
+        out.append(" ⏎ ")
+        count += 3
+        lastWasTab = false
+      } else if ch == "\t" {
+        if !lastWasTab {
+          out.append(" ")
+          count += 1
+          lastWasTab = true
+        }
+      } else {
+        out.append(ch)
+        count += 1
+        lastWasTab = false
+      }
+      index = text.index(after: index)
+    }
+    return out
+  }
+}
+
+// ============================================================
+// MARK: - Day Section & Facet Models
+// ============================================================
+
+struct ClipDaySection: Identifiable, Equatable {
+  static let geometryAnchorStride = 8
+  let id: Date
+  let title: String
+  let entries: [ClipFeedIndexedEntry]
+  let totalEntriesHeight: CGFloat
+
+  var items: [ClipFeedItem] { entries.map(\.item) }
+
+  init(id: Date, title: String, entries: [ClipFeedIndexedEntry]) {
+    self.id = id
+    self.title = title
+    var annotated = entries
+    var runningY: CGFloat = 0
+    let lastIndex = annotated.count - 1
+    for idx in annotated.indices {
+      let h: CGFloat = annotated[idx].displayMeta.isVisualMedia ? 44 : 36
+      annotated[idx].isListGeometryAnchor = (idx == 0) || (idx % Self.geometryAnchorStride == 0) || (idx == lastIndex)
+      annotated[idx].listYOffset = runningY
+      runningY += h + (idx < lastIndex ? 2 : 0)
+    }
+    self.entries = annotated
+    self.totalEntriesHeight = runningY
+  }
+
+  init(id: Date, title: String, items: [ClipFeedItem]) {
+    self.init(id: id, title: title, entries: items.map(ClipFeedIndexedEntry.makeFallback(for:)))
+  }
+
+  static func == (lhs: ClipDaySection, rhs: ClipDaySection) -> Bool {
+    lhs.id == rhs.id && lhs.title == rhs.title && lhs.entries == rhs.entries
+  }
+
+  private static let dayFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.setLocalizedDateFormatFromTemplate("EEEMMMd")
+    return formatter
+  }()
+
+  static func dayTitle(_ day: Date, calendar: Calendar, now: Date) -> String {
+    if calendar.isDate(day, inSameDayAs: now) { return L10n.ClipboardLibrary.today }
+    if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: yesterday) {
+      return L10n.ClipboardLibrary.yesterday
+    }
+    return dayFormatter.string(from: day)
+  }
+
+  static func group(
+    _ entries: [ClipFeedIndexedEntry],
+    calendar: Calendar = .current,
+    now: Date = Date()
+  ) -> [ClipDaySection] {
+    var sections: [ClipDaySection] = []
+    var bucket: [ClipFeedIndexedEntry] = []
+    var bucketDay: Date?
+    var bucketNextDay: Date?
+
+    func flush() {
+      guard let day = bucketDay, !bucket.isEmpty else { return }
+      sections.append(ClipDaySection(id: day, title: dayTitle(day, calendar: calendar, now: now), entries: bucket))
+    }
+
+    for entry in entries {
+      let itemDate = entry.item.date
+      if let start = bucketDay, let end = bucketNextDay, itemDate >= start && itemDate < end {
+        bucket.append(entry)
+        continue
+      }
+      let day = calendar.startOfDay(for: itemDate)
+      if day != bucketDay {
+        flush()
+        bucket = []
+        bucketDay = day
+        bucketNextDay = calendar.date(byAdding: .day, value: 1, to: day)
+      }
+      bucket.append(entry)
+    }
+    flush()
+    return sections
+  }
+}
+
+/// 侧栏标签或来源菜单的一项：值 + 命中数量。
+struct ClipFacet: Identifiable, Equatable {
+  let value: String
+  let title: String
+  let count: Int
+  var id: String { value }
+}
+
+// ============================================================
+// MARK: - Indexed Feed Entry & Cache
+// ============================================================
+
+struct ClipFeedIndexedEntry: Identifiable, Equatable {
   var item: ClipFeedItem
   let categories: Set<ClipFeedCategory>
   let typeNames: Set<String>
   let foldedText: String
   let appKey: String?
+  var displayMeta: ClipDisplayMeta
+  var isListGeometryAnchor = true
+  var listYOffset: CGFloat = 0
+
+  var id: UUID { item.id }
+
+  static func makeFallback(for item: ClipFeedItem) -> ClipFeedIndexedEntry {
+    ClipFeedIndexedEntry(
+      item: item,
+      categories: ClipFeedCategory.memberships(of: item),
+      typeNames: item.typeNames,
+      foldedText: ClipSearchQuery.fold(item.searchableText),
+      appKey: item.sourceAppBundleID ?? item.sourceAppName,
+      displayMeta: ClipDisplayMeta.build(for: item)
+    )
+  }
 }
 
 @MainActor
@@ -177,8 +489,6 @@ final class ClipFeedIndexCache {
       }
     }
 
-    // Both `clips` and `captureRecords` arrive pre-sorted descending by timestamp;
-    // when captures are excluded or empty, skip O(N log N) sort if already monotonic.
     var isMonotonic = true
     if items.count > 1 {
       for i in 1..<items.count where items[i].date > items[i - 1].date {
@@ -205,7 +515,8 @@ final class ClipFeedIndexCache {
         categories: ClipFeedCategory.memberships(of: item),
         typeNames: item.typeNames,
         foldedText: ClipSearchQuery.fold(item.searchableText),
-        appKey: item.sourceAppBundleID ?? item.sourceAppName
+        appKey: item.sourceAppBundleID ?? item.sourceAppName,
+        displayMeta: ClipDisplayMeta.build(for: item)
       )
       cache[item.id] = CachedRecord(signature: sig, entry: fresh)
       return fresh

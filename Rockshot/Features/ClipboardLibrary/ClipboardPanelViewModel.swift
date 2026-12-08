@@ -4,34 +4,19 @@
 //
 //  [INPUT]: ClipLibraryStore（剪贴 + 截图文字 + 截图收藏）、CaptureHistoryStore（截图）、ClipboardMonitor（暂停）、
 //           ClipSmartQuery（斜杠 / app: / 尺寸令牌，内含 ClipSearchQuery）、ClipFeedCategory.memberships、
-//           ClipboardLibraryPreferences、ClipPasteService、FileRevealer
-//  [OUTPUT]: ClipboardPanelViewModel、ClipDaySection、ClipFacet
+//           ClipPanelPointerTracker / ClipItemActionSink、ClipboardLibraryPreferences、ClipPasteService、FileRevealer
+//  [OUTPUT]: ClipboardPanelViewModel
 //  [POS]: 剪贴板面板的状态中心。把两张表合成一条 Feed（过滤已删除或磁盘失效文件，提供 reconcileDeletedFiles 同步清理），
-//         按分类、标签、来源与搜索过滤、按天分组，
-//         持有焦点、多选模式（isSelectionMode / selectedIDs）、快捷键循环状态（isHotkeyCycling）、
-//         面板内确认弹框（pendingDeletion / isConfirmingClear）、预览与大图状态；
+//         按分类、标签、来源与搜索过滤、按天分组，预计算 O(1) 渲染元数据（displayMetaByID / shortcutIndices）与焦点索引，
+//         持有单窗口级悬停协调器（pointerTracker）、共享动作汇点（actionSink）、仅键盘触发的滚动流（scrollRequests）、
+//         多选模式（isSelectionMode / selectedIDs）、快捷键循环状态（isHotkeyCycling）、确认弹框与预览/大图状态；
 //         原生拖出与访达显示扩展在 ClipboardPanelViewModel+DragAndReveal.swift，粘贴栈与 AI 复制动作在 +PasteStack.swift。
-//         数据变化时为每个条目建一次索引（分类集合 + 折叠后的全文），每次按键只做集合查找与子串匹配。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
 import AppKit
 import Combine
 import SwiftUI
-
-struct ClipDaySection: Identifiable {
-  let id: Date
-  let title: String
-  let items: [ClipFeedItem]
-}
-
-/// 侧栏标签或来源菜单的一项：值 + 命中数量。
-struct ClipFacet: Identifiable, Equatable {
-  let value: String
-  let title: String
-  let count: Int
-  var id: String { value }
-}
 
 @MainActor
 final class ClipboardPanelViewModel: ObservableObject {
@@ -45,12 +30,33 @@ final class ClipboardPanelViewModel: ObservableObject {
   @Published var tagFilter: String?
   /// 来源 App 筛选，值为 bundle ID（没有时为 App 名）。
   @Published var appFilter: String?
-  @Published var layout: ClipPanelLayout
-  @Published var focusedID: UUID?
-  @Published var previewItem: ClipFeedItem?
+  @Published var layout: ClipPanelLayout {
+    didSet {
+      if oldValue != layout {
+        pointerTracker.resetMountedCells()
+        pointerTracker.updateListLayout(sections: sections, isListLayout: layout == .list)
+      }
+    }
+  }
+  /// 焦点 ID 存储在独立 pointerTracker 中：上下键移动焦点时零顶栏、零侧栏、零全表 ForEach 重算。
+  var focusedID: UUID? {
+    get { pointerTracker.focusedID }
+    set {
+      if pointerTracker.focusedID != newValue {
+        pointerTracker.focusedID = newValue
+      }
+    }
+  }
+  @Published var previewItem: ClipFeedItem? {
+    didSet { syncPointerSuppression() }
+  }
   /// 图片大图（灯箱）。打开时左右键在当前结果的图片间切换。
-  @Published var lightboxItem: ClipFeedItem?
-  @Published var tagEditorItem: ClipFeedItem?
+  @Published var lightboxItem: ClipFeedItem? {
+    didSet { syncPointerSuppression() }
+  }
+  @Published var tagEditorItem: ClipFeedItem? {
+    didSet { syncPointerSuppression() }
+  }
   @Published var isPinned = false
   /// 网格当前列数。视图按内容区宽度写入（ClipboardPanelGeometry.columns），上下键按它跳行。
   @Published var gridColumns = 3
@@ -59,11 +65,17 @@ final class ClipboardPanelViewModel: ObservableObject {
   /// 显式多选模式（顶栏切换或已选条目）。开启时单击卡片直接勾选而不触发复制。
   @Published var isSelectionMode = false
   /// 等待确认的批量删除。非 nil 时视图弹面板内确认框。
-  @Published var pendingDeletion: [ClipFeedItem]?
+  @Published var pendingDeletion: [ClipFeedItem]? {
+    didSet { syncPointerSuppression() }
+  }
   /// 等待确认的清空历史。为 true 时视图弹面板内确认框。
-  @Published var isConfirmingClear = false
+  @Published var isConfirmingClear = false {
+    didSet { syncPointerSuppression() }
+  }
   /// 等待确认的仅清理外部图片。为 true 时视图弹面板内确认框。
-  @Published var isConfirmingClearImages = false
+  @Published var isConfirmingClearImages = false {
+    didSet { syncPointerSuppression() }
+  }
   /// 快捷键按住/连按循环选中态（松开修饰键即复制并关闭，Esc 取消）。
   @Published var isHotkeyCycling = false
 
@@ -84,8 +96,19 @@ final class ClipboardPanelViewModel: ObservableObject {
   /// 刚复制的条目。卡片据此闪一下「已复制」，1.2 秒后清空。
   @Published private(set) var lastCopiedID: UUID?
 
+  /// 预计算的前 9 项快捷键序号（1...9）与渲染元数据，随 sections 同拍就绪，O(1) 读取。
+  private(set) var shortcutIndices: [UUID: Int] = [:]
+  private(set) var displayMetaByID: [UUID: ClipDisplayMeta] = [:]
+
+  /// 单窗口级指针悬停与滚轮抑制器，避免视图树挂载数千个 NSTrackingArea。
+  let pointerTracker = ClipPanelPointerTracker()
+  /// 全表共享引用动作汇点，零逐行闭包分配。
+  private(set) lazy var actionSink = ClipItemActionSink(viewModel: self)
+
   /// 面板请求关闭（粘贴后、Esc）。由 ClipboardPanelController 订阅。
   let closeRequests = PassthroughSubject<Void, Never>()
+  /// 仅键盘方向键导航与快捷键循环时发出的编程式滚动请求（鼠标点击条目绝不触发视口跳动）。
+  let scrollRequests = PassthroughSubject<UUID, Never>()
 
   let store: ClipLibraryStore
   private let captures: CaptureHistoryStore
@@ -93,6 +116,11 @@ final class ClipboardPanelViewModel: ObservableObject {
   var fileRevealer: ([URL]) -> Void
   private let indexCache = ClipFeedIndexCache()
   private var entries: [ClipFeedIndexedEntry] = []
+  private var flatIndexByID: [UUID: Int] = [:]
+  var cachedContextualHintsKey: UUID?
+  var cachedContextualHintsEmpty: Bool?
+  var cachedContextualHintsTitle: String?
+  var cachedContextualHints: [(key: String, label: String)] = []
   /// ⇧ 连选的起点：最近一次普通点击或 ⌘ 点击的条目。
   private var selectionAnchorID: UUID?
   private var cancellables: Set<AnyCancellable> = []
@@ -232,13 +260,17 @@ final class ClipboardPanelViewModel: ObservableObject {
     var counts: [ClipFeedCategory: Int] = [:]
     var tags: [String: Int] = [:]
     var apps: [String: (title: String, count: Int)] = [:]
+    var metaMap: [UUID: ClipDisplayMeta] = [:]
+    metaMap.reserveCapacity(entries.count)
     for entry in entries {
+      metaMap[entry.item.id] = entry.displayMeta
       for category in entry.categories { counts[category, default: 0] += 1 }
       for tag in entry.item.tags { tags[tag, default: 0] += 1 }
       if let key = entry.appKey {
         apps[key, default: (entry.item.sourceAppName ?? key, 0)].count += 1
       }
     }
+    displayMetaByID = metaMap
     categoryCounts = counts
     tagFacets = tags
       .map { ClipFacet(value: $0.key, title: "#" + $0.key, count: $0.value) }
@@ -252,15 +284,16 @@ final class ClipboardPanelViewModel: ObservableObject {
 
   private func refreshVisibleItemsInPlace() {
     guard !flatItems.isEmpty else { return }
-    var freshByID: [UUID: ClipFeedItem] = [:]
+    var freshByID: [UUID: ClipFeedIndexedEntry] = [:]
     freshByID.reserveCapacity(entries.count)
     for entry in entries {
-      freshByID[entry.item.id] = entry.item
+      freshByID[entry.item.id] = entry
+      displayMetaByID[entry.item.id] = entry.displayMeta
     }
     var didMutate = false
     var nextFlat = flatItems
     for i in nextFlat.indices {
-      if let updated = freshByID[nextFlat[i].id], updated != nextFlat[i] {
+      if let updated = freshByID[nextFlat[i].id]?.item, updated != nextFlat[i] {
         nextFlat[i] = updated
         didMutate = true
       }
@@ -269,7 +302,7 @@ final class ClipboardPanelViewModel: ObservableObject {
     flatItems = nextFlat
     var nextSections = sections
     for sIdx in nextSections.indices {
-      var bucket = nextSections[sIdx].items
+      var bucket = nextSections[sIdx].entries
       var bucketMutated = false
       for iIdx in bucket.indices {
         if let updated = freshByID[bucket[iIdx].id], updated != bucket[iIdx] {
@@ -278,11 +311,12 @@ final class ClipboardPanelViewModel: ObservableObject {
         }
       }
       if bucketMutated {
-        nextSections[sIdx] = ClipDaySection(id: nextSections[sIdx].id, title: nextSections[sIdx].title, items: bucket)
+        nextSections[sIdx] = ClipDaySection(id: nextSections[sIdx].id, title: nextSections[sIdx].title, entries: bucket)
       }
     }
     sections = nextSections
-    if let preview = previewItem, let fresh = freshByID[preview.id] {
+    pointerTracker.updateListLayout(sections: nextSections, isListLayout: layout == .list)
+    if let preview = previewItem, let fresh = freshByID[preview.id]?.item {
       previewItem = fresh
     }
   }
@@ -296,81 +330,84 @@ final class ClipboardPanelViewModel: ObservableObject {
     ClipFeedCategory.allCases.filter { !$0.isFileSubcategory || (categoryCounts[$0] ?? 0) > 0 }
   }
 
+  func displayMeta(for item: ClipFeedItem) -> ClipDisplayMeta {
+    displayMetaByID[item.id] ?? ClipDisplayMeta.build(for: item)
+  }
+
+  func item(for id: UUID) -> ClipFeedItem? {
+    guard let idx = flatIndexByID[id], flatItems.indices.contains(idx) else { return nil }
+    return flatItems[idx]
+  }
+
+  func indexOfItem(id: UUID) -> Int? {
+    flatIndexByID[id]
+  }
+
+  private func syncPointerSuppression() {
+    pointerTracker.isSuppressed = previewItem != nil
+      || lightboxItem != nil
+      || tagEditorItem != nil
+      || pendingDeletion != nil
+      || isConfirmingClear
+      || isConfirmingClearImages
+  }
+
   private func applyFilter(resetFocus: Bool) {
     let query = ClipSmartQuery(queryText)
     let now = Date()
-    let filtered = entries.lazy
-      .filter { [category, tagFilter, appFilter] entry in
-        entry.categories.contains(category)
-          && (tagFilter.map { entry.item.tags.contains($0) } ?? true)
-          && (appFilter.map { $0 == entry.appKey } ?? true)
-          && (query.isEmpty || query.matches(
-            entry.item,
-            foldedText: entry.foldedText,
-            categories: entry.categories,
-            typeNames: entry.typeNames,
-            now: now
-          ))
-      }
-      .map(\.item)
-    let items = Array(filtered)
-    flatItems = items
-    sections = Self.groupByDay(items)
+    let filteredEntries = entries.filter { [category, tagFilter, appFilter] entry in
+      entry.categories.contains(category)
+        && (tagFilter.map { entry.item.tags.contains($0) } ?? true)
+        && (appFilter.map { $0 == entry.appKey } ?? true)
+        && (query.isEmpty || query.matches(
+          entry.item,
+          foldedText: entry.foldedText,
+          categories: entry.categories,
+          typeNames: entry.typeNames,
+          now: now
+        ))
+    }
 
-    let visible = Set(items.map(\.id))
-    if resetFocus || focusedID.map({ !visible.contains($0) }) ?? true {
+    var items: [ClipFeedItem] = []
+    items.reserveCapacity(filteredEntries.count)
+    var indexByID: [UUID: Int] = [:]
+    indexByID.reserveCapacity(filteredEntries.count)
+    var shortcuts: [UUID: Int] = [:]
+    shortcuts.reserveCapacity(min(9, filteredEntries.count))
+
+    for (idx, entry) in filteredEntries.enumerated() {
+      items.append(entry.item)
+      indexByID[entry.id] = idx
+      if idx < 9 {
+        shortcuts[entry.id] = idx + 1
+      }
+    }
+
+    flatIndexByID = indexByID
+    shortcutIndices = shortcuts
+    flatItems = items
+    let grouped = ClipDaySection.group(filteredEntries)
+    sections = grouped
+    pointerTracker.updateListLayout(sections: grouped, isListLayout: layout == .list)
+
+    if resetFocus || focusedID.map({ indexByID[$0] == nil }) ?? true {
       focusedID = items.first?.id
     }
-    // 筛选变了，看不见的条目不能留在多选里，否则批量删除会删到看不见的东西。
-    if !selectedIDs.isSubset(of: visible) { selectedIDs.formIntersection(visible) }
-    if let preview = previewItem, let fresh = items.first(where: { $0.id == preview.id }) {
-      previewItem = fresh
+    if !selectedIDs.isEmpty {
+      selectedIDs = selectedIDs.filter { indexByID[$0] != nil }
     }
-    if let lightbox = lightboxItem, !visible.contains(lightbox.id) { lightboxItem = nil }
+    if let preview = previewItem, let pIdx = indexByID[preview.id] {
+      previewItem = items[pIdx]
+    }
+    if let lightbox = lightboxItem, indexByID[lightbox.id] == nil { lightboxItem = nil }
   }
 
   static func groupByDay(_ items: [ClipFeedItem], calendar: Calendar = .current, now: Date = Date()) -> [ClipDaySection] {
-    var sections: [ClipDaySection] = []
-    var bucket: [ClipFeedItem] = []
-    var bucketDay: Date?
-    var bucketNextDay: Date?
-
-    func flush() {
-      guard let day = bucketDay, !bucket.isEmpty else { return }
-      sections.append(ClipDaySection(id: day, title: dayTitle(day, calendar: calendar, now: now), items: bucket))
-    }
-
-    for item in items {
-      let itemDate = item.date
-      if let start = bucketDay, let end = bucketNextDay, itemDate >= start && itemDate < end {
-        bucket.append(item)
-        continue
-      }
-      let day = calendar.startOfDay(for: itemDate)
-      if day != bucketDay {
-        flush()
-        bucket = []
-        bucketDay = day
-        bucketNextDay = calendar.date(byAdding: .day, value: 1, to: day)
-      }
-      bucket.append(item)
-    }
-    flush()
-    return sections
+    ClipDaySection.group(items.map(ClipFeedIndexedEntry.makeFallback(for:)), calendar: calendar, now: now)
   }
 
-  private static let dayFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.setLocalizedDateFormatFromTemplate("EEEMMMd")
-    return formatter
-  }()
-
   static func dayTitle(_ day: Date, calendar: Calendar, now: Date) -> String {
-    if calendar.isDate(day, inSameDayAs: now) { return L10n.ClipboardLibrary.today }
-    if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: yesterday) {
-      return L10n.ClipboardLibrary.yesterday
-    }
-    return dayFormatter.string(from: day)
+    ClipDaySection.dayTitle(day, calendar: calendar, now: now)
   }
 
   /// 搜索框、标签、来源任一生效。
@@ -390,6 +427,9 @@ final class ClipboardPanelViewModel: ObservableObject {
 
   var focusedItem: ClipFeedItem? {
     guard let focusedID else { return flatItems.first }
+    if let idx = flatIndexByID[focusedID], flatItems.indices.contains(idx) {
+      return flatItems[idx]
+    }
     return flatItems.first { $0.id == focusedID }
   }
 
@@ -398,7 +438,7 @@ final class ClipboardPanelViewModel: ObservableObject {
   /// `extend` 为 true（⇧ + 方向键）时，把经过的条目加入多选。
   func moveFocus(_ direction: Direction, extend: Bool = false) {
     guard !flatItems.isEmpty else { return }
-    let index = flatItems.firstIndex { $0.id == focusedID } ?? 0
+    let index = focusedID.flatMap { flatIndexByID[$0] } ?? 0
     let step: Int
     switch (direction, layout) {
     case (.left, .grid): step = -1
@@ -413,20 +453,24 @@ final class ClipboardPanelViewModel: ObservableObject {
       if selectionAnchorID == nil { selectionAnchorID = flatItems[index].id }
       selectRange(to: target)
     }
-    focusedID = flatItems[target].id
+    let targetID = flatItems[target].id
+    focusedID = targetID
     if previewItem != nil { previewItem = flatItems[target] }
+    scrollRequests.send(targetID)
   }
 
   /// Moves focus linearly across `flatItems` (used by hold/repeat shortcut cycling); wraps around when `wrap` is true.
   func stepFocusLinear(by delta: Int, wrap: Bool = true) {
     guard !flatItems.isEmpty else { return }
-    let current = flatItems.firstIndex { $0.id == focusedID } ?? 0
+    let current = focusedID.flatMap { flatIndexByID[$0] } ?? 0
     let count = flatItems.count
     let next = wrap
       ? ((current + delta) % count + count) % count
       : min(max(current + delta, 0), count - 1)
-    focusedID = flatItems[next].id
+    let targetID = flatItems[next].id
+    focusedID = targetID
     if previewItem != nil { previewItem = flatItems[next] }
+    scrollRequests.send(targetID)
   }
 
   func cycleCategory(backward: Bool) {
@@ -519,7 +563,7 @@ final class ClipboardPanelViewModel: ObservableObject {
   }
 
   func toggleSectionSelection(_ section: ClipDaySection) {
-    let ids = section.items.map(\.id)
+    let ids = section.entries.map(\.id)
     guard !ids.isEmpty else { return }
     let allSelected = ids.allSatisfy { selectedIDs.contains($0) }
     if allSelected {
@@ -532,7 +576,10 @@ final class ClipboardPanelViewModel: ObservableObject {
   }
 
   func isSectionFullySelected(_ section: ClipDaySection) -> Bool {
-    !section.items.isEmpty && section.items.allSatisfy { selectedIDs.contains($0.id) }
+    guard !selectedIDs.isEmpty, !section.entries.isEmpty, selectedIDs.count >= section.entries.count else {
+      return false
+    }
+    return section.entries.allSatisfy { selectedIDs.contains($0.id) }
   }
 
   func toggleSelectAll() {
