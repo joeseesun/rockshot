@@ -466,18 +466,26 @@ final class DropShelfTests: XCTestCase {
     XCTAssertTrue(visible.contains(panelFrame))
 
     let size = panelFrame.size
-    // NSWindow 左下原点：上方命中主中转区，下方命中 5 个快捷动作格
+    // NSWindow 左下原点：上方命中主寄存框，下方命中 4 个核心动作格（标注 / 拼图 / 翻译 / 压缩）
     XCTAssertEqual(
       DropShelfMenuBarDropzoneLayout.slot(atWindowPoint: CGPoint(x: size.width / 2, y: size.height - 40), in: size),
       .stash
     )
     XCTAssertEqual(
-      DropShelfMenuBarDropzoneLayout.slot(atWindowPoint: CGPoint(x: 32, y: 36), in: size),
-      .packZip
+      DropShelfMenuBarDropzoneLayout.slot(atWindowPoint: CGPoint(x: 40, y: 36), in: size),
+      .annotate
     )
     XCTAssertEqual(
-      DropShelfMenuBarDropzoneLayout.slot(atWindowPoint: CGPoint(x: size.width - 32, y: 36), in: size),
-      .cloudOrAutomation
+      DropShelfMenuBarDropzoneLayout.slot(atWindowPoint: CGPoint(x: 130, y: 36), in: size),
+      .collage
+    )
+    XCTAssertEqual(
+      DropShelfMenuBarDropzoneLayout.slot(atWindowPoint: CGPoint(x: 215, y: 36), in: size),
+      .translate
+    )
+    XCTAssertEqual(
+      DropShelfMenuBarDropzoneLayout.slot(atWindowPoint: CGPoint(x: size.width - 40, y: 36), in: size),
+      .compress
     )
     XCTAssertNil(
       DropShelfMenuBarDropzoneLayout.slot(atWindowPoint: CGPoint(x: -10, y: 36), in: size)
@@ -486,6 +494,12 @@ final class DropShelfTests: XCTestCase {
 
   func testFloatingIslandSpawnsRightOfCursorFlipsNearEdgeAndSupportsFolderStashAndZip() throws {
     let visible = CGRect(x: 0, y: 0, width: 1440, height: 870)
+
+    // 拖文件直出右缘统一浮岛：右侧留出干净边距，与晃动共用同一套浮岛尺寸
+    let rightEdgeIsland = DropShelfFloatingIslandLayout.rightSideReceptorFrame(anchorY: 450, visibleFrame: visible)
+    XCTAssertEqual(rightEdgeIsland.size, DropShelfFloatingIslandLayout.receptorSize)
+    XCTAssertEqual(rightEdgeIsland.maxX, visible.maxX - DropShelfFloatingIslandLayout.screenMargin)
+    XCTAssertTrue(visible.contains(rightEdgeIsland))
 
     // 常规位置：应出现在光标右侧并保留间距，不遮挡正在拖动的文件
     let pointer = CGPoint(x: 600, y: 450)

@@ -10282,24 +10282,24 @@
       }
     },
     "quick-access.drop-shelf.settings-menubar-dropzone-desc": {
-      "extractionState": "manual",
+      "comment": "Preferences toggle description for menu bar Dropzone popover",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Drag near the menu bar icon to slide out quick staging and action tiles (ZIP, Annotate, Bento, AI, Share)"
+            "value": "Drag near the menu bar icon to slide out staging and 4 quick actions (Annotate, Collage, Translate, Compress)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "拖着文件靠近顶部 Rockshot 图标即滑出投放区，支持直接寄存或拖入打包 ZIP、进标注、拼图、发给 AI、云分享"
+            "value": "拖动接近菜单栏图标下方即提前滑出寄存框与 4 项快捷动作（标注、拼图、翻译、压缩）"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "拖著檔案靠近頂部 Rockshot 圖示即滑出投放區，支援直接寄存或拖入打包 ZIP、進標註、拼圖、傳給 AI、雲分享"
+            "value": "拖曳接近選單列圖示下方即提前滑出寄存框與 4 項快捷動作（標註、拼圖、翻譯、壓縮）"
           }
         }
       }
@@ -10438,6 +10438,75 @@
           "stringUnit": {
             "state": "translated",
             "value": "拖起檔案、圖片或文字即自動在螢幕右緣滑出接收位，鬆手未投入自動收回；可與左右晃動原地浮島同時生效"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.dropzone-action-collage": {
+      "comment": "Menu bar Dropzone action tile for Bento collage / image composer",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collage"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拼图"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拼圖"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.dropzone-action-translate": {
+      "comment": "Menu bar Dropzone action tile for translating dropped images or text",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translate"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻译"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻譯"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.dropzone-action-compress": {
+      "comment": "Menu bar Dropzone action tile for packing dropped files into a ZIP archive",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compress"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "壓縮"
           }
         }
       }

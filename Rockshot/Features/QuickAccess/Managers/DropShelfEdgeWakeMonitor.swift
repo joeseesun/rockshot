@@ -335,13 +335,12 @@ final class DropShelfEdgeWakeMonitor {
     shakeDetector.reset()
     installSpaceWakeMonitorsIfNeeded()
 
-    // Yoink 模式：拖起文件/图片/文本即静默滑出右缘中转接收位，随时可投入；
-    // 同时不影响原地左右晃两下/按空格唤起便携浮岛，或靠近顶部图标触发 Dropzone。
+    // 统一浮岛样式：拖起文件/图片/文本即在屏幕右侧留边弹出与晃动完全一致的圆角浮岛；
+    // 拖动中左右晃两下或按空格会把这同一个浮岛直接召到光标旁，彻底避免两套割裂样式。
     if isAutoShowOnDragEnabled {
-      QuickAccessPinShelfController.shared.activateEdgeDragReceptor(
+      DropShelfFloatingIslandController.shared.presentAtRightEdge(
         at: NSEvent.mouseLocation,
-        playHaptic: false,
-        expandExistingDrawer: false
+        playHaptic: false
       )
     }
 
@@ -373,16 +372,16 @@ final class DropShelfEdgeWakeMonitor {
     let mouseLocation = NSEvent.mouseLocation
     let now = ProcessInfo.processInfo.systemUptime
 
-    // 1. 晃两下原地浮岛（Dropover）
+    // 1. 晃两下把统一圆角浮岛召到光标右侧（即使右侧已提前弹出浮岛，晃两下也会顺手拉到光标旁）
     if isShakeWakeEnabled {
-      let island = DropShelfFloatingIslandController.shared
-      if !island.isShowingReceptor {
+      if !island.isShowingBesideCursor {
         if shakeDetector.record(point: mouseLocation, timestamp: now) {
           island.presentReceptor(at: mouseLocation)
         }
-      } else {
-        island.updateDragPointer(at: mouseLocation)
       }
+    }
+    if island.isShowingReceptor {
+      island.updateDragPointer(at: mouseLocation)
     }
 
     let screens = NSScreen.screens
@@ -404,39 +403,19 @@ final class DropShelfEdgeWakeMonitor {
       }
     }
 
-    // 3. 右侧边缘中转架：开启「拖动即出」时全程静默待命（松手未投入自动收回）；
-    //    若已存有文件，指针靠近右缘 84pt 自动展开抽屉方便追加投入。
+    // 3. 右侧边缘唤起统一圆角浮岛；若右缘已有用户主动收边/钉图停靠架，靠近右缘时自动展开方便追加投入。
     let otherFrames = screens.filter { $0 !== activeScreen }.map(\.frame)
-    if isAutoShowOnDragEnabled {
-      if shelf.store.isEmpty, !shelf.store.isEdgeWakePreviewing {
-        shelf.activateEdgeDragReceptor(
-          at: mouseLocation,
-          playHaptic: false,
-          expandExistingDrawer: false
-        )
-      } else if !shelf.store.isEmpty,
-                Self.isNearExposedRightEdge(
-                  mouseLocation: mouseLocation,
-                  screenFrame: activeScreen.frame,
-                  otherScreenFrames: otherFrames,
-                  wakeDistance: Self.rightEdgeExpandDistance
-                ) {
-        shelf.activateEdgeDragReceptor(at: mouseLocation, playHaptic: false, expandExistingDrawer: true)
-      }
+    let nearRightEdge = Self.isNearExposedRightEdge(
+      mouseLocation: mouseLocation,
+      screenFrame: activeScreen.frame,
+      otherScreenFrames: otherFrames,
+      wakeDistance: isAutoShowOnDragEnabled ? Self.rightEdgeExpandDistance : Self.rightEdgeWakeDistance
+    )
+    if !shelf.store.isEmpty, nearRightEdge {
+      shelf.activateEdgeDragReceptor(at: mouseLocation, playHaptic: false, expandExistingDrawer: true)
       shelf.updateExternalDragPointer(at: mouseLocation)
-    } else if isEdgeWakeEnabled {
-      if Self.isNearExposedRightEdge(
-        mouseLocation: mouseLocation,
-        screenFrame: activeScreen.frame,
-        otherScreenFrames: otherFrames
-      ) {
-        shelf.activateEdgeDragReceptor(at: mouseLocation)
-      } else if shelf.store.isEdgeWakePreviewing,
-                !shelf.store.isDropTargetHighlighted,
-                mouseLocation.x < activeScreen.frame.maxX - Self.rightEdgeRetractDistance {
-        shelf.endEdgeDragReceptorIfEmpty()
-      }
-      shelf.updateExternalDragPointer(at: mouseLocation)
+    } else if !isAutoShowOnDragEnabled, isEdgeWakeEnabled, nearRightEdge, !island.isVisible {
+      island.presentAtRightEdge(at: mouseLocation, playHaptic: true)
     }
   }
 

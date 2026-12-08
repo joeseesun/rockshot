@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 依赖 AppKit（NSPanel / NSHostingView / NSDraggingDestination / NSHapticFeedbackManager）、SwiftUI、
- *          DropShelfIngestor、QuickAccessPinShelfController、AnnotateManager、ComposerWindowController、
- *          AISendService、CloudShareService、AutomationFileTriggers、AppToastManager 与 L10n.SuperPin。
+ *          DropShelfIngestor、QuickAccessPinShelfController、DropShelfFloatingIslandController、AnnotateManager、
+ *          VideoEditorManager、ComposerWindowController、QuickAccessPinTextRecognizer、TranslationCardManager、
+ *          AppToastManager 与 L10n.SuperPin。
  * [OUTPUT]: 提供 DropzoneActionSlot、DropShelfMenuBarDropzoneLayout 与 DropShelfMenuBarDropzoneController.shared
- *           （Dropzone 风格菜单栏下拉投放面板：上半区主中转槽 + 下半区 5 个快捷动作格）。
- * [POS]: Features/QuickAccess/Managers 的顶部菜单栏 Dropzone 控制器。外部拖拽靠近或悬停菜单栏图标时滑出，
- *        通过单宿主坐标系分槽判定实现零延迟悬停高亮与原生松手投递。
+ *           （Dropzone 风格菜单栏下拉投放面板：上半区主寄存框 + 下半区 4 大核心动作：标注 / 拼图 / 翻译 / 压缩）。
+ * [POS]: Features/QuickAccess/Managers 的顶部菜单栏 Dropzone 控制器。外部拖拽接近菜单栏图标下方即提前滑出，
+ *        通过 NSWindow 左下角坐标分槽实现零延迟悬停高亮，寄存与压缩统一汇入圆角浮岛。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -18,16 +19,15 @@ import SwiftUI
 
 nonisolated enum DropzoneActionSlot: String, CaseIterable, Identifiable, Equatable, Sendable {
   case stash
-  case packZip
   case annotate
-  case bentoOrSlice
-  case sendToAI
-  case cloudOrAutomation
+  case collage
+  case translate
+  case compress
 
   var id: String { rawValue }
 
   static let quickActions: [DropzoneActionSlot] = [
-    .packZip, .annotate, .bentoOrSlice, .sendToAI, .cloudOrAutomation,
+    .annotate, .collage, .translate, .compress,
   ]
 }
 
@@ -62,7 +62,7 @@ nonisolated enum DropShelfMenuBarDropzoneLayout {
     let innerMaxX = contentSize.width - horizontalPadding
     guard windowPoint.x >= innerMinX, windowPoint.x <= innerMaxX else { return nil }
 
-    // NSWindow 左下原点：底部是 5 格快捷动作，顶部是主中转区
+    // NSWindow 左下原点：底部是 4 格核心动作（标注/拼图/翻译/压缩），顶部是主寄存框
     let actionZoneMinY = bottomPadding
     let actionZoneMaxY = contentSize.height - topPadding - mainZoneHeight - sectionSpacing
     let mainZoneMinY = contentSize.height - topPadding - mainZoneHeight
@@ -293,41 +293,49 @@ final class DropShelfMenuBarDropzoneController {
   // MARK: - 动作槽执行
 
   private func executeDrop(slot: DropzoneActionSlot, pasteboard: NSPasteboard, modifiers: NSEvent.ModifierFlags) -> Bool {
+    let dropAnchor = panel?.frame ?? CGRect(origin: NSEvent.mouseLocation, size: CGSize(width: 1, height: 1))
     defer { dismiss() }
     let shelf = QuickAccessPinShelfController.shared
+    let island = DropShelfFloatingIslandController.shared
     NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
 
     switch slot {
     case .stash:
-      return shelf.stashFromPasteboard(pasteboard, groupAsStack: modifiers.contains(.shift)) > 0
-
-    case .packZip:
-      guard let zipItem = shelf.stashPackedZipFromPasteboard(pasteboard) else {
-        AppToastManager.shared.show(message: L10n.SuperPin.dropzoneZipFailed, style: .warning)
-        return false
-      }
-      ClipboardHelper.copyFileURLs([zipItem.primaryURL])
-      AppToastManager.shared.show(message: L10n.SuperPin.dropzoneZipReady(zipItem.title), style: .info)
+      let added = shelf.stashFromPasteboardForFloatingIsland(
+        pasteboard,
+        groupAsStack: modifiers.contains(.shift)
+      )
+      guard !added.isEmpty else { return false }
+      island.presentStashedFromExternal(added)
       return true
 
     case .annotate:
-      let imageURLs = extractImageURLs(from: pasteboard)
-      guard !imageURLs.isEmpty else {
-        _ = shelf.stashFromPasteboard(pasteboard, groupAsStack: modifiers.contains(.shift))
-        AppToastManager.shared.show(message: L10n.SuperPin.dropzoneNeedImagesStashed, style: .info)
+      let ingested = shelf.ingestor.ingest(from: pasteboard, groupAsStack: false, isLocked: false)
+      let allURLs = ingested.flatMap(\.urls).filter { FileManager.default.fileExists(atPath: $0.path) }
+      let imageURLs = allURLs.filter { QuickAccessPinShelfItem.isImageURL($0) }
+      if !imageURLs.isEmpty {
+        if imageURLs.count == 1 {
+          AnnotateManager.shared.openAnnotation(url: imageURLs[0])
+        } else {
+          AnnotateManager.shared.openCombineImages(urls: imageURLs)
+        }
         return true
       }
-      if imageURLs.count == 1 {
-        AnnotateManager.shared.openAnnotation(url: imageURLs[0])
-      } else {
-        AnnotateManager.shared.openCombineImages(urls: imageURLs)
+      if allURLs.count == 1, QuickAccessPinShelfItem.isVideoURL(allURLs[0]) {
+        VideoEditorManager.shared.openEditor(for: allURLs[0])
+        return true
       }
+      guard !ingested.isEmpty else { return false }
+      shelf.store.appendStashedItems(ingested, autoSelectBatch: false)
+      island.presentStashedFromExternal(ingested)
+      AppToastManager.shared.show(message: L10n.SuperPin.dropzoneNeedImagesStashed, style: .info)
       return true
 
-    case .bentoOrSlice:
+    case .collage:
       let imageURLs = extractImageURLs(from: pasteboard)
       guard !imageURLs.isEmpty else {
-        _ = shelf.stashFromPasteboard(pasteboard, groupAsStack: modifiers.contains(.shift))
+        let added = shelf.stashFromPasteboardForFloatingIsland(pasteboard, groupAsStack: modifiers.contains(.shift))
+        if !added.isEmpty { island.presentStashedFromExternal(added) }
         AppToastManager.shared.show(message: L10n.SuperPin.dropzoneNeedImagesStashed, style: .info)
         return true
       }
@@ -338,55 +346,92 @@ final class DropShelfMenuBarDropzoneController {
       }
       return true
 
-    case .sendToAI:
-      let imageURLs = extractImageURLs(from: pasteboard)
-      if !imageURLs.isEmpty {
-        if let target = AISendService.installedTargets().first {
-          AISendService.sendImage(from: imageURLs, to: target)
-          return true
-        }
-        let paths = imageURLs.map { "@\($0.path)" }.joined(separator: " ")
-        ClipboardHelper.copyText(paths)
-        AppToastManager.shared.show(message: L10n.SuperPin.dropzoneCopiedAIPath, style: .info)
-        return true
-      }
-      let items = shelf.ingestor.ingest(from: pasteboard, groupAsStack: false, isLocked: shelf.store.defaultLockNewItems)
-      let allURLs = items.flatMap(\.urls)
-      guard !allURLs.isEmpty else { return false }
-      let paths = allURLs.map { "@\($0.path)" }.joined(separator: " ")
-      ClipboardHelper.copyText(paths)
-      AppToastManager.shared.show(message: L10n.SuperPin.dropzoneCopiedAIPath, style: .info)
-      return true
+    case .translate:
+      return handleTranslateDrop(pasteboard: pasteboard, anchorRect: dropAnchor)
 
-    case .cloudOrAutomation:
-      let supported = AutomationFileTriggers.fileURLs(from: pasteboard)
-      if modifiers.contains(.option), !supported.isEmpty {
-        AutomationFileTriggers.run(files: supported, invocation: .menuBarDrop)
-        return true
+    case .compress:
+      let staged = shelf.ingestor.ingest(from: pasteboard, groupAsStack: false, isLocked: shelf.store.defaultLockNewItems)
+      let urls = staged.flatMap(\.urls)
+      guard !urls.isEmpty,
+            let zipItem = shelf.ingestor.createZipItem(from: urls, isLocked: shelf.store.defaultLockNewItems) else {
+        for item in staged { shelf.ingestor.removeMaterializedDirectory(item.ownsMaterializedDirectory) }
+        AppToastManager.shared.show(message: L10n.SuperPin.dropzoneZipFailed, style: .warning)
+        return false
       }
-      let items = shelf.ingestor.ingest(from: pasteboard, groupAsStack: false, isLocked: shelf.store.defaultLockNewItems)
-      let urls = items.flatMap(\.urls)
-      guard !urls.isEmpty else { return false }
-      if CloudShareService.shared.isConfigured, let first = urls.first {
-        Task { @MainActor in
-          do {
-            let result = try await CloudShareService.shared.upload(fileURL: first)
-            ClipboardHelper.copyText(result.publicURL.absoluteString)
-            AppToastManager.shared.show(message: L10n.SuperPin.dropzoneUploadedLinkCopied, style: .info)
-          } catch {
-            _ = shelf.commitStashedItems(items)
-            AppToastManager.shared.show(message: error.localizedDescription, style: .warning)
-          }
-        }
-        return true
-      }
-      if !supported.isEmpty && !AutomationFileTriggers.eligibleAutomations(for: supported).isEmpty {
-        AutomationFileTriggers.run(files: supported, invocation: .menuBarDrop)
-        return true
-      }
-      _ = shelf.commitStashedItems(items)
+      for item in staged { shelf.ingestor.removeMaterializedDirectory(item.ownsMaterializedDirectory) }
+      shelf.store.appendStashedItems([zipItem], autoSelectBatch: false)
+      island.presentStashedFromExternal([zipItem])
+      ClipboardHelper.copyFileURLs([zipItem.primaryURL])
+      AppToastManager.shared.show(message: L10n.SuperPin.dropzoneZipReady(zipItem.title), style: .info)
       return true
     }
+  }
+
+  private static let translatableTextExtensions: Set<String> = [
+    "txt", "md", "markdown", "json", "yaml", "yml", "xml", "csv", "log", "srt", "vtt",
+    "swift", "py", "js", "ts", "tsx", "jsx", "html", "css", "sh", "toml", "ini",
+  ]
+
+  private func handleTranslateDrop(pasteboard: NSPasteboard, anchorRect: CGRect) -> Bool {
+    let shelf = QuickAccessPinShelfController.shared
+    let island = DropShelfFloatingIslandController.shared
+    let ingested = shelf.ingestor.ingest(from: pasteboard, groupAsStack: false, isLocked: false)
+    let urls = ingested.flatMap(\.urls).filter { FileManager.default.fileExists(atPath: $0.path) }
+
+    // 1. 图片翻译：按 Finder 顺序 OCR 识字后弹出 Bob 风格翻译卡片
+    let imageURLs = urls.filter { QuickAccessPinShelfItem.isImageURL($0) }
+    if !imageURLs.isEmpty {
+      let ownedDirs = ingested.compactMap(\.ownsMaterializedDirectory)
+      Task { @MainActor in
+        defer {
+          for dir in ownedDirs { shelf.ingestor.removeMaterializedDirectory(dir) }
+        }
+        var chunks: [String] = []
+        for url in imageURLs {
+          guard let image = NSImage(contentsOf: url) else { continue }
+          let recognized = await QuickAccessPinTextRecognizer.recognize(image: image)
+          let text = recognized.text.trimmingCharacters(in: .whitespacesAndNewlines)
+          if !text.isEmpty { chunks.append(text) }
+        }
+        let merged = chunks.joined(separator: "\n\n")
+        guard !merged.isEmpty else {
+          AppToastManager.shared.show(message: L10n.OCR.noTextFound, style: .warning, duration: 2.2, variant: .compact)
+          return
+        }
+        TranslationCardManager.shared.present(sourceText: merged, anchorRect: anchorRect)
+      }
+      return true
+    }
+
+    // 2. 纯文本文件或拖拽文字片段：直接弹出翻译卡片
+    let textURLs = urls.filter { Self.translatableTextExtensions.contains($0.pathExtension.lowercased()) }
+    if !textURLs.isEmpty {
+      let texts = textURLs.compactMap { url -> String? in
+        guard let content = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : String(trimmed.prefix(12_000))
+      }
+      for item in ingested { shelf.ingestor.removeMaterializedDirectory(item.ownsMaterializedDirectory) }
+      if !texts.isEmpty {
+        TranslationCardManager.shared.present(sourceText: texts.joined(separator: "\n\n"), anchorRect: anchorRect)
+        return true
+      }
+    }
+
+    if let rawText = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+       !rawText.isEmpty,
+       urls.isEmpty {
+      for item in ingested { shelf.ingestor.removeMaterializedDirectory(item.ownsMaterializedDirectory) }
+      TranslationCardManager.shared.present(sourceText: String(rawText.prefix(12_000)), anchorRect: anchorRect)
+      return true
+    }
+
+    // 3. 其他非图片/文本文件：兜底收入统一浮岛，不丢文件
+    guard !ingested.isEmpty else { return false }
+    shelf.store.appendStashedItems(ingested, autoSelectBatch: false)
+    island.presentStashedFromExternal(ingested)
+    AppToastManager.shared.show(message: L10n.SuperPin.dropzoneNeedImagesStashed, style: .info)
+    return true
   }
 
   private func extractImageURLs(from pasteboard: NSPasteboard) -> [URL] {
@@ -502,22 +547,37 @@ private struct DropShelfMenuBarDropzoneView: View {
   private func symbol(for slot: DropzoneActionSlot) -> String {
     switch slot {
     case .stash: return "tray.and.arrow.down.fill"
-    case .packZip: return "archivebox"
     case .annotate: return "pencil.and.outline"
-    case .bentoOrSlice: return "square.grid.2x2"
-    case .sendToAI: return "cpu"
-    case .cloudOrAutomation: return "icloud.and.arrow.up"
+    case .collage: return "square.grid.2x2"
+    case .translate: return "character.book.closed"
+    case .compress: return "archivebox"
     }
   }
 
   private func title(for slot: DropzoneActionSlot) -> String {
     switch slot {
-    case .stash: return L10n.SuperPin.dropzoneMainTitle
-    case .packZip: return "ZIP"
-    case .annotate: return L10n.SuperPin.dropzoneActionAnnotate
-    case .bentoOrSlice: return L10n.SuperPin.dropzoneActionBento
-    case .sendToAI: return L10n.SuperPin.dropzoneActionAI
-    case .cloudOrAutomation: return L10n.SuperPin.dropzoneActionCloud
+    case .stash:
+      return L10n.SuperPin.dropzoneMainTitle
+    case .annotate:
+      return L10n.SuperPin.dropzoneActionAnnotate
+    case .collage:
+      return L10n.string(
+        "quick-access.drop-shelf.dropzone-action-collage",
+        defaultValue: "Collage",
+        comment: "Menu bar Dropzone action tile for Bento collage / image composer"
+      )
+    case .translate:
+      return L10n.string(
+        "quick-access.drop-shelf.dropzone-action-translate",
+        defaultValue: "Translate",
+        comment: "Menu bar Dropzone action tile for translating dropped images or text"
+      )
+    case .compress:
+      return L10n.string(
+        "quick-access.drop-shelf.dropzone-action-compress",
+        defaultValue: "Compress",
+        comment: "Menu bar Dropzone action tile for packing dropped files into a ZIP archive"
+      )
     }
   }
 }

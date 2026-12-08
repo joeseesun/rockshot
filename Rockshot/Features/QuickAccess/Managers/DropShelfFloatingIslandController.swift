@@ -30,6 +30,23 @@ nonisolated enum DropShelfFloatingIslandLayout {
   private static let verticalPadding: CGFloat = 14
   private static let maxStashedHeight: CGFloat = 344
 
+  /// 贴近屏幕右侧留出干净边距弹出接收浮岛（拖动文件直出 / 右缘唤醒共用同一套浮岛样式）。
+  static func rightSideReceptorFrame(anchorY: CGFloat, visibleFrame: CGRect) -> CGRect {
+    rightSideFrame(anchorY: anchorY, size: receptorSize, visibleFrame: visibleFrame)
+  }
+
+  static func rightSideStashedFrame(anchorY: CGFloat, itemCount: Int, visibleFrame: CGRect) -> CGRect {
+    rightSideFrame(anchorY: anchorY, size: stashedSize(itemCount: itemCount), visibleFrame: visibleFrame)
+  }
+
+  private static func rightSideFrame(anchorY: CGFloat, size: CGSize, visibleFrame: CGRect) -> CGRect {
+    let x = max(visibleFrame.minX + screenMargin, visibleFrame.maxX - size.width - screenMargin)
+    let minY = visibleFrame.minY + screenMargin
+    let maxY = max(minY, visibleFrame.maxY - size.height - screenMargin)
+    let y = min(max(anchorY - size.height / 2, minY), maxY)
+    return CGRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
+  }
+
   /// 默认在光标右侧留出呼吸间隙弹出；若右侧贴边放不下，自动优雅翻至光标左侧。
   static func receptorFrame(beside point: CGPoint, visibleFrame: CGRect) -> CGRect {
     besideFrame(pointer: point, size: receptorSize, visibleFrame: visibleFrame)
@@ -207,9 +224,15 @@ final class DropShelfFloatingIslandController {
 
   let store = DropShelfFloatingIslandStore()
 
+  private enum ReceptorAnchorMode {
+    case besideCursor
+    case rightEdge
+  }
+
   private var panel: DropShelfFloatingIslandPanel?
   private var autoDockTimer: Timer?
   private var receptorPresentedAt: TimeInterval = 0
+  private var receptorAnchorMode: ReceptorAnchorMode = .besideCursor
   private var cancellables: Set<AnyCancellable> = []
 
   private init() {
@@ -223,8 +246,71 @@ final class DropShelfFloatingIslandController {
 
   var isVisible: Bool { panel != nil }
   var isShowingReceptor: Bool { panel != nil && store.phase == .receptor }
+  var isShowingBesideCursor: Bool { panel != nil && store.phase == .receptor && receptorAnchorMode == .besideCursor }
 
-  /// 晃两下或拖动按空格触发：在光标右侧留出呼吸间隙弹出磁吸接收圈（靠右边缘自动翻左），不挡视线。
+  /// 拖动文件即出 / 右缘唤醒：在屏幕右侧留边弹出与晃动完全一致的圆角浮岛；拖拽全程待命，松手未投入自动收起。
+  func presentAtRightEdge(at mouseLocation: NSPoint, playHaptic: Bool = false) {
+    cancelAutoDockTimer()
+    let screen = NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) }) ?? ScreenUtility.activeScreen()
+    let visibleFrame = screen.visibleFrame
+
+    // 浮岛里已有暂存文件时保持原位并置前，直接接受追加拖入，不打断用户已摆好的位置。
+    if let panel, store.phase == .stashed, !store.itemIDs.isEmpty {
+      panel.orderFrontRegardless()
+      return
+    }
+    // 已处于光标旁接收态时，不强制拉回右缘。
+    if isShowingBesideCursor { return }
+
+    store.phase = .receptor
+    store.isDropHovering = false
+    receptorAnchorMode = .rightEdge
+    receptorPresentedAt = ProcessInfo.processInfo.systemUptime
+    let frame = DropShelfFloatingIslandLayout.rightSideReceptorFrame(
+      anchorY: mouseLocation.y,
+      visibleFrame: visibleFrame
+    )
+    ensurePanel(frame: frame)
+    panel?.setFrame(frame, display: true)
+    panel?.orderFrontRegardless()
+    if playHaptic {
+      NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+  }
+
+  /// 外部渠道（如顶部 Dropzone「寄存框」「压缩」）收录新条目后，统一用同一套圆角浮岛呈现。
+  func presentStashedFromExternal(_ added: [QuickAccessPinShelfItem], near anchorPoint: CGPoint? = nil) {
+    guard !added.isEmpty else { return }
+    cancelAutoDockTimer()
+    let existing = Set(store.itemIDs)
+    let newIDs = added.map(\.id).filter { !existing.contains($0) }
+    if !newIDs.isEmpty {
+      store.itemIDs.insert(contentsOf: newIDs, at: 0)
+    }
+    store.phase = .stashed
+    store.isDropHovering = false
+    receptorAnchorMode = .rightEdge
+
+    if let panel {
+      resizePanelForStashedState()
+      panel.orderFrontRegardless()
+    } else {
+      let refPoint = anchorPoint ?? NSEvent.mouseLocation
+      let screen = NSScreen.screens.first(where: { $0.frame.contains(refPoint) }) ?? ScreenUtility.activeScreen()
+      let anchorY = anchorPoint?.y ?? screen.visibleFrame.midY
+      let frame = DropShelfFloatingIslandLayout.rightSideStashedFrame(
+        anchorY: anchorY,
+        itemCount: store.itemIDs.count,
+        visibleFrame: screen.visibleFrame
+      )
+      ensurePanel(frame: frame)
+      panel?.setFrame(frame, display: true)
+      panel?.orderFrontRegardless()
+    }
+    scheduleAutoDockIfEnabled()
+  }
+
+  /// 晃两下或拖动按空格触发：将同一个圆角浮岛顺手召唤至光标右侧 28pt 处（靠右边缘自动翻左），不挡视线。
   func presentReceptor(at mouseLocation: NSPoint) {
     cancelAutoDockTimer()
     let screen = NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) }) ?? ScreenUtility.activeScreen()
@@ -242,17 +328,19 @@ final class DropShelfFloatingIslandController {
       return
     }
 
+    let wasAlreadyVisible = (panel != nil)
     store.phase = .receptor
     store.isDropHovering = false
+    receptorAnchorMode = .besideCursor
     receptorPresentedAt = ProcessInfo.processInfo.systemUptime
     let frame = DropShelfFloatingIslandLayout.receptorFrame(beside: mouseLocation, visibleFrame: visibleFrame)
     ensurePanel(frame: frame)
-    panel?.setFrame(frame, display: true)
+    panel?.setFrame(frame, display: true, animate: wasAlreadyVisible)
     panel?.orderFrontRegardless()
     NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
   }
 
-  /// 拖拽进行中跟踪光标：进入接收圈即时高亮；初始宽限期过后若明显拖离，静默收起。
+  /// 拖拽进行中跟踪光标：进入接收圈即时高亮；仅光标旁唤起模式在宽限期过后明显拖离才自动收起。
   func updateDragPointer(at mouseLocation: NSPoint) {
     guard let panel, store.phase == .receptor else { return }
     let inside = panel.frame.contains(mouseLocation)
@@ -262,7 +350,7 @@ final class DropShelfFloatingIslandController {
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
       }
     }
-    guard !inside else { return }
+    guard !inside, receptorAnchorMode == .besideCursor else { return }
     // 刚在光标右侧弹出时留 0.9s 宽限，方便用户顺势滑入
     guard ProcessInfo.processInfo.systemUptime - receptorPresentedAt >= 0.9 else { return }
     if DropShelfFloatingIslandLayout.shouldDismissReceptor(mouseLocation: mouseLocation, panelFrame: panel.frame) {
