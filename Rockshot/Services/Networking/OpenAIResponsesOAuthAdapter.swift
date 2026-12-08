@@ -17,6 +17,13 @@ enum OpenAIResponsesOAuthAdapter {
 
     let text: String
     let toolCalls: [ToolCall]
+    let sawValidEvent: Bool
+
+    init(text: String, toolCalls: [ToolCall], sawValidEvent: Bool = true) {
+      self.text = text
+      self.toolCalls = toolCalls
+      self.sawValidEvent = sawValidEvent
+    }
   }
 
   nonisolated enum StreamParseError: Error, Equatable, Sendable {
@@ -153,7 +160,8 @@ enum OpenAIResponsesOAuthAdapter {
     let bodyText = String(decoding: data, as: UTF8.self)
     switch parseResponsesStream(bodyText) {
     case .success(let parsed):
-      if parsed.text.isEmpty && parsed.toolCalls.isEmpty {
+      // 合法的空完成（例如测试连接传入空白图）必须放行，由 OCR/翻译调用方按业务决定是否允许空文本。
+      if !parsed.sawValidEvent && parsed.text.isEmpty && parsed.toolCalls.isEmpty {
         throw RemoteOCRError.invalidResponse
       }
       return try encodeAsOpenAIChatResponseData(parsed)
@@ -268,9 +276,10 @@ enum OpenAIResponsesOAuthAdapter {
           } else if pType == "image_url", !isAssistant {
             if let imgDict = part["image_url"] as? [String: Any],
                let urlStr = imgDict["url"] as? String, !urlStr.isEmpty {
-              contentBlocks.append(["type": "input_image", "image_url": urlStr])
+              let detail = (imgDict["detail"] as? String) ?? "auto"
+              contentBlocks.append(["type": "input_image", "image_url": urlStr, "detail": detail])
             } else if let urlStr = part["image_url"] as? String, !urlStr.isEmpty {
-              contentBlocks.append(["type": "input_image", "image_url": urlStr])
+              contentBlocks.append(["type": "input_image", "image_url": urlStr, "detail": "auto"])
             }
           }
         }
@@ -317,6 +326,10 @@ enum OpenAIResponsesOAuthAdapter {
       ])
       instructions = ""
     }
+    // Codex Responses 端点要求非空 instructions（与 qiaomu-clipper 始终传入 system 提示词一致）
+    if instructions.isEmpty {
+      instructions = "You are a helpful assistant."
+    }
 
     var payload: [String: Any] = [
       "model": modelName,
@@ -357,6 +370,7 @@ enum OpenAIResponsesOAuthAdapter {
     var fallbackCompletedText = ""
     var toolCalls: [ParsedStreamOutput.ToolCall] = []
     var seenCallIDs = Set<String>()
+    var sawValidEvent = false
 
     for rawLine in body.components(separatedBy: .newlines) {
       let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -368,21 +382,52 @@ enum OpenAIResponsesOAuthAdapter {
       }
 
       switch event["type"] as? String {
+      case "response.created", "response.in_progress":
+        sawValidEvent = true
+
       case "response.output_text.delta":
+        sawValidEvent = true
         if let delta = event["delta"] as? String {
           deltaText += delta
         }
 
+      case "response.output_text.done":
+        sawValidEvent = true
+        if fallbackCompletedText.isEmpty, let text = event["text"] as? String {
+          fallbackCompletedText += text
+        }
+
+      case "response.content_part.done":
+        sawValidEvent = true
+        if fallbackCompletedText.isEmpty,
+           let part = event["part"] as? [String: Any],
+           let pType = part["type"] as? String,
+           (pType == "output_text" || pType == "text"),
+           let text = part["text"] as? String {
+          fallbackCompletedText += text
+        }
+
       case "response.output_item.done":
+        sawValidEvent = true
         if let item = event["item"] as? [String: Any] {
           collectOutputItem(item, intoCalls: &toolCalls, seenIDs: &seenCallIDs, fallbackText: &fallbackCompletedText)
         }
 
-      case "response.completed":
-        if let resp = event["response"] as? [String: Any],
-           let outputs = resp["output"] as? [[String: Any]] {
-          for item in outputs {
-            collectOutputItem(item, intoCalls: &toolCalls, seenIDs: &seenCallIDs, fallbackText: &fallbackCompletedText)
+      case "response.completed", "response.incomplete":
+        sawValidEvent = true
+        if let resp = event["response"] as? [String: Any] {
+          if (resp["status"] as? String) == "failed" {
+            let message = extractStreamErrorMessage(from: event)
+            return .failure(.streamFailed(message))
+          }
+          if let outputs = resp["output"] as? [[String: Any]] {
+            var completedFallback = ""
+            for item in outputs {
+              collectOutputItem(item, intoCalls: &toolCalls, seenIDs: &seenCallIDs, fallbackText: &completedFallback)
+            }
+            if fallbackCompletedText.isEmpty && !completedFallback.isEmpty {
+              fallbackCompletedText = completedFallback
+            }
           }
         }
 
@@ -395,8 +440,31 @@ enum OpenAIResponsesOAuthAdapter {
       }
     }
 
+    // 兼容部分代理或网关将 Responses SSE 合并为单段 JSON 返回的场景
+    if !sawValidEvent,
+       let root = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] {
+      if root["error"] != nil && !(root["error"] is NSNull) {
+        return .failure(.streamFailed(extractStreamErrorMessage(from: root)))
+      }
+      if let outputs = root["output"] as? [[String: Any]] {
+        sawValidEvent = true
+        for item in outputs {
+          collectOutputItem(item, intoCalls: &toolCalls, seenIDs: &seenCallIDs, fallbackText: &fallbackCompletedText)
+        }
+      }
+      if let outputText = root["output_text"] as? String {
+        sawValidEvent = true
+        if fallbackCompletedText.isEmpty {
+          fallbackCompletedText = outputText
+        }
+      }
+      if !sawValidEvent, (root["object"] as? String) == "response" || (root["status"] as? String) == "completed" {
+        sawValidEvent = true
+      }
+    }
+
     let finalText = deltaText.isEmpty ? fallbackCompletedText : deltaText
-    return .success(ParsedStreamOutput(text: finalText, toolCalls: toolCalls))
+    return .success(ParsedStreamOutput(text: finalText, toolCalls: toolCalls, sawValidEvent: sawValidEvent))
   }
 
   private nonisolated static func collectOutputItem(

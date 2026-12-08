@@ -368,6 +368,166 @@ final class DropShelfTests: XCTestCase {
   }
 
   // ==========================================================================
+  // MARK: - 7. 拖动晃两下检测、原地浮岛、菜单栏 Dropzone 与文件夹支持
+  // ==========================================================================
+
+  func testDragShakeDetectorTriggersOnHorizontalShakeAndRespectsCooldown() {
+    var detector = DragShakeDetector()
+    let points: [(CGFloat, CGFloat, TimeInterval)] = [
+      (500, 500, 0.00),
+      (545, 502, 0.06),
+      (495, 500, 0.12),
+      (548, 501, 0.18),
+      (492, 499, 0.24),
+    ]
+    var triggered = false
+    for (x, y, t) in points {
+      if detector.record(point: CGPoint(x: x, y: y), timestamp: t) {
+        triggered = true
+      }
+    }
+    XCTAssertTrue(triggered, "快速左右晃两下应触发中转浮岛")
+
+    // 冷却期内（< 1.0s）再次快速晃动不得重复触发
+    let cooldownPoints: [(CGFloat, CGFloat, TimeInterval)] = [
+      (500, 500, 0.40),
+      (550, 500, 0.46),
+      (495, 500, 0.52),
+      (555, 500, 0.58),
+      (490, 500, 0.64),
+    ]
+    var triggeredDuringCooldown = false
+    for (x, y, t) in cooldownPoints {
+      if detector.record(point: CGPoint(x: x, y: y), timestamp: t) {
+        triggeredDuringCooldown = true
+      }
+    }
+    XCTAssertFalse(triggeredDuringCooldown, "冷却期内不应重复触发")
+  }
+
+  func testDragShakeDetectorIgnoresStraightDragAndTinyJitter() {
+    var straight = DragShakeDetector()
+    for step in 0..<20 {
+      let fired = straight.record(
+        point: CGPoint(x: CGFloat(100 + step * 35), y: CGFloat(300 + step * 10)),
+        timestamp: Double(step) * 0.025
+      )
+      XCTAssertFalse(fired, "普通长距离直线拖动不应误触发晃动唤醒")
+    }
+
+    var jitter = DragShakeDetector()
+    for step in 0..<16 {
+      let x: CGFloat = step.isMultiple(of: 2) ? 500 : 508
+      let fired = jitter.record(point: CGPoint(x: x, y: 500), timestamp: Double(step) * 0.025)
+      XCTAssertFalse(fired, "小于最小折返幅度的微颤不应误触发")
+    }
+  }
+
+  func testMenuBarDropzoneGeometryAndSlotHitTesting() {
+    let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+    let visible = CGRect(x: 0, y: 0, width: 1512, height: 944)
+    let statusItemFrame = CGRect(x: 1180, y: 948, width: 26, height: 24)
+
+    XCTAssertTrue(
+      DropShelfEdgeWakeMonitor.isNearMenuBarDropzone(
+        mouseLocation: CGPoint(x: 1140, y: 960),
+        statusItemFrame: statusItemFrame,
+        screenFrame: screen
+      )
+    )
+    XCTAssertFalse(
+      DropShelfEdgeWakeMonitor.isNearMenuBarDropzone(
+        mouseLocation: CGPoint(x: 500, y: 960),
+        statusItemFrame: statusItemFrame,
+        screenFrame: screen
+      )
+    )
+    XCTAssertFalse(
+      DropShelfEdgeWakeMonitor.isNearMenuBarDropzone(
+        mouseLocation: CGPoint(x: 1190, y: 800),
+        statusItemFrame: statusItemFrame,
+        screenFrame: screen
+      )
+    )
+
+    let panelFrame = DropShelfMenuBarDropzoneLayout.panelFrame(
+      anchorRect: statusItemFrame,
+      screenFrame: screen,
+      visibleFrame: visible
+    )
+    XCTAssertTrue(visible.contains(panelFrame))
+
+    let size = panelFrame.size
+    // NSWindow 左下原点：上方命中主中转区，下方命中 5 个快捷动作格
+    XCTAssertEqual(
+      DropShelfMenuBarDropzoneLayout.slot(atWindowPoint: CGPoint(x: size.width / 2, y: size.height - 40), in: size),
+      .stash
+    )
+    XCTAssertEqual(
+      DropShelfMenuBarDropzoneLayout.slot(atWindowPoint: CGPoint(x: 32, y: 36), in: size),
+      .packZip
+    )
+    XCTAssertEqual(
+      DropShelfMenuBarDropzoneLayout.slot(atWindowPoint: CGPoint(x: size.width - 32, y: 36), in: size),
+      .cloudOrAutomation
+    )
+    XCTAssertNil(
+      DropShelfMenuBarDropzoneLayout.slot(atWindowPoint: CGPoint(x: -10, y: 36), in: size)
+    )
+  }
+
+  func testFloatingIslandSpawnsRightOfCursorFlipsNearEdgeAndSupportsFolderStashAndZip() throws {
+    let visible = CGRect(x: 0, y: 0, width: 1440, height: 870)
+
+    // 常规位置：应出现在光标右侧并保留间距，不遮挡正在拖动的文件
+    let pointer = CGPoint(x: 600, y: 450)
+    let rightSideFrame = DropShelfFloatingIslandLayout.receptorFrame(beside: pointer, visibleFrame: visible)
+    XCTAssertEqual(rightSideFrame.minX, pointer.x + DropShelfFloatingIslandLayout.cursorHorizontalGap)
+    XCTAssertEqual(rightSideFrame.midY, pointer.y, accuracy: 1)
+
+    // 紧贴屏幕右缘：自动翻转到光标左侧且不超出可见区
+    let nearRightPointer = CGPoint(x: 1380, y: 450)
+    let flippedLeftFrame = DropShelfFloatingIslandLayout.receptorFrame(beside: nearRightPointer, visibleFrame: visible)
+    XCTAssertLessThan(flippedLeftFrame.maxX, nearRightPointer.x)
+    XCTAssertTrue(visible.contains(flippedLeftFrame))
+
+    // 左下角边界裁剪与远距自动收起
+    let cornerFrame = DropShelfFloatingIslandLayout.receptorFrame(
+      centeredAt: CGPoint(x: 10, y: 10),
+      visibleFrame: visible
+    )
+    XCTAssertGreaterThanOrEqual(cornerFrame.minX, visible.minX + DropShelfFloatingIslandLayout.screenMargin)
+    XCTAssertGreaterThanOrEqual(cornerFrame.minY, visible.minY + DropShelfFloatingIslandLayout.screenMargin)
+    XCTAssertFalse(
+      DropShelfFloatingIslandLayout.shouldDismissReceptor(
+        mouseLocation: CGPoint(x: cornerFrame.maxX + 120, y: cornerFrame.midY),
+        panelFrame: cornerFrame
+      )
+    )
+    XCTAssertTrue(
+      DropShelfFloatingIslandLayout.shouldDismissReceptor(
+        mouseLocation: CGPoint(x: cornerFrame.maxX + DropShelfFloatingIslandLayout.dismissOutwardDistance + 10, y: cornerFrame.midY),
+        panelFrame: cornerFrame
+      )
+    )
+
+    // 文件夹入架与 ZIP 打包
+    let folder = tempRoot.appendingPathComponent("ProjectAssets", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let nestedFile = folder.appendingPathComponent("notes.txt")
+    try Data("hello folder".utf8).write(to: nestedFile)
+
+    let stashed = ingestor.ingestFileURLs([folder], groupAsStack: false, isLocked: false)
+    XCTAssertEqual(stashed.count, 1)
+    XCTAssertEqual(stashed[0].primaryURL.standardizedFileURL, folder.standardizedFileURL)
+    XCTAssertEqual(stashed[0].subtitle, L10n.SuperPin.shelfFolderSubtitle)
+
+    let zipItem = try XCTUnwrap(ingestor.createZipItem(from: [folder], isLocked: false))
+    XCTAssertEqual(zipItem.primaryURL.pathExtension.lowercased(), "zip")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: zipItem.primaryURL.path))
+  }
+
+  // ==========================================================================
   // MARK: - Helpers
   // ==========================================================================
 

@@ -130,23 +130,87 @@ final class AutomationServicesProvider: NSObject {
 
 // MARK: - Menu bar drop
 
-/// Drop target for the status item's window: accepts any stashed file, image, URL,
+/// 叠加在 NSStatusBarButton 上的透明拖放接收层：参与拖放命中测试，
+/// 点击事件透传给父按钮 NSStatusBarButton，彻底绕开 NSStatusBarWindow 系统 delegate 占用的坑。
+private final class StatusItemDropOverlayView: NSView {
+  weak var handler: AutomationStatusItemDropTarget?
+
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    autoresizingMask = [.width, .height]
+    registerForDraggedTypes(DropShelfIngestor.registeredDraggedTypes)
+  }
+
+  @available(*, unavailable)
+  required init?(coder _: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  override func mouseDown(with event: NSEvent) {
+    superview?.mouseDown(with: event)
+  }
+
+  override func rightMouseDown(with event: NSEvent) {
+    superview?.rightMouseDown(with: event)
+  }
+
+  override func otherMouseDown(with event: NSEvent) {
+    superview?.otherMouseDown(with: event)
+  }
+
+  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    handler?.draggingEntered(sender) ?? []
+  }
+
+  override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    handler?.draggingUpdated(sender) ?? []
+  }
+
+  override func draggingExited(_ sender: NSDraggingInfo?) {
+    handler?.draggingExited(sender)
+  }
+
+  override func draggingEnded(_ sender: NSDraggingInfo) {
+    handler?.draggingEnded(sender)
+  }
+
+  override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    handler?.performDragOperation(sender) ?? false
+  }
+}
+
+/// Drop target for the status item button: accepts any stashed file, folder, image, URL,
 /// or text into `QuickAccessPinShelfController` by default (⇧ groups multi-file drops
-/// into a Stack), or runs eligible Finder/menu-bar automations when ⌥ is held.
+/// into a Stack), pops open the Dropzone drawer on hover, or runs eligible automations with ⌥.
 @MainActor
 final class AutomationStatusItemDropTarget: NSObject, NSWindowDelegate, NSDraggingDestination {
   private weak var button: NSStatusBarButton?
+  private weak var overlayView: StatusItemDropOverlayView?
   private var cachedPasteboardChangeCount: Int?
   private var cachedCanAccept = false
 
-  /// Registers `button`'s window for Drop Shelf & automation drops. Safe to call again for a new status item.
+  /// Registers an overlay drop view on `button` (and window fallback). Safe to call repeatedly.
   func attach(to button: NSStatusBarButton) {
     self.button = button
-    guard let window = button.window else { return }
-    window.registerForDraggedTypes(DropShelfIngestor.registeredDraggedTypes)
-    if window.delegate == nil || window.delegate === self {
-      window.delegate = self
+    if let existing = overlayView, existing.superview === button {
+      existing.frame = button.bounds
+    } else {
+      overlayView?.removeFromSuperview()
+      let overlay = StatusItemDropOverlayView(frame: button.bounds)
+      overlay.handler = self
+      button.addSubview(overlay)
+      overlayView = overlay
     }
+    if let window = button.window {
+      window.registerForDraggedTypes(DropShelfIngestor.registeredDraggedTypes)
+      if window.delegate == nil || window.delegate === self {
+        window.delegate = self
+      }
+    }
+  }
+
+  private func statusButtonScreenFrame() -> CGRect? {
+    guard let button, let window = button.window else { return nil }
+    let inWindow = button.convert(button.bounds, to: nil)
+    return window.convertToScreen(inWindow)
   }
 
   private func canAccept(_ sender: NSDraggingInfo) -> Bool {
@@ -164,6 +228,10 @@ final class AutomationStatusItemDropTarget: NSObject, NSWindowDelegate, NSDraggi
   func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
     guard canAccept(sender) else { return [] }
     button?.highlight(true)
+    let dropzoneEnabled = UserDefaults.standard.object(forKey: PreferencesKeys.dropShelfMenuBarDropzoneEnabled) as? Bool ?? true
+    if dropzoneEnabled {
+      DropShelfMenuBarDropzoneController.shared.presentForExternalDrag(anchorRect: statusButtonScreenFrame())
+    }
     return .copy
   }
 
@@ -181,6 +249,7 @@ final class AutomationStatusItemDropTarget: NSObject, NSWindowDelegate, NSDraggi
 
   func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
     button?.highlight(false)
+    DropShelfMenuBarDropzoneController.shared.dismiss()
     let pasteboard = sender.draggingPasteboard
     let modifiers = NSEvent.modifierFlags
     if modifiers.contains(.option) {

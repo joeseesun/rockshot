@@ -60,4 +60,27 @@ final class OCRKeychainStoreTests: XCTestCase {
     XCTAssertNil(store.readKey(for: first))
     XCTAssertEqual(store.readKey(for: second), "sk-two")
   }
+
+  func testFallbackStoreAndAuthFailedRecoveryPolicy() throws {
+    XCTAssertTrue(OCRKeychainStore.shouldRecoverByDeleteAndReadd(for: errSecAuthFailed))
+    XCTAssertTrue(OCRKeychainStore.shouldFallbackToLocalFile(for: errSecAuthFailed))
+    XCTAssertTrue(OCRKeychainStore.shouldFallbackToLocalFile(for: errSecUserCanceled))
+    XCTAssertFalse(OCRKeychainStore.shouldFallbackToLocalFile(for: errSecParam))
+
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("RockshotOCRKeychainFallback-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+    let fallbackFile = tempDir.appendingPathComponent("ocr-credentials.json", isDirectory: false)
+    let isolatedStore = OCRKeychainStore(fallbackFileURL: fallbackFile)
+
+    let account = UUID().uuidString
+    XCTAssertTrue(isolatedStore.writeFallbackKey("oauth:test-payload", for: account))
+    XCTAssertEqual(isolatedStore.readFallbackKey(for: account), "oauth:test-payload")
+
+    let attrs = try FileManager.default.attributesOfItem(atPath: fallbackFile.path)
+    XCTAssertEqual((attrs[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+
+    isolatedStore.deleteFallbackKey(for: account)
+    XCTAssertNil(isolatedStore.readFallbackKey(for: account))
+  }
 }

@@ -2,8 +2,12 @@
 //  OCRKeychainStore.swift
 //  Rockshot
 //
-//  Local-only keychain access for custom OCR endpoint API keys.
-//
+/**
+ * [INPUT]: depends on Foundation, Security, and DiagnosticLogger
+ * [OUTPUT]: provides OCRKeychainStoring, OCRKeychainError, and OCRKeychainStore (data-protection keychain -> file-based keychain with ACL delete-and-readd recovery -> 0600 local fallback file on errSecAuthFailed/-25293)
+ * [POS]: local credential store in Services/Security for custom OCR/Translation/AI endpoint API keys and OAuth tokens
+ * [PROTOCOL]: Update this header on change, then check CLAUDE.md
+ */
 
 import Foundation
 import Security
@@ -30,29 +34,38 @@ enum OCRKeychainError: LocalizedError, Equatable {
   }
 }
 
-/// Keychain-backed API key store for custom OCR endpoints.
+/// Keychain-backed API key & OAuth token store for custom AI/OCR/Translation endpoints.
 ///
-/// Mirrors `CloudKeychainStore`: generic-password items in the data-protection
-/// keychain (`kSecAttrAccessibleWhenUnlocked`), falling back to the file-based
-/// keychain when the data-protection entitlement is unavailable (unsigned dev
-/// builds). Account = model UUID string.
+/// Storage hierarchy:
+/// 1. Data-protection keychain (`kSecAttrAccessibleWhenUnlocked`) when entitled.
+/// 2. File-based login keychain with stale-ACL delete-and-readd recovery (`-25293` / `-25299`).
+/// 3. Owner-only (`0600`) local app-private fallback file under Application Support when
+///    macOS Keychain refuses writes (`errSecAuthFailed`, `errSecUserCanceled`, `errSecInteractionNotAllowed`).
 nonisolated struct OCRKeychainStore: OCRKeychainStoring {
   private static let service = "ai.qiaomu.rockshot.ocr"
+  private static let fallbackLock = NSLock()
 
   private struct Location: Equatable {
     let usesDataProtection: Bool
   }
 
-  init() {}
+  private let fallbackFileURL: URL
+
+  init(fallbackFileURL: URL = OCRKeychainStore.defaultFallbackFileURL()) {
+    self.fallbackFileURL = fallbackFileURL
+  }
 
   func readKey(for modelID: UUID) -> String? {
-    for location in [Location(usesDataProtection: true), Location(usesDataProtection: false)] {
-      switch readValue(at: location, account: account(for: modelID)) {
-      case .success(let value):
-        return value
-      case .itemNotFound, .unavailable, .failed:
-        continue
-      }
+    let account = account(for: modelID)
+    if case .success(let value) = readValue(at: Location(usesDataProtection: true), account: account) {
+      return value
+    }
+    // 本地 0600 兜底文件仅在系统钥匙串写入失败时存在条目，优先于旧版文件钥匙串读取，防止陈旧 ACL 条目遮蔽新凭证。
+    if let fallbackValue = readFallbackKey(for: account) {
+      return fallbackValue
+    }
+    if case .success(let value) = readValue(at: Location(usesDataProtection: false), account: account) {
+      return value
     }
     return nil
   }
@@ -66,18 +79,21 @@ nonisolated struct OCRKeychainStore: OCRKeychainStoring {
     let dataProtectionLocation = Location(usesDataProtection: true)
     switch upsertValue(data, at: dataProtectionLocation, account: account) {
     case .success:
-      // Keep a single copy; drop any fallback-location duplicate.
       deleteValue(at: Location(usesDataProtection: false), account: account)
+      deleteFallbackKey(for: account)
       return
     case .unavailable:
       break
     case .failed(let status):
-      throw OCRKeychainError.saveFailed(status)
+      if !Self.shouldFallbackToLocalFile(for: status) {
+        throw OCRKeychainError.saveFailed(status)
+      }
     }
 
     let fileBasedLocation = Location(usesDataProtection: false)
     switch upsertValue(data, at: fileBasedLocation, account: account) {
     case .success:
+      deleteFallbackKey(for: account)
       DiagnosticLogger.shared.log(
         .warning,
         .ocr,
@@ -86,8 +102,27 @@ nonisolated struct OCRKeychainStore: OCRKeychainStoring {
       )
       return
     case .unavailable:
+      if writeFallbackKey(key, for: account) {
+        DiagnosticLogger.shared.log(
+          .warning,
+          .ocr,
+          "OCR credential stored in 0600 local fallback due unavailable keychain",
+          context: ["account": account]
+        )
+        return
+      }
       throw OCRKeychainError.saveFailed(errSecMissingEntitlement)
     case .failed(let status):
+      if Self.shouldFallbackToLocalFile(for: status), writeFallbackKey(key, for: account) {
+        deleteValue(at: fileBasedLocation, account: account)
+        DiagnosticLogger.shared.log(
+          .warning,
+          .ocr,
+          "OCR credential stored in 0600 local fallback after keychain write failed",
+          context: ["account": account, "status": "\(status)"]
+        )
+        return
+      }
       throw OCRKeychainError.saveFailed(status)
     }
   }
@@ -96,6 +131,7 @@ nonisolated struct OCRKeychainStore: OCRKeychainStoring {
     let account = account(for: modelID)
     deleteValue(at: Location(usesDataProtection: true), account: account)
     deleteValue(at: Location(usesDataProtection: false), account: account)
+    deleteFallbackKey(for: account)
   }
 
   // MARK: - Private
@@ -111,6 +147,30 @@ nonisolated struct OCRKeychainStore: OCRKeychainStoring {
     case success
     case unavailable
     case failed(OSStatus)
+  }
+
+  nonisolated static func shouldRecoverByDeleteAndReadd(for status: OSStatus) -> Bool {
+    status == errSecAuthFailed
+      || status == errSecInteractionNotAllowed
+      || status == errSecUserCanceled
+      || status == errSecDuplicateItem
+  }
+
+  nonisolated static func shouldFallbackToLocalFile(for status: OSStatus) -> Bool {
+    status == errSecAuthFailed
+      || status == errSecInteractionNotAllowed
+      || status == errSecUserCanceled
+      || status == errSecMissingEntitlement
+      || status == errSecDuplicateItem
+  }
+
+  nonisolated static func defaultFallbackFileURL() -> URL {
+    let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+      ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support", isDirectory: true)
+    return appSupport
+      .appendingPathComponent("Rockshot", isDirectory: true)
+      .appendingPathComponent("Secrets", isDirectory: true)
+      .appendingPathComponent("ocr-credentials.json", isDirectory: false)
   }
 
   private func account(for modelID: UUID) -> String {
@@ -176,13 +236,22 @@ nonisolated struct OCRKeychainStore: OCRKeychainStoring {
     if updateStatus == errSecMissingEntitlement {
       return .unavailable
     }
-    guard updateStatus == errSecItemNotFound else {
+
+    // 重签名/版本更新后旧版文件钥匙串条目 ACL 失效时，SecItemUpdate 会返回 -25293 (errSecAuthFailed)；
+    // 先删旧条目再重新 SecItemAdd，以当前签名重建 ACL。
+    if Self.shouldRecoverByDeleteAndReadd(for: updateStatus) {
+      SecItemDelete(matchQuery as CFDictionary)
+    } else if updateStatus != errSecItemNotFound {
       return .failed(updateStatus)
     }
 
     var addQuery = matchQuery
     attributes.forEach { addQuery[$0.key] = $0.value }
-    let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+    var addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+    if addStatus == errSecDuplicateItem {
+      SecItemDelete(matchQuery as CFDictionary)
+      addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+    }
     if addStatus == errSecMissingEntitlement {
       return .unavailable
     }
@@ -190,5 +259,60 @@ nonisolated struct OCRKeychainStore: OCRKeychainStoring {
       return .failed(addStatus)
     }
     return .success
+  }
+
+  // MARK: - 0600 Local Fallback Store
+
+  func readFallbackKey(for account: String) -> String? {
+    Self.fallbackLock.withLock {
+      loadFallbackDictionary()[account]
+    }
+  }
+
+  @discardableResult
+  func writeFallbackKey(_ value: String, for account: String) -> Bool {
+    Self.fallbackLock.withLock {
+      var dict = loadFallbackDictionary()
+      dict[account] = value
+      return persistFallbackDictionary(dict)
+    }
+  }
+
+  func deleteFallbackKey(for account: String) {
+    Self.fallbackLock.withLock {
+      var dict = loadFallbackDictionary()
+      guard dict.removeValue(forKey: account) != nil else { return }
+      if dict.isEmpty {
+        try? FileManager.default.removeItem(at: fallbackFileURL)
+      } else {
+        _ = persistFallbackDictionary(dict)
+      }
+    }
+  }
+
+  private func loadFallbackDictionary() -> [String: String] {
+    guard let data = try? Data(contentsOf: fallbackFileURL),
+          let dict = try? JSONDecoder().decode([String: String].self, from: data) else {
+      return [:]
+    }
+    return dict
+  }
+
+  private func persistFallbackDictionary(_ dict: [String: String]) -> Bool {
+    let fm = FileManager.default
+    let dir = fallbackFileURL.deletingLastPathComponent()
+    do {
+      try fm.createDirectory(
+        at: dir,
+        withIntermediateDirectories: true,
+        attributes: [.posixPermissions: 0o700]
+      )
+      let data = try JSONEncoder().encode(dict)
+      try data.write(to: fallbackFileURL, options: [.atomic])
+      try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fallbackFileURL.path)
+      return true
+    } catch {
+      return false
+    }
   }
 }

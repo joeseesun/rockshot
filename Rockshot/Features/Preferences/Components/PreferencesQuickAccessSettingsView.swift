@@ -24,6 +24,11 @@ struct QuickAccessSettingsView: View {
   @AppStorage(PreferencesKeys.quickAccessPlaySounds) private var playSounds = true
   @AppStorage(PreferencesKeys.quickAccessOpenInFinderAfterSave) private var openInFinderAfterSave = true
   @AppStorage(PreferencesKeys.quickAccessPinLiveTextEnabled) private var pinLiveTextEnabled = true
+  @AppStorage(PreferencesKeys.dropShelfShakeToWakeEnabled) private var dropShelfShakeToWakeEnabled = true
+  @AppStorage(PreferencesKeys.dropShelfSpaceToWakeEnabled) private var dropShelfSpaceToWakeEnabled = true
+  @AppStorage(PreferencesKeys.dropShelfMenuBarDropzoneEnabled) private var dropShelfMenuBarDropzoneEnabled = true
+  @AppStorage(PreferencesKeys.dropShelfEdgeWakeEnabled) private var dropShelfEdgeWakeEnabled = true
+  @AppStorage(PreferencesKeys.dropShelfIslandAutoDockEnabled) private var dropShelfIslandAutoDockEnabled = false
 
   @State private var positionIsLeft: Bool = false
 
@@ -32,6 +37,48 @@ struct QuickAccessSettingsView: View {
       QuickAccessActionCustomizationView(manager: manager)
 
       QuickAccessOptimizePresetsSection()
+
+      PrefSection(L10n.SuperPin.dropShelfSectionTitle) {
+        SettingRow(
+          title: L10n.SuperPin.dropShelfShakeSettingTitle,
+          description: L10n.SuperPin.dropShelfShakeSettingDescription
+        ) {
+          Toggle("", isOn: $dropShelfShakeToWakeEnabled)
+            .labelsHidden()
+        }
+
+        SettingRow(
+          title: L10n.SuperPin.dropShelfSpaceSettingTitle,
+          description: L10n.SuperPin.dropShelfSpaceSettingDescription
+        ) {
+          Toggle("", isOn: $dropShelfSpaceToWakeEnabled)
+            .labelsHidden()
+        }
+
+        SettingRow(
+          title: L10n.SuperPin.dropShelfMenuBarDropzoneTitle,
+          description: L10n.SuperPin.dropShelfMenuBarDropzoneDescription
+        ) {
+          Toggle("", isOn: $dropShelfMenuBarDropzoneEnabled)
+            .labelsHidden()
+        }
+
+        SettingRow(
+          title: L10n.SuperPin.dropShelfEdgeWakeTitle,
+          description: L10n.SuperPin.dropShelfEdgeWakeDescription
+        ) {
+          Toggle("", isOn: $dropShelfEdgeWakeEnabled)
+            .labelsHidden()
+        }
+
+        SettingRow(
+          title: L10n.SuperPin.dropShelfIslandAutoDockTitle,
+          description: L10n.SuperPin.dropShelfIslandAutoDockDescription
+        ) {
+          Toggle("", isOn: $dropShelfIslandAutoDockEnabled)
+            .labelsHidden()
+        }
+      }
 
       PrefSection(L10n.PreferencesQuickAccess.pinZoomSection) {
         // 原先是循环动画对比图；动画常驻渲染，换成分段选择。

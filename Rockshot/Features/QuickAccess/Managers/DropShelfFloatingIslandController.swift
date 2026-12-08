@@ -1,0 +1,450 @@
+/**
+ * [INPUT]: 依赖 AppKit（NSPanel / NSHostingView / NSDraggingDestination / NSHapticFeedbackManager）、Combine、
+ *          PreferencesKeys、DropShelfIngestor、QuickAccessPinShelfController 与 DropShelfFloatingIslandView。
+ * [OUTPUT]: 提供 DropShelfFloatingIslandLayout、DropShelfFloatingIslandStore 与 DropShelfFloatingIslandController.shared
+ *           （Dropover 式光标原地接收浮岛：晃两下/空格唤起 → 原地松手收录 → 便携浮岛拖出或一键收边归位右缘）。
+ * [POS]: Features/QuickAccess/Managers 的原地临时浮岛控制器。与 QuickAccessPinShelfController 共享同一套
+ *        store 单一事实源，避免数据分叉；未锁定条目拖出后同步清理，点「收边」无缝归位右侧统一中转架。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+
+import AppKit
+import Combine
+import Foundation
+import SwiftUI
+
+// MARK: - 浮岛纯几何布局
+
+nonisolated enum DropShelfFloatingIslandLayout {
+  static let receptorSize = CGSize(width: 176, height: 176)
+  static let stashedWidth: CGFloat = 264
+  static let screenMargin: CGFloat = 14
+  /// 与光标之间的水平呼吸间隙：贴近手边方便顺势滑入，但不盖住手头文件与视线。
+  static let cursorHorizontalGap: CGFloat = 28
+  static let dismissOutwardDistance: CGFloat = 180
+
+  private static let headerHeight: CGFloat = 38
+  private static let footerHeight: CGFloat = 42
+  private static let rowHeight: CGFloat = 56
+  private static let rowSpacing: CGFloat = 6
+  private static let verticalPadding: CGFloat = 14
+  private static let maxStashedHeight: CGFloat = 344
+
+  /// 默认在光标右侧留出呼吸间隙弹出；若右侧贴边放不下，自动优雅翻至光标左侧。
+  static func receptorFrame(beside point: CGPoint, visibleFrame: CGRect) -> CGRect {
+    besideFrame(pointer: point, size: receptorSize, visibleFrame: visibleFrame)
+  }
+
+  /// 兼容旧接口：转发到侧旁避让定位。
+  static func receptorFrame(centeredAt point: CGPoint, visibleFrame: CGRect) -> CGRect {
+    receptorFrame(beside: point, visibleFrame: visibleFrame)
+  }
+
+  static func stashedSize(itemCount: Int) -> CGSize {
+    let visibleCount = max(1, min(itemCount, 4))
+    let listHeight = CGFloat(visibleCount) * rowHeight
+      + CGFloat(max(visibleCount - 1, 0)) * rowSpacing
+      + verticalPadding
+    let height = min(max(headerHeight + listHeight + footerHeight, 176), maxStashedHeight)
+    return CGSize(width: stashedWidth, height: height.rounded())
+  }
+
+  static func stashedFrame(centeredAt point: CGPoint, itemCount: Int, visibleFrame: CGRect) -> CGRect {
+    clampedFrame(centeredAt: point, size: stashedSize(itemCount: itemCount), visibleFrame: visibleFrame)
+  }
+
+  static func stashedFrame(beside point: CGPoint, itemCount: Int, visibleFrame: CGRect) -> CGRect {
+    besideFrame(pointer: point, size: stashedSize(itemCount: itemCount), visibleFrame: visibleFrame)
+  }
+
+  static func besideFrame(pointer: CGPoint, size: CGSize, visibleFrame: CGRect) -> CGRect {
+    let minX = visibleFrame.minX + screenMargin
+    let maxX = max(minX, visibleFrame.maxX - size.width - screenMargin)
+    let rightCandidate = pointer.x + cursorHorizontalGap
+    let leftCandidate = pointer.x - cursorHorizontalGap - size.width
+    let chosenX: CGFloat
+    if rightCandidate <= maxX {
+      chosenX = rightCandidate
+    } else if leftCandidate >= minX {
+      chosenX = leftCandidate
+    } else {
+      chosenX = min(max(rightCandidate, minX), maxX)
+    }
+
+    let minY = visibleFrame.minY + screenMargin
+    let maxY = max(minY, visibleFrame.maxY - size.height - screenMargin)
+    let y = min(max(pointer.y - size.height / 2, minY), maxY)
+    return CGRect(x: chosenX.rounded(), y: y.rounded(), width: size.width, height: size.height)
+  }
+
+  static func clampedFrame(centeredAt point: CGPoint, size: CGSize, visibleFrame: CGRect) -> CGRect {
+    let minX = visibleFrame.minX + screenMargin
+    let maxX = max(minX, visibleFrame.maxX - size.width - screenMargin)
+    let minY = visibleFrame.minY + screenMargin
+    let maxY = max(minY, visibleFrame.maxY - size.height - screenMargin)
+    let x = min(max(point.x - size.width / 2, minX), maxX)
+    let y = min(max(point.y - size.height / 2, minY), maxY)
+    return CGRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
+  }
+
+  static func shouldDismissReceptor(mouseLocation: CGPoint, panelFrame: CGRect) -> Bool {
+    !panelFrame.insetBy(dx: -dismissOutwardDistance, dy: -dismissOutwardDistance).contains(mouseLocation)
+  }
+}
+
+// MARK: - 浮岛状态源
+
+enum DropShelfFloatingIslandPhase: Equatable {
+  case receptor
+  case stashed
+}
+
+@MainActor
+final class DropShelfFloatingIslandStore: ObservableObject {
+  @Published var phase: DropShelfFloatingIslandPhase = .receptor
+  @Published var itemIDs: [UUID] = []
+  @Published var isDropHovering: Bool = false
+  @Published var isDraggingOut: Bool = false
+}
+
+// MARK: - 原生非激活浮岛窗口与拖放宿主
+
+private final class DropShelfFloatingIslandPanel: NSPanel {
+  init(contentRect: NSRect) {
+    super.init(
+      contentRect: contentRect,
+      styleMask: [.borderless, .nonactivatingPanel],
+      backing: .buffered,
+      defer: false
+    )
+    isFloatingPanel = true
+    level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue - 2)
+    isOpaque = false
+    backgroundColor = .clear
+    hasShadow = true
+    isMovable = true
+    isMovableByWindowBackground = true
+    becomesKeyOnlyIfNeeded = true
+    hidesOnDeactivate = false
+    isReleasedWhenClosed = false
+    ignoresMouseEvents = false
+    collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+    animationBehavior = .utilityWindow
+    CaptureChromeWindowRegistry.configureAppWindow(self)
+  }
+
+  override var canBecomeKey: Bool { true }
+  override var canBecomeMain: Bool { false }
+}
+
+private final class DropShelfFloatingIslandHostingView<Content: View>: NSHostingView<Content> {
+  var canAcceptExternalDrop: ((NSPasteboard) -> Bool)?
+  var onDropHoverChanged: ((Bool) -> Void)?
+  var onPerformDrop: ((NSPasteboard, Bool) -> Bool)?
+
+  private var cachedChangeCount: Int?
+  private var cachedAccepted = false
+
+  required init(rootView: Content) {
+    super.init(rootView: rootView)
+    registerForDraggedTypes(DropShelfIngestor.registeredDraggedTypes)
+  }
+
+  @available(*, unavailable)
+  required init?(coder _: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
+
+  private func canAccept(_ pasteboard: NSPasteboard) -> Bool {
+    if cachedChangeCount == pasteboard.changeCount { return cachedAccepted }
+    let accepted = canAcceptExternalDrop?(pasteboard) == true
+    cachedChangeCount = pasteboard.changeCount
+    cachedAccepted = accepted
+    return accepted
+  }
+
+  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    cachedChangeCount = nil
+    guard canAccept(sender.draggingPasteboard) else {
+      onDropHoverChanged?(false)
+      return []
+    }
+    onDropHoverChanged?(true)
+    return .copy
+  }
+
+  override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    guard canAccept(sender.draggingPasteboard) else {
+      onDropHoverChanged?(false)
+      return []
+    }
+    onDropHoverChanged?(true)
+    return .copy
+  }
+
+  override func draggingExited(_: NSDraggingInfo?) {
+    onDropHoverChanged?(false)
+  }
+
+  override func draggingEnded(_: NSDraggingInfo) {
+    cachedChangeCount = nil
+    onDropHoverChanged?(false)
+  }
+
+  override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    cachedChangeCount = nil
+    onDropHoverChanged?(false)
+    guard canAcceptExternalDrop?(sender.draggingPasteboard) == true else { return false }
+    return onPerformDrop?(sender.draggingPasteboard, NSEvent.modifierFlags.contains(.shift)) ?? false
+  }
+}
+
+// MARK: - 原地浮岛控制器
+
+@MainActor
+final class DropShelfFloatingIslandController {
+  static let shared = DropShelfFloatingIslandController()
+
+  let store = DropShelfFloatingIslandStore()
+
+  private var panel: DropShelfFloatingIslandPanel?
+  private var autoDockTimer: Timer?
+  private var receptorPresentedAt: TimeInterval = 0
+  private var cancellables: Set<AnyCancellable> = []
+
+  private init() {
+    QuickAccessPinShelfController.shared.store.$items
+      .receive(on: RunLoop.main)
+      .sink { [weak self] shelfItems in
+        self?.reconcileWithShelfStore(shelfItems)
+      }
+      .store(in: &cancellables)
+  }
+
+  var isVisible: Bool { panel != nil }
+  var isShowingReceptor: Bool { panel != nil && store.phase == .receptor }
+
+  /// 晃两下或拖动按空格触发：在光标右侧留出呼吸间隙弹出磁吸接收圈（靠右边缘自动翻左），不挡视线。
+  func presentReceptor(at mouseLocation: NSPoint) {
+    cancelAutoDockTimer()
+    let screen = NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) }) ?? ScreenUtility.activeScreen()
+    let visibleFrame = screen.visibleFrame
+
+    if let panel, store.phase == .stashed, !store.itemIDs.isEmpty {
+      let target = DropShelfFloatingIslandLayout.stashedFrame(
+        beside: mouseLocation,
+        itemCount: store.itemIDs.count,
+        visibleFrame: visibleFrame
+      )
+      panel.setFrame(target, display: true, animate: true)
+      panel.orderFrontRegardless()
+      NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+      return
+    }
+
+    store.phase = .receptor
+    store.isDropHovering = false
+    receptorPresentedAt = ProcessInfo.processInfo.systemUptime
+    let frame = DropShelfFloatingIslandLayout.receptorFrame(beside: mouseLocation, visibleFrame: visibleFrame)
+    ensurePanel(frame: frame)
+    panel?.setFrame(frame, display: true)
+    panel?.orderFrontRegardless()
+    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+  }
+
+  /// 拖拽进行中跟踪光标：进入接收圈即时高亮；初始宽限期过后若明显拖离，静默收起。
+  func updateDragPointer(at mouseLocation: NSPoint) {
+    guard let panel, store.phase == .receptor else { return }
+    let inside = panel.frame.contains(mouseLocation)
+    if store.isDropHovering != inside {
+      store.isDropHovering = inside
+      if inside {
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+      }
+    }
+    guard !inside else { return }
+    // 刚在光标右侧弹出时留 0.9s 宽限，方便用户顺势滑入
+    guard ProcessInfo.processInfo.systemUptime - receptorPresentedAt >= 0.9 else { return }
+    if DropShelfFloatingIslandLayout.shouldDismissReceptor(mouseLocation: mouseLocation, panelFrame: panel.frame) {
+      dismiss()
+    }
+  }
+
+  /// 外部拖拽松手收尾：若仍是空接收圈（未命中落点），立刻收起。
+  func handleExternalDragEnded() {
+    store.isDropHovering = false
+    if store.phase == .receptor && store.itemIDs.isEmpty {
+      dismiss()
+    }
+  }
+
+  /// 一键收边：将浮岛条目无缝归入右侧统一中转架并关闭浮岛。
+  func dockToRightShelf() {
+    cancelAutoDockTimer()
+    let center = panel.map { NSPoint(x: $0.frame.midX, y: $0.frame.midY) }
+    let screen = center.flatMap { pt in NSScreen.screens.first(where: { $0.frame.contains(pt) }) }
+      ?? ScreenUtility.activeScreen()
+    dismiss(removeItemsFromShelf: false)
+    QuickAccessPinShelfController.shared.dockFromFloatingIsland(preferredScreen: screen, anchorY: center?.y)
+  }
+
+  /// 关闭浮岛；可选同时清除岛内未锁定条目。
+  func dismiss(removeItemsFromShelf: Bool = false) {
+    cancelAutoDockTimer()
+    let idsToClear = store.itemIDs
+    store.itemIDs = []
+    store.isDropHovering = false
+    store.isDraggingOut = false
+    store.phase = .receptor
+    panel?.close()
+    panel = nil
+
+    if removeItemsFromShelf && !idsToClear.isEmpty {
+      let shelf = QuickAccessPinShelfController.shared
+      for id in idsToClear {
+        if let item = shelf.store.items.first(where: { $0.id == id }), !item.isLocked {
+          shelf.closeItem(id: id)
+        }
+      }
+    }
+  }
+
+  // MARK: - 内部数据与窗口协同
+
+  private func handleDrop(pasteboard: NSPasteboard, groupAsStack: Bool) -> Bool {
+    let shelf = QuickAccessPinShelfController.shared
+    let added = shelf.stashFromPasteboardForFloatingIsland(pasteboard, groupAsStack: groupAsStack)
+    guard !added.isEmpty else { return false }
+
+    let existing = Set(store.itemIDs)
+    for item in added where !existing.contains(item.id) {
+      store.itemIDs.insert(item.id, at: 0)
+    }
+    store.phase = .stashed
+    store.isDropHovering = false
+
+    resizePanelForStashedState()
+    NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+    scheduleAutoDockIfEnabled()
+    return true
+  }
+
+  private func resizePanelForStashedState() {
+    guard let panel else { return }
+    let center = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
+    let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? ScreenUtility.activeScreen()
+    let target = DropShelfFloatingIslandLayout.stashedFrame(
+      centeredAt: center,
+      itemCount: store.itemIDs.count,
+      visibleFrame: screen.visibleFrame
+    )
+    panel.setFrame(target, display: true, animate: true)
+    panel.orderFrontRegardless()
+  }
+
+  private func reconcileWithShelfStore(_ shelfItems: [QuickAccessPinShelfItem]) {
+    guard panel != nil, store.phase == .stashed else { return }
+    let liveIDs = Set(shelfItems.map(\.id))
+    let filtered = store.itemIDs.filter { liveIDs.contains($0) }
+    if filtered != store.itemIDs {
+      store.itemIDs = filtered
+    }
+    if filtered.isEmpty {
+      dismiss()
+    } else {
+      resizePanelForStashedState()
+    }
+  }
+
+  private func scheduleAutoDockIfEnabled() {
+    cancelAutoDockTimer()
+    let autoDock = UserDefaults.standard.bool(forKey: PreferencesKeys.dropShelfIslandAutoDockEnabled)
+    guard autoDock else { return }
+    let timer = Timer(timeInterval: 2.0, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self, let panel = self.panel else { return }
+        self.autoDockTimer = nil
+        if self.store.isDraggingOut || self.store.isDropHovering { return }
+        if panel.frame.insetBy(dx: -12, dy: -12).contains(NSEvent.mouseLocation) {
+          self.scheduleAutoDockIfEnabled()
+          return
+        }
+        self.dockToRightShelf()
+      }
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    autoDockTimer = timer
+  }
+
+  private func cancelAutoDockTimer() {
+    autoDockTimer?.invalidate()
+    autoDockTimer = nil
+  }
+
+  private func ensurePanel(frame: CGRect) {
+    if panel != nil { return }
+    let window = DropShelfFloatingIslandPanel(contentRect: frame)
+    let view = DropShelfFloatingIslandView(
+      islandStore: store,
+      shelfStore: QuickAccessPinShelfController.shared.store,
+      onDockToRight: { [weak self] in self?.dockToRightShelf() },
+      onDismiss: { [weak self] in self?.dismiss(removeItemsFromShelf: true) },
+      onToggleLockAll: { [weak self] in self?.toggleLockForIslandItems() },
+      onPackZip: { [weak self] in self?.packIslandItemsAsZip() },
+      onRemoveItem: { id in QuickAccessPinShelfController.shared.closeItem(id: id) },
+      onOpenItem: { item in QuickAccessPinShelfController.shared.openItemInEditor(item: item) },
+      onCopyItem: { item in QuickAccessPinShelfController.shared.copyToClipboard(item: item) },
+      onRevealItem: { item in QuickAccessPinShelfController.shared.revealInFinder(item: item) },
+      onPrepareDragPayload: { items in QuickAccessPinShelfController.shared.prepareNativeDragPayload(for: items) },
+      onDragOutCompleted: { [weak self] items, succeeded in
+        self?.store.isDraggingOut = false
+        QuickAccessPinShelfController.shared.handleDragOutCompleted(items: items, succeeded: succeeded)
+      }
+    )
+    let hosting = DropShelfFloatingIslandHostingView(rootView: view)
+    hosting.canAcceptExternalDrop = { [weak self] pb in
+      guard let self, !self.store.isDraggingOut, !QuickAccessPinShelfController.shared.store.isDraggingOut else {
+        return false
+      }
+      return DropShelfIngestor.canAccept(pasteboard: pb)
+    }
+    hosting.onDropHoverChanged = { [weak self] hovering in
+      guard let self else { return }
+      if self.store.isDropHovering != hovering { self.store.isDropHovering = hovering }
+      if hovering { self.cancelAutoDockTimer() }
+    }
+    hosting.onPerformDrop = { [weak self] pb, stack in
+      self?.handleDrop(pasteboard: pb, groupAsStack: stack) ?? false
+    }
+    hosting.sizingOptions = []
+    hosting.frame = NSRect(origin: .zero, size: frame.size)
+    hosting.autoresizingMask = [.width, .height]
+    window.contentView = hosting
+    panel = window
+  }
+
+  private func islandItems() -> [QuickAccessPinShelfItem] {
+    let byID = Dictionary(uniqueKeysWithValues: QuickAccessPinShelfController.shared.store.items.map { ($0.id, $0) })
+    return store.itemIDs.compactMap { byID[$0] }
+  }
+
+  private func toggleLockForIslandItems() {
+    let items = islandItems()
+    guard !items.isEmpty else { return }
+    let shouldLock = items.contains { !$0.isLocked }
+    for item in items where item.isLocked != shouldLock {
+      QuickAccessPinShelfController.shared.toggleLock(id: item.id, applyToAll: false)
+    }
+  }
+
+  private func packIslandItemsAsZip() {
+    let items = islandItems()
+    guard !items.isEmpty else { return }
+    let shelf = QuickAccessPinShelfController.shared
+    let urls = items.flatMap(\.urls)
+    guard let zipItem = shelf.ingestor.createZipItem(from: urls, isLocked: shelf.store.defaultLockNewItems) else { return }
+    shelf.store.appendStashedItems([zipItem], autoSelectBatch: false)
+    store.itemIDs.insert(zipItem.id, at: 0)
+    resizePanelForStashedState()
+  }
+}

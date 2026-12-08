@@ -39,7 +39,7 @@ struct QuickAccessPinShelfView: View {
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  private var shelfSpring: Animation { .spring(response: 0.34, dampingFraction: 0.86, blendDuration: 0) }
+  private var shelfSpring: Animation { .spring(response: 0.28, dampingFraction: 0.90, blendDuration: 0) }
   private var collapsedSize: CGSize { QuickAccessPinShelfLayout.collapsedSize(itemCount: store.count) }
 
   var body: some View {
@@ -112,7 +112,12 @@ struct QuickAccessPinShelfView: View {
       )
     )
     .clipShape(shape)
-    .shadow(color: highlighted ? Color.accentColor.opacity(0.32) : Color.black.opacity(0.22), radius: highlighted ? 16 : 12, x: -3, y: 4)
+    .shadow(
+      color: highlighted ? Color.accentColor.opacity(0.20) : Color.black.opacity(0.11),
+      radius: highlighted ? 9 : 6,
+      x: -1,
+      y: 2
+    )
   }
 
   // MARK: - 收起态：右侧磁吸叠卡胶囊
@@ -154,7 +159,7 @@ struct QuickAccessPinShelfView: View {
       .background(shape.fill(highlighted ? Color.accentColor.opacity(0.16) : Color(nsColor: .windowBackgroundColor).opacity(0.32)))
       .overlay(shape.strokeBorder(highlighted ? Color.accentColor : Color.primary.opacity(0.14), lineWidth: highlighted ? 2 : 0.75))
       .clipShape(shape)
-      .shadow(color: Color.black.opacity(0.22), radius: 12, x: -3, y: 4)
+      .shadow(color: Color.black.opacity(0.11), radius: 6, x: -1, y: 2)
       .contentShape(shape)
     }
     .buttonStyle(.plain)
@@ -238,7 +243,7 @@ struct QuickAccessPinShelfView: View {
     .background(shape.fill(Color(nsColor: .windowBackgroundColor).opacity(0.45)))
     .overlay(shape.strokeBorder(highlighted ? Color.accentColor : Color.primary.opacity(0.13), lineWidth: highlighted ? 2 : 0.75))
     .clipShape(shape)
-    .shadow(color: Color.black.opacity(0.24), radius: 20, x: -4, y: 8)
+    .shadow(color: Color.black.opacity(0.10), radius: 8, x: -1, y: 3)
   }
 
   private var headerBar: some View {
@@ -365,18 +370,17 @@ private struct PinShelfBatchDragHandle: View {
 
   var body: some View {
     let shape = Capsule(style: .continuous)
-    ZStack {
-      HStack(spacing: 4) {
-        Image(systemName: "hand.draw").font(.system(size: 10.5, weight: .semibold))
-        Text(L10n.SuperPin.shelfDragOutCount(count))
-          .font(.system(size: 11, weight: .semibold)).monospacedDigit().lineLimit(1)
-      }
-      .foregroundStyle(.primary.opacity(isHovering ? 1 : 0.82))
-      .padding(.horizontal, 10)
-      .frame(height: 28)
-      .background(shape.fill(Color.primary.opacity(isHovering ? 0.12 : 0.06)))
-      .overlay(shape.strokeBorder(Color.primary.opacity(0.11), lineWidth: 0.75))
-
+    HStack(spacing: 4) {
+      Image(systemName: "hand.draw").font(.system(size: 10.5, weight: .semibold))
+      Text(L10n.SuperPin.shelfDragOutCount(count))
+        .font(.system(size: 11, weight: .semibold)).monospacedDigit().lineLimit(1)
+    }
+    .foregroundStyle(.primary.opacity(isHovering ? 1 : 0.82))
+    .padding(.horizontal, 10)
+    .frame(height: 28)
+    .background(shape.fill(Color.primary.opacity(isHovering ? 0.12 : 0.06)))
+    .overlay(shape.strokeBorder(Color.primary.opacity(0.11), lineWidth: 0.75))
+    .overlay {
       NativeFileDragSourceView(
         payloadProvider: {
           let snapshot = itemsProvider()

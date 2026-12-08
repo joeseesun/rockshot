@@ -144,11 +144,11 @@ nonisolated enum QuickAccessPinShelfLayout {
   static let expandedWidth: CGFloat = 272
   static let expandedRightInset: CGFloat = 12
   static let edgeWakeReceptorSize = CGSize(width: 76, height: 152)
-  static let shadowLeadingMargin: CGFloat = 26
-  static let shadowVerticalMargin: CGFloat = 20
+  static let shadowLeadingMargin: CGFloat = 14
+  static let shadowVerticalMargin: CGFloat = 12
   static let screenVerticalMargin: CGFloat = 14
   static let rightSnapTolerance: CGFloat = 12
-  static let hoverExitHysteresis: CGFloat = 16
+  static let hoverExitHysteresis: CGFloat = 24
 
   private static let headerHeight: CGFloat = 42
   private static let footerHeight: CGFloat = 48

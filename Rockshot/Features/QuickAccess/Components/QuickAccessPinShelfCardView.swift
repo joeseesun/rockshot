@@ -1,8 +1,9 @@
 /**
  * [INPUT]: 依赖 QuickAccessPinShelfModels、NativeFileDragSourceView、ShelfDragSessionBox 与 L10n.SuperPin。
- * [OUTPUT]: 提供 QuickAccessPinShelfCardView（统一中转架单卡视图，覆盖视觉画面卡与文档/文件夹/压缩包磨砂卡、常驻锁定状态徽章与全功能右键菜单）。
+ * [OUTPUT]: 提供 QuickAccessPinShelfCardView（统一中转架单卡视图，覆盖视觉画面卡与文档/文件夹/压缩包磨砂卡、原生首击按钮、常驻锁定状态徽章与原生 NSMenu 右键菜单）。
  * [POS]: Features/QuickAccess/Components 的中转架卡片组件。固定 106pt 高度、所有操作槽位常驻占位仅切换 opacity 与色调，
- *        通过 NativeFileDragSourceView 的 flipped excludedHitRects 精确避让角标按钮热区，彻底消除悬停跳动。
+ *        采用 .overlay 挂载 NativeFileDragSourceView + 原生 NSMenu（移除会与拖拽冲突的 SwiftUI .contextMenu），
+ *        右上角移除/锁定按钮附带 acceptsFirstMouse 原生点击层，确保非激活浮窗下首击即删、按住即拖出。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -44,43 +45,45 @@ struct QuickAccessPinShelfCardView: View {
     let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
     ZStack {
-      if item.isVisualPreview {
-        visualPreviewSurface(shape: shape)
-      } else {
-        documentCardSurface(shape: shape)
-      }
-
-      NativeFileDragSourceView(
-        payloadProvider: {
-          let snapshot = dragItemsProvider()
-          dragBox.items = snapshot
-          return onPrepareDragPayload(snapshot)
-        },
-        cursor: .pointingHand,
-        excludedHitRects: { bounds in
-          [
-            CGRect(x: 0, y: 0, width: 38, height: 38),
-            CGRect(x: max(0, bounds.width - 96), y: 0, width: 96, height: 38),
-          ]
-        },
-        onTap: { modifiers, clickCount in
-          if clickCount >= 2 {
-            if item.isTuckedPin {
-              onRestore()
-            } else {
-              onOpenItem()
+      cardSurface(shape: shape)
+        .overlay {
+          NativeFileDragSourceView(
+            payloadProvider: {
+              let snapshot = dragItemsProvider()
+              dragBox.items = snapshot
+              return onPrepareDragPayload(snapshot)
+            },
+            cursor: .openHand,
+            excludedHitRects: { bounds in
+              var rects: [CGRect] = [
+                // 右上角 3 枚操作钮（锁定 / Finder 或还原 / x 移出）始终留出直通热区，绝不被拖拽层遮挡
+                CGRect(x: max(0, bounds.width - 94), y: 0, width: 94, height: 36),
+              ]
+              if showsSelectRing {
+                rects.append(CGRect(x: 0, y: 0, width: 36, height: 36))
+              }
+              return rects
+            },
+            contextMenuProvider: { buildNativeContextMenu() },
+            onTap: { modifiers, clickCount in
+              if clickCount >= 2 {
+                if item.isTuckedPin {
+                  onRestore()
+                } else {
+                  onOpenItem()
+                }
+              } else {
+                onToggleSelect(modifiers.contains(.shift))
+              }
+            },
+            onDragWillBegin: onDragWillBegin,
+            onDragDidEnd: { succeeded, _ in
+              let snapshot = dragBox.items
+              dragBox.items = []
+              onDragOutCompleted(snapshot, succeeded)
             }
-          } else {
-            onToggleSelect(modifiers.contains(.shift))
-          }
-        },
-        onDragWillBegin: onDragWillBegin,
-        onDragDidEnd: { succeeded, _ in
-          let snapshot = dragBox.items
-          dragBox.items = []
-          onDragOutCompleted(snapshot, succeeded)
+          )
         }
-      )
 
       overlayChrome
     }
@@ -94,10 +97,18 @@ struct QuickAccessPinShelfCardView: View {
       )
     )
     .clipShape(shape)
-    .contextMenu { cardContextMenu }
     .animation(.easeOut(duration: 0.12), value: isHovering)
     .animation(.easeOut(duration: 0.12), value: isSelected)
     .alwaysHover { isHovering = $0 }
+  }
+
+  @ViewBuilder
+  private func cardSurface(shape: RoundedRectangle) -> some View {
+    if item.isVisualPreview {
+      visualPreviewSurface(shape: shape)
+    } else {
+      documentCardSurface(shape: shape)
+    }
   }
 
   // ==========================================================================
@@ -122,10 +133,11 @@ struct QuickAccessPinShelfCardView: View {
           .interpolation(.high)
           .aspectRatio(contentMode: .fit)
           .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-          .shadow(color: .black.opacity(0.24), radius: 6, y: 2)
+          .shadow(color: .black.opacity(0.18), radius: 4, y: 1.5)
           .padding(.horizontal, 10)
           .padding(.vertical, 8)
       }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
       .clipShape(shape)
   }
 
@@ -185,7 +197,7 @@ struct QuickAccessPinShelfCardView: View {
   }
 
   // ==========================================================================
-  // MARK: - 四角固定槽位浮层（零悬停抖动）
+  // MARK: - 四角固定槽位浮层（零悬停抖动 + 首击必响应）
   // ==========================================================================
 
   private var overlayChrome: some View {
@@ -204,30 +216,32 @@ struct QuickAccessPinShelfCardView: View {
           .opacity(showsLockButton ? 1 : 0)
           .allowsHitTesting(showsLockButton)
 
-          Group {
-            if item.isTuckedPin {
-              ShelfCardCircleButton(
-                systemName: "arrow.up.left",
-                help: L10n.SuperPin.shelfRestoreSingle,
-                action: onRestore
-              )
-            } else {
-              ShelfCardCircleButton(
-                systemName: "folder",
-                help: L10n.SuperPin.shelfRevealInFinder,
-                action: onRevealInFinder
-              )
-            }
-
+          if item.isTuckedPin {
             ShelfCardCircleButton(
-              systemName: "xmark",
-              help: item.isTuckedPin ? L10n.PreferencesQuickAccess.unpinAction : L10n.SuperPin.shelfRemoveItem,
-              tint: .destructive,
-              action: onClose
+              systemName: "arrow.up.left",
+              help: L10n.SuperPin.shelfRestoreSingle,
+              action: onRestore
             )
+            .opacity(isHovering ? 1 : 0)
+            .allowsHitTesting(isHovering)
+          } else {
+            ShelfCardCircleButton(
+              systemName: "folder",
+              help: L10n.SuperPin.shelfRevealInFinder,
+              action: onRevealInFinder
+            )
+            .opacity(isHovering ? 1 : 0)
+            .allowsHitTesting(isHovering)
           }
-          .opacity(isHovering ? 1 : 0)
-          .allowsHitTesting(isHovering)
+
+          // x 移出按钮常驻可点击（静默态微显、悬停态高亮），避免非激活浮窗悬停竞态导致点不动
+          ShelfCardCircleButton(
+            systemName: "xmark",
+            help: item.isTuckedPin ? L10n.PreferencesQuickAccess.unpinAction : L10n.SuperPin.shelfRemoveItem,
+            tint: .destructive,
+            action: onClose
+          )
+          .opacity(isHovering ? 1 : 0.42)
         }
       }
 
@@ -242,29 +256,30 @@ struct QuickAccessPinShelfCardView: View {
   }
 
   private var selectionBadgeButton: some View {
-    Button {
-      onToggleSelect(NSEvent.modifierFlags.contains(.shift))
-    } label: {
-      ZStack {
-        if let selectionNumber {
-          Circle()
-            .fill(Color.accentColor)
-            .frame(width: 21, height: 21)
-          Text("\(selectionNumber)")
-            .font(.system(size: 11, weight: .bold).monospacedDigit())
-            .foregroundStyle(.white)
-        } else {
-          Circle()
-            .fill(Color.black.opacity(0.42))
-            .frame(width: 21, height: 21)
-          Circle()
-            .strokeBorder(Color.white.opacity(0.85), lineWidth: 1.5)
-            .frame(width: 21, height: 21)
-        }
+    ZStack {
+      if let selectionNumber {
+        Circle()
+          .fill(Color.accentColor)
+          .frame(width: 21, height: 21)
+        Text("\(selectionNumber)")
+          .font(.system(size: 11, weight: .bold).monospacedDigit())
+          .foregroundStyle(.white)
+      } else {
+        Circle()
+          .fill(Color.black.opacity(0.42))
+          .frame(width: 21, height: 21)
+        Circle()
+          .strokeBorder(Color.white.opacity(0.85), lineWidth: 1.5)
+          .frame(width: 21, height: 21)
       }
-      .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
     }
-    .buttonStyle(.plain)
+    .frame(width: 22, height: 22)
+    .shadow(color: .black.opacity(0.16), radius: 2, y: 1)
+    .overlay {
+      FirstMouseClickTarget {
+        onToggleSelect(NSEvent.modifierFlags.contains(.shift))
+      }
+    }
     .opacity(showsSelectRing ? 1 : 0)
     .allowsHitTesting(showsSelectRing)
   }
@@ -307,49 +322,71 @@ struct QuickAccessPinShelfCardView: View {
   }
 
   // ==========================================================================
-  // MARK: - 右键上下文菜单
+  // MARK: - 原生 NSMenu 右键菜单（零拖拽手势冲突）
   // ==========================================================================
 
-  @ViewBuilder
-  private var cardContextMenu: some View {
-    Button(item.isLocked ? L10n.SuperPin.shelfUnlockItem : L10n.SuperPin.shelfLockItem) {
+  private func buildNativeContextMenu() -> NSMenu {
+    let menu = NSMenu()
+    func addItem(_ title: String, action: @escaping () -> Void) {
+      let item = ShelfMenuActionItem(title: title, handler: action)
+      menu.addItem(item)
+    }
+
+    addItem(item.isLocked ? L10n.SuperPin.shelfUnlockItem : L10n.SuperPin.shelfLockItem) {
       onToggleLock(false)
     }
     if totalCount > 1 {
-      Button(hasUnlockedItems ? L10n.SuperPin.shelfLockAll : L10n.SuperPin.shelfUnlockAll) {
+      addItem(hasUnlockedItems ? L10n.SuperPin.shelfLockAll : L10n.SuperPin.shelfUnlockAll) {
         onToggleLock(true)
       }
     }
-    Divider()
-    Button(L10n.SuperPin.shelfCopyItem, action: onCopyItem)
+    menu.addItem(.separator())
+    addItem(L10n.SuperPin.shelfCopyItem, action: onCopyItem)
     if item.isTuckedPin {
-      Button(L10n.SuperPin.shelfRestoreSingle, action: onRestore)
+      addItem(L10n.SuperPin.shelfRestoreSingle, action: onRestore)
     } else {
-      Button(L10n.SuperPin.shelfRevealInFinder, action: onRevealInFinder)
+      addItem(L10n.SuperPin.shelfRevealInFinder, action: onRevealInFinder)
     }
-    Button(
+    addItem(
       (item.isSingleImageFile || item.isSingleVideoFile)
         ? L10n.SuperPin.shelfEditSingle
         : L10n.SuperPin.shelfOpenItem,
       action: onOpenItem
     )
-    Divider()
+    menu.addItem(.separator())
     if canMergeSelectedIntoStack {
-      Button(L10n.SuperPin.shelfMergeStack, action: onMergeStack)
+      addItem(L10n.SuperPin.shelfMergeStack, action: onMergeStack)
     }
     if item.isFileStack {
-      Button(L10n.SuperPin.shelfSplitStack, action: onSplitStack)
+      addItem(L10n.SuperPin.shelfSplitStack, action: onSplitStack)
     }
-    Button(L10n.SuperPin.shelfPackZip, action: onPackZip)
+    addItem(L10n.SuperPin.shelfPackZip, action: onPackZip)
     if item.canConvertWebImageToPNG {
-      Button(L10n.SuperPin.shelfConvertPNG, action: onConvertPNG)
+      addItem(L10n.SuperPin.shelfConvertPNG, action: onConvertPNG)
     }
-    Divider()
-    Button(
+    menu.addItem(.separator())
+    addItem(
       item.isTuckedPin ? L10n.PreferencesQuickAccess.unpinAction : L10n.SuperPin.shelfRemoveItem,
-      role: .destructive,
       action: onClose
     )
+    return menu
+  }
+}
+
+private final class ShelfMenuActionItem: NSMenuItem {
+  private let handler: () -> Void
+
+  init(title: String, handler: @escaping () -> Void) {
+    self.handler = handler
+    super.init(title: title, action: #selector(invokeHandler), keyEquivalent: "")
+    target = self
+  }
+
+  @available(*, unavailable)
+  required init(coder _: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  @objc private func invokeHandler() {
+    handler()
   }
 }
 
@@ -379,16 +416,57 @@ private struct ShelfCardCircleButton: View {
   }
 
   var body: some View {
-    Button(action: action) {
-      Image(systemName: systemName)
-        .font(.system(size: 9.5, weight: .bold))
-        .foregroundStyle(.white)
-        .frame(width: 22, height: 22)
-        .background(Circle().fill(fillColor))
-        .overlay(Circle().strokeBorder(Color.white.opacity(0.24), lineWidth: 0.5))
+    Image(systemName: systemName)
+      .font(.system(size: 9.5, weight: .bold))
+      .foregroundStyle(.white)
+      .frame(width: 22, height: 22)
+      .background(Circle().fill(fillColor))
+      .overlay(Circle().strokeBorder(Color.white.opacity(0.24), lineWidth: 0.5))
+      .overlay {
+        FirstMouseClickTarget(action: action)
+      }
+      .alwaysHover { isHovering = $0 }
+      .tip(help)
+  }
+}
+
+/// 原生 AppKit 首击按钮接收器：在 `.nonactivatingPanel` 内的 `ScrollView` 中，
+/// 即便 Rockshot 未处于前台激活态也能单次点击直接触发动作，无需先点亮窗口。
+struct FirstMouseClickTarget: NSViewRepresentable {
+  let action: () -> Void
+
+  func makeNSView(context _: Context) -> FirstMouseClickNSView {
+    let view = FirstMouseClickNSView()
+    view.onClick = action
+    return view
+  }
+
+  func updateNSView(_ nsView: FirstMouseClickNSView, context _: Context) {
+    nsView.onClick = action
+  }
+}
+
+final class FirstMouseClickNSView: NSView {
+  var onClick: (() -> Void)?
+  private var isTrackingPress = false
+
+  override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
+
+  override func resetCursorRects() {
+    addCursorRect(bounds, cursor: .pointingHand)
+  }
+
+  override func mouseDown(with _: NSEvent) {
+    isTrackingPress = true
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    let wasTracking = isTrackingPress
+    isTrackingPress = false
+    guard wasTracking else { return }
+    let local = convert(event.locationInWindow, from: nil)
+    if bounds.contains(local) {
+      onClick?()
     }
-    .buttonStyle(.plain)
-    .alwaysHover { isHovering = $0 }
-    .tip(help)
   }
 }

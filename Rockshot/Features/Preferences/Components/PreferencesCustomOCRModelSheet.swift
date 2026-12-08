@@ -398,10 +398,36 @@ struct PreferencesCustomOCRModelSheet: View {
 
     let typedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
     let storedKey = editing.flatMap { OCRKeychainStore().readKey(for: $0.id) }
-    let keychain = EphemeralOCRKeychainStore(key: typedKey.isEmpty ? storedKey : typedKey)
-    let provider = RemoteOCRProvider(model: draftModel, keychainStore: keychain)
+    let resolvedKey = typedKey.isEmpty ? storedKey : typedKey
+    let keychain = EphemeralOCRKeychainStore(key: resolvedKey)
+    let model = draftModel
+    let isAccountOAuth = resolvedOAuthFlow?.isAccountSignIn == true
+      || AIProviderOAuthService.isEncodedCredentials(resolvedKey)
 
     Task {
+      if isAccountOAuth {
+        // Codex / ChatGPT 账号登录端点同时用于翻译、AI 助手与 OCR；
+        // 使用轻量纯文本探针（与预设弹窗一致）避免纯文本模型或空白 OCR 探针图产生误报。
+        let started = CFAbsoluteTimeGetCurrent()
+        do {
+          let client = OpenAICompatibleChatClient(model: model, keychainStore: keychain, timeout: 30)
+          _ = try await client.complete(messages: [
+            ChatCompletionMessage(role: "system", text: "You are a helpful assistant."),
+            ChatCompletionMessage(role: "user", text: "Reply with OK"),
+          ])
+          let elapsedMs = max(1, Int((CFAbsoluteTimeGetCurrent() - started) * 1000))
+          isTesting = false
+          testSucceeded = true
+          testMessage = L10n.PreferencesCapture.ocrModelTestSuccessLatency(elapsedMs)
+        } catch {
+          isTesting = false
+          testSucceeded = false
+          testMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+        return
+      }
+
+      let provider = RemoteOCRProvider(model: model, keychainStore: keychain)
       let result = await provider.testConnection()
       isTesting = false
       switch result {

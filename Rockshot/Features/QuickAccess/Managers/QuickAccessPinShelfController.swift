@@ -33,13 +33,28 @@ final class QuickAccessPinShelfWindow: NSPanel {
     CaptureChromeWindowRegistry.configureAppWindow(self)
   }
 
-  override var canBecomeKey: Bool { false }
+  var onEscapePressed: (() -> Void)?
+
+  override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { false }
+
+  override func cancelOperation(_ sender: Any?) {
+    onEscapePressed?()
+  }
+
+  override func keyDown(with event: NSEvent) {
+    if event.keyCode == 53 {
+      onEscapePressed?()
+      return
+    }
+    super.keyDown(with: event)
+  }
 }
 
 /// 透明包络容器宿主视图：首击响应、透明留白区鼠标/拖拽透传，并承载外部拖入落点。
 private final class QuickAccessPinShelfHostingView<Content: View>: NSHostingView<Content> {
-  var visibleLocalHitRect: (() -> CGRect)?
+  /// 返回窗口坐标系（左下角原点，与 NSThemeFrame / sender.draggingLocation 一致）中的可见中转架热区。
+  var visibleWindowHitRect: (() -> CGRect)?
   var canAcceptExternalDrop: ((NSPasteboard) -> Bool)?
   var onDropHoverChanged: ((Bool) -> Void)?
   var onPerformDrop: ((NSPasteboard, Bool) -> Bool)?
@@ -58,14 +73,13 @@ private final class QuickAccessPinShelfHostingView<Content: View>: NSHostingView
   override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
 
   override func hitTest(_ point: NSPoint) -> NSView? {
-    if let rect = visibleLocalHitRect?(), !rect.contains(point) { return nil }
+    if let rect = visibleWindowHitRect?(), !rect.contains(point) { return nil }
     return super.hitTest(point)
   }
 
   private func isWindowPointInDropZone(_ windowPoint: NSPoint) -> Bool {
-    let local = convert(windowPoint, from: nil)
-    guard let rect = visibleLocalHitRect?() else { return bounds.contains(local) }
-    return rect.insetBy(dx: -8, dy: -8).contains(local)
+    guard let rect = visibleWindowHitRect?() else { return bounds.contains(convert(windowPoint, from: nil)) }
+    return rect.insetBy(dx: -10, dy: -10).contains(windowPoint)
   }
 
   private func isPasteboardAcceptable(_ pasteboard: NSPasteboard) -> Bool {
@@ -130,6 +144,7 @@ final class QuickAccessPinShelfController {
   private var expandIntentTimer: Timer?
   private var collapseTimer: Timer?
   private var peekCollapseTimer: Timer?
+  private var emptyTeardownWorkItem: DispatchWorkItem?
   private var cancellables: Set<AnyCancellable> = []
 
   init(
@@ -210,6 +225,51 @@ final class QuickAccessPinShelfController {
     commitStashedItems(ingestor.ingest(from: pasteboard, groupAsStack: groupAsStack, isLocked: store.defaultLockNewItems))
   }
 
+  /// 由原地浮岛收录：写入统一 store 单一事实源，返回刚入架条目而不立即弹出右侧抽屉。
+  func stashFromPasteboardForFloatingIsland(
+    _ pasteboard: NSPasteboard,
+    groupAsStack: Bool = false
+  ) -> [QuickAccessPinShelfItem] {
+    let newItems = ingestor.ingest(from: pasteboard, groupAsStack: groupAsStack, isLocked: store.defaultLockNewItems)
+    guard !newItems.isEmpty else { return [] }
+    store.isDropTargetHighlighted = false
+    store.isEdgeWakePreviewing = false
+    store.appendStashedItems(newItems, autoSelectBatch: false)
+    if managesWindow && panel != nil {
+      syncEnvelopeGeometry()
+    }
+    return newItems
+  }
+
+  /// 由 Dropzone「打包 ZIP」等动作直接将文件列表打包并入架（可选同时通知浮岛或右缘预览）。
+  @discardableResult
+  func stashPackedZipFromPasteboard(_ pasteboard: NSPasteboard) -> QuickAccessPinShelfItem? {
+    let staged = ingestor.ingest(from: pasteboard, groupAsStack: false, isLocked: store.defaultLockNewItems)
+    let urls = staged.flatMap(\.urls)
+    guard !urls.isEmpty,
+          let zipItem = ingestor.createZipItem(from: urls, isLocked: store.defaultLockNewItems) else {
+      for item in staged { ingestor.removeMaterializedDirectory(item.ownsMaterializedDirectory) }
+      return nil
+    }
+    for item in staged { ingestor.removeMaterializedDirectory(item.ownsMaterializedDirectory) }
+    _ = commitStashedItems([zipItem])
+    return zipItem
+  }
+
+  /// 将原地浮岛中的条目归位至右侧统一中转架并轻滑展示。
+  func dockFromFloatingIsland(preferredScreen: NSScreen? = nil, anchorY: CGFloat? = nil) {
+    guard !store.isEmpty else { return }
+    if managesWindow {
+      let screen = preferredScreen ?? ScreenUtility.activeScreen()
+      anchorScreen = screen
+      self.anchorY = anchorY ?? screen.visibleFrame.midY
+      ensurePanelVisible()
+      syncEnvelopeGeometry()
+      installHoverMonitors()
+      peekAfterDrop()
+    }
+  }
+
   @discardableResult
   func stashFileURLs(_ urls: [URL], groupAsStack: Bool = false) -> Int {
     commitStashedItems(ingestor.ingestFileURLs(urls, groupAsStack: groupAsStack, isLocked: store.defaultLockNewItems))
@@ -248,7 +308,7 @@ final class QuickAccessPinShelfController {
     store.isExpanded = true
     panel?.orderFrontRegardless()
     guard managesWindow, !store.isPinnedOpen else { return }
-    let timer = Timer(timeInterval: 1.8, repeats: false) { [weak self] _ in
+    let timer = Timer(timeInterval: 2.2, repeats: false) { [weak self] _ in
       MainActor.assumeIsolated {
         guard let self else { return }
         self.peekCollapseTimer = nil
@@ -274,11 +334,16 @@ final class QuickAccessPinShelfController {
 
   func activateEdgeDragReceptor(at mouseLocation: NSPoint) {
     guard !store.isDraggingOut else { return }
+    cancelEmptyTeardown()
     let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) }) ?? ScreenUtility.activeScreen()
     if store.isEmpty {
       anchorScreen = targetScreen
       anchorY = mouseLocation.y
-      if !store.isEdgeWakePreviewing { store.isEdgeWakePreviewing = true }
+      let wasPreviewing = store.isEdgeWakePreviewing
+      if !wasPreviewing {
+        store.isEdgeWakePreviewing = true
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
+      }
       if managesWindow { ensurePanelVisible(); syncEnvelopeGeometry() }
     } else if managesWindow {
       ensurePanelVisible()
@@ -342,7 +407,11 @@ final class QuickAccessPinShelfController {
       callbacksByID.removeValue(forKey: removed.id)?.onClose()
     }
     if store.isEmpty {
-      teardownPanel()
+      if managesWindow {
+        scheduleEmptyTeardownAfterDrag()
+      } else {
+        teardownPanel()
+      }
     } else if managesWindow {
       syncEnvelopeGeometry()
       if !store.isPinnedOpen && !isPointerInsideExpandedZone(NSEvent.mouseLocation) {
@@ -528,12 +597,22 @@ final class QuickAccessPinShelfController {
 
   private func ensurePanelVisible() {
     guard managesWindow else { return }
+    cancelEmptyTeardown()
     guard panel == nil else { panel?.orderFrontRegardless(); return }
     let screen = currentScreen()
     let frame = updateLayoutMetrics(for: screen)
     let window = QuickAccessPinShelfWindow(contentRect: frame)
+    window.onEscapePressed = { [weak self] in
+      guard let self else { return }
+      if self.store.isEmpty {
+        self.endEdgeDragReceptorIfEmpty()
+      } else if self.store.isExpanded {
+        self.store.isPinnedOpen = false
+        self.collapseDrawer()
+      }
+    }
     let hosting = QuickAccessPinShelfHostingView(rootView: QuickAccessPinShelfView(store: store, actions: makeShelfActions()))
-    hosting.visibleLocalHitRect = { [weak self, weak window] in
+    hosting.visibleWindowHitRect = { [weak self, weak window] in
       guard let self, let window else { return .zero }
       let screenRect = self.visibleShelfRect(isExpanded: self.store.isExpanded)
       return CGRect(
@@ -625,7 +704,7 @@ final class QuickAccessPinShelfController {
 
   private func scheduleExpandIntentIfNeeded() {
     guard expandIntentTimer == nil else { return }
-    let timer = Timer(timeInterval: 0.075, repeats: false) { [weak self] _ in
+    let timer = Timer(timeInterval: 0.08, repeats: false) { [weak self] _ in
       MainActor.assumeIsolated { self?.expandIntentTimer = nil; self?.expandDrawer() }
     }
     RunLoop.main.add(timer, forMode: .common)
@@ -636,7 +715,7 @@ final class QuickAccessPinShelfController {
 
   private func scheduleCollapseIfNeeded() {
     guard collapseTimer == nil else { return }
-    let timer = Timer(timeInterval: 0.26, repeats: false) { [weak self] _ in
+    let timer = Timer(timeInterval: 0.36, repeats: false) { [weak self] _ in
       MainActor.assumeIsolated { self?.collapseTimer = nil; self?.collapseDrawer() }
     }
     RunLoop.main.add(timer, forMode: .common)
@@ -645,6 +724,26 @@ final class QuickAccessPinShelfController {
 
   private func cancelCollapseTimer() { collapseTimer?.invalidate(); collapseTimer = nil }
   private func cancelPeekCollapseTimer() { peekCollapseTimer?.invalidate(); peekCollapseTimer = nil }
+
+  private func scheduleEmptyTeardownAfterDrag() {
+    cancelEmptyTeardown()
+    let work = DispatchWorkItem { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.emptyTeardownWorkItem = nil
+        if self.store.isEmpty && !self.store.isEdgeWakePreviewing {
+          self.teardownPanel()
+        }
+      }
+    }
+    emptyTeardownWorkItem = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.16, execute: work)
+  }
+
+  private func cancelEmptyTeardown() {
+    emptyTeardownWorkItem?.cancel()
+    emptyTeardownWorkItem = nil
+  }
 
   private func installHoverMonitors() {
     guard managesWindow, localHoverMonitor == nil else { return }
@@ -663,6 +762,7 @@ final class QuickAccessPinShelfController {
   }
 
   private func teardownPanel() {
+    cancelEmptyTeardown()
     cancelExpandIntentTimer()
     cancelCollapseTimer()
     cancelPeekCollapseTimer()

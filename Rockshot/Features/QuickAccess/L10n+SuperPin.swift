@@ -540,5 +540,214 @@ extension L10n {
         comment: "Menu bar item clearing unlocked temporary files from the Drop Shelf"
       )
     }
+
+    // 原地浮岛（Dropover）与菜单栏 Dropzone
+    static var floatingIslandDropTitle: String {
+      L10n.string(
+        "quick-access.drop-shelf.island-drop-title",
+        defaultValue: "Release to Stash",
+        comment: "Primary title inside the cursor-anchored floating drop island receptor"
+      )
+    }
+    static var floatingIslandDropSubtitle: String {
+      L10n.string(
+        "quick-access.drop-shelf.island-drop-subtitle",
+        defaultValue: "Files, folders & images · Hold ⇧ to stack",
+        comment: "Secondary hint inside the floating drop island receptor"
+      )
+    }
+    static func floatingIslandHeader(_ count: Int) -> String {
+      L10n.format(
+        "quick-access.drop-shelf.island-header",
+        defaultValue: "Drop Shelf (%d)",
+        comment: "Header title of the stashed floating drop island showing item count",
+        count
+      )
+    }
+    static var floatingIslandDragAll: String {
+      L10n.string(
+        "quick-access.drop-shelf.island-drag-all",
+        defaultValue: "Drag all",
+        comment: "Drag handle label on the floating drop island footer"
+      )
+    }
+    static var floatingIslandDockToRight: String {
+      L10n.string(
+        "quick-access.drop-shelf.island-dock-right",
+        defaultValue: "Dock to Right Shelf",
+        comment: "Tooltip and accessibility label to move floating island items into the right-edge Drop Shelf"
+      )
+    }
+    static var floatingIslandDockShort: String {
+      L10n.string(
+        "quick-access.drop-shelf.island-dock-short",
+        defaultValue: "Dock",
+        comment: "Short footer button title on floating drop island to dock into right-edge shelf"
+      )
+    }
+    static var dropzoneMainTitle: String {
+      L10n.string(
+        "quick-access.drop-shelf.dropzone-main-title",
+        defaultValue: "Drop to Stash",
+        comment: "Main drop area title in the menu bar Dropzone popover"
+      )
+    }
+    static var dropzoneMainStackTitle: String {
+      L10n.string(
+        "quick-access.drop-shelf.dropzone-main-stack-title",
+        defaultValue: "Drop as Stack (⇧)",
+        comment: "Main drop area title in the menu bar Dropzone popover when Shift is held"
+      )
+    }
+    static var dropzoneMainSubtitle: String {
+      L10n.string(
+        "quick-access.drop-shelf.dropzone-main-subtitle",
+        defaultValue: "Files, folders, images & text · Hold ⇧ to stack",
+        comment: "Main drop area subtitle in the menu bar Dropzone popover"
+      )
+    }
+    static var dropzoneActionAnnotate: String {
+      L10n.string(
+        "quick-access.drop-shelf.dropzone-action-annotate",
+        defaultValue: "Annotate",
+        comment: "Quick action tile title in menu bar Dropzone to open image in Annotate editor"
+      )
+    }
+    static var dropzoneActionBento: String {
+      L10n.string(
+        "quick-access.drop-shelf.dropzone-action-bento",
+        defaultValue: "Bento",
+        comment: "Quick action tile title in menu bar Dropzone to open image in Slicer/Bento Studio"
+      )
+    }
+    static var dropzoneActionAI: String {
+      L10n.string(
+        "quick-access.drop-shelf.dropzone-action-ai",
+        defaultValue: "Send AI",
+        comment: "Quick action tile title in menu bar Dropzone to send to desktop AI app"
+      )
+    }
+    static var dropzoneActionCloud: String {
+      L10n.string(
+        "quick-access.drop-shelf.dropzone-action-cloud",
+        defaultValue: "Share",
+        comment: "Quick action tile title in menu bar Dropzone to upload to cloud or run automation"
+      )
+    }
+    static func dropzoneZipReady(_ fileName: String) -> String {
+      L10n.format(
+        "quick-access.drop-shelf.dropzone-zip-ready",
+        defaultValue: "Packed %@ and copied to clipboard",
+        comment: "Toast shown when Dropzone ZIP action succeeds",
+        fileName
+      )
+    }
+    static var dropzoneZipFailed: String {
+      L10n.string(
+        "quick-access.drop-shelf.dropzone-zip-failed",
+        defaultValue: "Could not create ZIP archive",
+        comment: "Toast shown when Dropzone ZIP action fails"
+      )
+    }
+    static var dropzoneNeedImagesStashed: String {
+      L10n.string(
+        "quick-access.drop-shelf.dropzone-need-images-stashed",
+        defaultValue: "No images found — stashed to Drop Shelf instead",
+        comment: "Toast shown when non-image files are dropped onto an image-only Dropzone action"
+      )
+    }
+    static var dropzoneCopiedAIPath: String {
+      L10n.string(
+        "quick-access.drop-shelf.dropzone-copied-ai-path",
+        defaultValue: "Copied @path for AI CLI",
+        comment: "Toast shown when Dropzone Send AI copies @path fallback"
+      )
+    }
+    static var dropzoneUploadedLinkCopied: String {
+      L10n.string(
+        "quick-access.drop-shelf.dropzone-uploaded-link-copied",
+        defaultValue: "Uploaded and link copied",
+        comment: "Toast shown when Dropzone cloud upload succeeds"
+      )
+    }
+
+    // 临时中转架偏好设置
+    static var dropShelfSectionTitle: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-section",
+        defaultValue: "Temporary Drop Shelf",
+        comment: "Preferences section header for Drop Shelf settings"
+      )
+    }
+    static var dropShelfShakeSettingTitle: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-shake-title",
+        defaultValue: "Shake while dragging to summon",
+        comment: "Preferences toggle title for Dropover-style shake-to-shelf trigger"
+      )
+    }
+    static var dropShelfShakeSettingDescription: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-shake-desc",
+        defaultValue: "Quickly shake a dragged file, folder, or image to pop up a floating shelf right under your cursor",
+        comment: "Preferences toggle description for shake-to-shelf trigger"
+      )
+    }
+    static var dropShelfSpaceSettingTitle: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-space-title",
+        defaultValue: "Press Space while dragging to summon",
+        comment: "Preferences toggle title for pressing Space during drag to summon floating island"
+      )
+    }
+    static var dropShelfSpaceSettingDescription: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-space-desc",
+        defaultValue: "Tap Space while holding a dragged item for trackpad-friendly instant staging",
+        comment: "Preferences toggle description for Space-while-dragging trigger"
+      )
+    }
+    static var dropShelfMenuBarDropzoneTitle: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-menubar-dropzone-title",
+        defaultValue: "Menu bar Dropzone drawer",
+        comment: "Preferences toggle title for menu bar Dropzone popover"
+      )
+    }
+    static var dropShelfMenuBarDropzoneDescription: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-menubar-dropzone-desc",
+        defaultValue: "Drag near the menu bar icon to slide out quick staging and action tiles (ZIP, Annotate, Bento, AI, Share)",
+        comment: "Preferences toggle description for menu bar Dropzone popover"
+      )
+    }
+    static var dropShelfEdgeWakeTitle: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-edge-wake-title",
+        defaultValue: "Right-edge magnetic wake",
+        comment: "Preferences toggle title for Yoink-style right-edge drag wake"
+      )
+    }
+    static var dropShelfEdgeWakeDescription: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-edge-wake-desc",
+        defaultValue: "Slide out the right-edge Drop Shelf when dragging files toward the exposed right screen border",
+        comment: "Preferences toggle description for right-edge drag wake"
+      )
+    }
+    static var dropShelfIslandAutoDockTitle: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-auto-dock-title",
+        defaultValue: "Auto-dock floating island to right edge",
+        comment: "Preferences toggle title for automatically docking the floating island to the right-edge shelf"
+      )
+    }
+    static var dropShelfIslandAutoDockDescription: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-auto-dock-desc",
+        defaultValue: "Move stashed items into the right-edge shelf after 2 seconds when the pointer leaves; off keeps the island in place",
+        comment: "Preferences toggle description for auto-docking the floating island"
+      )
+    }
   }
 }

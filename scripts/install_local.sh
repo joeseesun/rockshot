@@ -13,7 +13,8 @@ BUNDLE_ID="ai.qiaomu.rockshot"
 DEBUG_BUNDLE_ID="ai.qiaomu.rockshot.debug"
 TEAM_ID="BRCU3DPFH4"
 SIGN_IDENTITY="${SIGN_IDENTITY:-Developer ID Application: xiangyang qiao (${TEAM_ID})}"
-DERIVED_DATA_PATH="$ROOT_DIR/.build/release-derived-data"
+# 放在 ~/Library/Caches 避免仓库位于 ~/Documents 时被 macOS TCC 挂起 Xcode 后台编译服务
+DERIVED_DATA_PATH="${ROCKSHOT_LOCAL_DERIVED_DATA:-$HOME/Library/Caches/rockshot-local-release-derived-data}"
 BACKUP_DIR="$ROOT_DIR/.build/app-backups"
 BUILT_APP="$DERIVED_DATA_PATH/Build/Products/Release/Rockshot.app"
 

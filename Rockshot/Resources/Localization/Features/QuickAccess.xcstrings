@@ -9728,6 +9728,238 @@
           }
         }
       }
+    },
+    "quick-access.drop-shelf.island-drop-title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Release to Stash" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "松手放入中转站" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "放手放入中轉站" } }
+      }
+    },
+    "quick-access.drop-shelf.island-drop-subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Files, folders & images · Hold ⇧ to stack" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "支持文件、文件夹与图片 · 按住 ⇧ 成组" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "支援檔案、資料夾與圖片 · 按住 ⇧ 成組" } }
+      }
+    },
+    "quick-access.drop-shelf.island-header": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Drop Shelf (%d)" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "临时中转站（%d）" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "臨時中轉站（%d）" } }
+      }
+    },
+    "quick-access.drop-shelf.island-drag-all": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Drag all" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "拖出全部" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "拖出全部" } }
+      }
+    },
+    "quick-access.drop-shelf.island-dock-right": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Dock to Right Shelf" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "收边至右侧中转架" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "收邊至右側中轉架" } }
+      }
+    },
+    "quick-access.drop-shelf.island-dock-short": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Dock" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "收边" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "收邊" } }
+      }
+    },
+    "quick-access.drop-shelf.dropzone-main-title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Drop to Stash" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "松手放入临时中转架" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "放手放入臨時中轉架" } }
+      }
+    },
+    "quick-access.drop-shelf.dropzone-main-stack-title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Drop as Stack (⇧)" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "合并为文件堆（⇧）" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "合併為檔案堆（⇧）" } }
+      }
+    },
+    "quick-access.drop-shelf.dropzone-main-subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Files, folders, images & text · Hold ⇧ to stack" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "支持文件、文件夹、图片与文本 · 按住 ⇧ 合并为堆" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "支援檔案、資料夾、圖片與文字 · 按住 ⇧ 合併為堆" } }
+      }
+    },
+    "quick-access.drop-shelf.dropzone-action-annotate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Annotate" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "进标注" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "進標註" } }
+      }
+    },
+    "quick-access.drop-shelf.dropzone-action-bento": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Bento" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "拼图切图" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "拼圖切圖" } }
+      }
+    },
+    "quick-access.drop-shelf.dropzone-action-ai": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Send AI" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "发给 AI" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "傳給 AI" } }
+      }
+    },
+    "quick-access.drop-shelf.dropzone-action-cloud": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Share" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "云分享" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "雲分享" } }
+      }
+    },
+    "quick-access.drop-shelf.dropzone-zip-ready": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Packed %@ and copied to clipboard" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已打包 %@ 并复制到剪贴板" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "已打包 %@ 並複製到剪貼簿" } }
+      }
+    },
+    "quick-access.drop-shelf.dropzone-zip-failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Could not create ZIP archive" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法创建 ZIP 压缩包" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "無法建立 ZIP 壓縮檔" } }
+      }
+    },
+    "quick-access.drop-shelf.dropzone-need-images-stashed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "No images found — stashed to Drop Shelf instead" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "未检测到图片，已改为放入临时中转架" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "未偵測到圖片，已改為放入臨時中轉架" } }
+      }
+    },
+    "quick-access.drop-shelf.dropzone-copied-ai-path": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Copied @path for AI CLI" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已复制 @路径，可直接粘给终端 AI" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "已複製 @路徑，可直接貼給終端機 AI" } }
+      }
+    },
+    "quick-access.drop-shelf.dropzone-uploaded-link-copied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Uploaded and link copied" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已上传并复制分享链接" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "已上傳並複製分享連結" } }
+      }
+    },
+    "quick-access.drop-shelf.settings-section": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Temporary Drop Shelf" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "临时文件中转站（Drop Shelf）" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "臨時檔案中轉站（Drop Shelf）" } }
+      }
+    },
+    "quick-access.drop-shelf.settings-shake-title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Shake while dragging to summon" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "拖动文件晃两下原地唤出中转站" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "拖曳檔案晃兩下原地喚出中轉站" } }
+      }
+    },
+    "quick-access.drop-shelf.settings-shake-desc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Quickly shake a dragged file, folder, or image to pop up a floating shelf right under your cursor" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "拖动任意文件、文件夹或图片时快速左右晃 2 下，就在鼠标正下方弹出中转浮岛，原地松手即收入" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "拖曳任意檔案、資料夾或圖片時快速左右晃 2 下，就在游標正下方彈出中轉浮島，原地放手即收入" } }
+      }
+    },
+    "quick-access.drop-shelf.settings-space-title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Press Space while dragging to summon" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "拖动时按空格键（Space）瞬唤" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "拖曳時按空白鍵（Space）瞬喚" } }
+      }
+    },
+    "quick-access.drop-shelf.settings-space-desc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Tap Space while holding a dragged item for trackpad-friendly instant staging" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "使用触控板不想晃动时，拖住文件轻按一下空格即可原地弹出中转浮岛" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "使用觸控板不想晃動時，拖住檔案輕按一下空白鍵即可原地彈出中轉浮島" } }
+      }
+    },
+    "quick-access.drop-shelf.settings-menubar-dropzone-title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Menu bar Dropzone drawer" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "菜单栏图标 Dropzone 下拉投放面板" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "選單列圖示 Dropzone 下拉投放面板" } }
+      }
+    },
+    "quick-access.drop-shelf.settings-menubar-dropzone-desc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Drag near the menu bar icon to slide out quick staging and action tiles (ZIP, Annotate, Bento, AI, Share)" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "拖着文件靠近顶部 Rockshot 图标即滑出投放区，支持直接寄存或拖入打包 ZIP、进标注、拼图、发给 AI、云分享" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "拖著檔案靠近頂部 Rockshot 圖示即滑出投放區，支援直接寄存或拖入打包 ZIP、進標註、拼圖、傳給 AI、雲分享" } }
+      }
+    },
+    "quick-access.drop-shelf.settings-edge-wake-title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Right-edge magnetic wake" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "屏幕右缘拖拽磁吸唤醒" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "螢幕右緣拖曳磁吸喚醒" } }
+      }
+    },
+    "quick-access.drop-shelf.settings-edge-wake-desc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Slide out the right-edge Drop Shelf when dragging files toward the exposed right screen border" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "拖着文件靠近屏幕右侧边缘时自动滑出中转接收胶囊" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "拖著檔案靠近螢幕右側邊緣時自動滑出中轉接收膠囊" } }
+      }
+    },
+    "quick-access.drop-shelf.settings-auto-dock-title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Auto-dock floating island to right edge" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "原地浮岛松手后自动归位右侧中转架" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "原地浮島放手後自動歸位右側中轉架" } }
+      }
+    },
+    "quick-access.drop-shelf.settings-auto-dock-desc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Move stashed items into the right-edge shelf after 2 seconds when the pointer leaves; off keeps the island in place" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "开启后移开光标 2 秒自动缩回右侧统一中转架；关闭时浮岛留在原地随拖随走，随时可点「收边」" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "開啟後移開游標 2 秒自動縮回右側統一中轉架；關閉時浮島留在原地隨拖隨走，隨時可點「收邊」" } }
+      }
     }
   },
   "version": "1.0"

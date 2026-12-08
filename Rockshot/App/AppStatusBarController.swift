@@ -77,6 +77,11 @@ final class AppStatusBarController: ObservableObject {
     buildMenu()
     observeRecordingState()
     if !DatabaseManager.isRunningUnderXCTest {
+      DropShelfEdgeWakeMonitor.shared.statusItemScreenFrameProvider = { [weak self] in
+        guard let button = self?.statusItem?.button, let window = button.window else { return nil }
+        let inWindow = button.convert(button.bounds, to: nil)
+        return window.convertToScreen(inWindow)
+      }
       DropShelfEdgeWakeMonitor.shared.start()
     }
 

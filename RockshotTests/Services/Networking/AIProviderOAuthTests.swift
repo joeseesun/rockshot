@@ -127,6 +127,59 @@ final class AIProviderOAuthTests: XCTestCase {
     XCTAssertEqual(payload["store"] as? Bool, false)
   }
 
+  func testCodexOAuth_validEmptyCompletedStreamSucceedsForProbeAndInvalidBodyFails() async throws {
+    let model = CustomOCRModel(
+      name: "Codex (账号登录)",
+      baseURL: "https://chatgpt.com/backend-api/codex",
+      modelIdentifier: "gpt-6.1-terra"
+    )
+    let keychain = FakeOCRKeychainStore()
+    let creds = OAuthAccountCredentials(
+      kind: .codex, clientID: AIProviderOAuthService.codexClientID, access: "tok", refresh: "r",
+      expiresAtMs: AIProviderOAuthService.nowMilliseconds() + 3_600_000, accountID: "acct_9", email: "u@e.com", plan: "plus"
+    )
+    try keychain.saveKey(AIProviderOAuthService.encodeCredentials(creds), for: model.id)
+
+    // 1. 空白探针图收到合法 response.completed 空输出时，testConnection 必须成功，且携带非空 instructions 与 detail: auto
+    let emptyCompletedSSE = """
+    event: response.created
+    data: {"type":"response.created","response":{"id":"resp_1","status":"in_progress"}}
+
+    event: response.completed
+    data: {"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[]}}
+
+    """
+    let okSession = MockURLSession { _ in MockURLSession.makeResponse(statusCode: 200, data: Data(emptyCompletedSSE.utf8)) }
+    let provider = RemoteOCRProvider(model: model, keychainStore: keychain, session: okSession)
+    let probeResult = await provider.testConnection()
+    if case .failure(let error) = probeResult {
+      XCTFail("Expected valid empty Codex SSE completion to pass testConnection, got \(error)")
+    }
+    let probeRequest = try XCTUnwrap(okSession.requests.first)
+    let probePayload = try XCTUnwrap(JSONSerialization.jsonObject(with: probeRequest.httpBody ?? Data()) as? [String: Any])
+    XCTAssertFalse(((probePayload["instructions"] as? String) ?? "").isEmpty)
+    let input = try XCTUnwrap(probePayload["input"] as? [[String: Any]])
+    let content = try XCTUnwrap(input.first?["content"] as? [[String: Any]])
+    let imageBlock = try XCTUnwrap(content.first(where: { ($0["type"] as? String) == "input_image" }))
+    XCTAssertEqual(imageBlock["detail"] as? String, "auto")
+
+    // 2. 非法 HTML/空响应体（无任何 Responses 事件）仍须返回 invalidResponse
+    let badSession = MockURLSession { _ in MockURLSession.makeResponse(statusCode: 200, data: Data("<html>bad gateway</html>".utf8)) }
+    let badClient = OpenAICompatibleChatClient(model: model, keychainStore: keychain, session: badSession, defaults: defaults)
+    do {
+      _ = try await badClient.complete(messages: [ChatCompletionMessage(role: "user", text: "hi")])
+      XCTFail("Expected invalidResponse for non-SSE body")
+    } catch let error as RemoteOCRError {
+      XCTAssertEqual(error, .invalidResponse)
+    }
+
+    // 3. 代理缓冲为单段 JSON Responses 对象时也能正确提取文本
+    let bufferedJSON = #"{"id":"resp_2","object":"response","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"OK"}]}]}"#
+    let parsedBuffered = try OpenAIResponsesOAuthAdapter.parseResponsesStream(bufferedJSON).get()
+    XCTAssertTrue(parsedBuffered.sawValidEvent)
+    XCTAssertEqual(parsedBuffered.text, "OK")
+  }
+
 
   func testLoopbackServer_404sStrayPathsThenCompletesOnCallback() async throws {
     let server = try OAuthLoopbackServer(requestedPort: 0)
