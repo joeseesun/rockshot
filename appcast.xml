@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.8.0</title>
+      <sparkle:version>262</sparkle:version>
+      <sparkle:shortVersionString>2.8.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Tue, 08 Dec 2026 14:48:47 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>统一临时中转架、剪贴板双层结构与四档保留、滚动截图流畅度升级（v2.8.0）</h3><ul><li><strong>统一右侧临时中转架（Drop Shelf）</strong>：合并原 Pin Shelf，统一承载桌面钉图与全格式临时文件寄存；支持拖文件/网页图/文本到菜单栏图标（按住 <code>⌥</code> 触发自动化、<code>⇧</code> 合并为 Stack）、屏幕右缘拖拽磁吸唤醒与剪贴板 <code>⌘⇧E</code> 放入，提供单条/全部锁定复用 vs 未锁定拖出自动销毁、多文件 Stack 合并/拆分、一键打包 ZIP 与微信兼容 PNG 转换。</li><li><strong>剪贴板全新双层结构、列表分栏检查器与原生文件拖出</strong>：采用中性实底卡片与描边悬停反馈、全宽大色块色卡、底栏状态条与列表右侧检查器；重构原生 AppKit 文件拖出（自动物化微信朋友圈兼容 PNG）并支持 <code>⌘R</code> 在访达中显示。</li><li><strong>1/7/30 天/永久四档保留与大库性能提速</strong>：支持实时自动淘汰过期条目并豁免收藏；列表行全面虚拟化、单窗口指针追踪器替代数千个追踪区、磁盘扫描移至后台线程，并统一跨应用语义纯文本去重。</li><li><strong>滚动截图流畅度与预览性能升级</strong>：新增预览切片缩略图缓存，自动滚动步间固定停顿由 <code>300ms</code> 降至 <code>50ms</code>（配合帧稳定检测消除卡顿感），并减少 HUD 冗余重绘。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.8.0/Rockshot-v2.8.0.dmg"
+        sparkle:edSignature="HLdw07vzPmZ5KSUOSx2RWvymMUG6zqzzJ46otDXfOhObIll+Fdd9nuaAHxBWws6IjMGvKuazhONYQe9hhV2qCA=="
+        length="91989487"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.8.0/Rockshot-261-to-262.delta"
+          sparkle:deltaFrom="261"
+          length="18325526"
+          type="application/octet-stream"
+          sparkle:edSignature="FM8zUu5hTjji/TWW9o9ylUPycQNEn2rxc6Hvk10eomI8SURyel9idq9mIPJ3CMAou3cCHboeSn8JuBktQfTJAA=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.7.1</title>
       <sparkle:version>261</sparkle:version>
       <sparkle:shortVersionString>2.7.1</sparkle:shortVersionString>
