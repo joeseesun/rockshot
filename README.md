@@ -14,7 +14,7 @@
   <a href="https://rockshot.qiaomu.ai"><img alt="官方网站" src="https://img.shields.io/badge/%E5%AE%98%E7%BD%91-rockshot.qiaomu.ai-111827?style=flat-square" /></a>
   <img alt="平台支持" src="https://img.shields.io/badge/macOS-13%2B%20(Apple%20Silicon%20%2B%20Intel)-111827?style=flat-square" />
   <img alt="Apple 公证" src="https://img.shields.io/badge/Apple-Developer%20ID%20%2B%20Notarized-0F766E?style=flat-square" />
-  <a href="https://github.com/joeseesun/rockshot-windows/releases"><img alt="Windows 版" src="https://img.shields.io/badge/Windows-10%2F11%20v0.6.0-334155?style=flat-square" /></a>
+  <a href="https://github.com/joeseesun/rockshot-windows/releases"><img alt="Windows 版" src="https://img.shields.io/badge/Windows-10%2F11%20v0.6.1-334155?style=flat-square" /></a>
   <a href="LICENSE"><img alt="开源协议" src="https://img.shields.io/badge/License-BSD--3--Clause-475569?style=flat-square" /></a>
 </p>
 
@@ -75,7 +75,7 @@
    - **逐项开启权限**：点击按钮自动跳转到对应系统设置页，并浮出可直接拖入列表的 Rockshot 图标；
    - **默认即用**：开机自启、`~/.local/bin/rockshot` 命令行符号链接与 Sparkle 后台增量自动更新开箱即配好。
 
-> **Windows 10/11（64 位）同步版本（v0.6.0）**：可前往 [joeseesun/rockshot-windows/releases](https://github.com/joeseesun/rockshot-windows/releases) 下载独立安装包，已同步支持区域/全屏/窗口/滚动长截图（含无闪烁全屏双对比光学引导线、手术刀级双描边镂空靶环准星与无色相 8× 放大镜）、防翻车录屏（MP4/GIF）、标注与 3D 样机、长图切片与 Bento 拼图工作室（含 `Ctrl+Alt+Shift+B` 快捷键与剪贴板选图）、超级钉图（含边框美化、最小 5% 缩放、Hover 顶部移动控制条与三档响应式精简控件、右侧堆叠暂存架、一键 OCR 划词与 `T` 翻译）、结构化表格/代码 OCR、**Bob 式悬浮截图翻译（`Alt+Shift+2` 自动双向互译、自然神经语音朗读、多服务对照与 38 套云端/本机免 Key 模型预设）**、连续粘贴栈与剪贴板防膨胀护栏，且与 Mac 版共享同一套 `config.toml` 配置契约。
+> **Windows 10/11（64 位）同步版本（v0.6.1）**：可前往 [joeseesun/rockshot-windows/releases](https://github.com/joeseesun/rockshot-windows/releases) 下载独立安装包，已同步支持区域/全屏/窗口/滚动长截图（含无闪烁全屏双对比光学引导线、手术刀级双描边镂空靶环准星与无色相 8× 放大镜）、防翻车录屏（MP4/GIF）、标注与 3D 样机、长图切片与 Bento 拼图工作室（含 `Ctrl+Alt+Shift+B` 快捷键与剪贴板选图）、超级钉图（含边框美化、最小 5% 缩放、Hover 顶部移动控制条与三档响应式精简控件、右侧堆叠暂存架、一键 OCR 划词与 `T` 翻译）、结构化表格/代码 OCR、**Bob 式悬浮截图翻译（`Alt+Shift+2` 自动双向互译、自然神经语音朗读、多服务对照与 38 套云端/本机免 Key 模型预设）**、连续粘贴栈与剪贴板防膨胀护栏，且与 Mac 版共享同一套 `config.toml` 配置契约。
 
 <details>
 <summary><strong>从源码构建 / 卸载与权限重置命令</strong></summary>

@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.7.0</title>
+      <sparkle:version>260</sparkle:version>
+      <sparkle:shortVersionString>2.7.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Tue, 08 Dec 2026 03:56:57 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>Bob 式悬浮截图翻译、38 套模型与浏览器一键授权（v2.7.0）</h3><ul><li><strong>Bob 式即用即走截图翻译（<code>⌥⇧2</code>）</strong>：框选即弹悬浮译文卡，点窗外自动收起，<code>⌘P</code> 钉住、<code>⌘R</code> 重截、<code>⌘↩</code> 复制并关闭；快速访问卡片、钉图（<code>T</code>）与剪贴板右键也能直接翻译。</li><li><strong>中英自动双向互译</strong>：中文自动译英文、外文自动译中文；支持 PDF 断行合并（<code>⌘⇧J</code>）、自然人声朗读译文与多服务并排对照。</li><li><strong>38 套云端与本机模型</strong>：内置词元跳动、硅基流动、OpenRouter、OpenCode Go、DeepSeek、OpenAI、Claude、Gemini、Kimi、GLM、通义、豆包等，以及 Magpie、Ollama、LM Studio、MLX、vLLM 本机免 Key 服务。</li><li><strong>浏览器一键授权与账号登录</strong>：词元跳动、OpenRouter 一键网页授权取回 Key；Codex 与 ChatGPT 账号登录免填 Key；本机 Magpie / Ollama 在线自动亮绿点、选中并带出模型，一键保存即同时用于截图翻译与标注问答。</li><li><strong>三栏渐进设置与完整选区识字</strong>：「AI 与翻译」拆为截图翻译、AI 模型、语音字幕三栏，首屏只留核心选项；修复截图翻译漏字与长段落截断。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.7.0/Rockshot-v2.7.0.dmg"
+        sparkle:edSignature="dJb2Q1JHFb6DTfEx10/V7wHJWZeNPQmUz4xPfJj4bj+bpE1taMUklUNKn1vOdTNp7WNFbia8aQDbPkh2/4ByBw=="
+        length="91418070"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.7.0/Rockshot-259-to-260.delta"
+          sparkle:deltaFrom="259"
+          length="5596098"
+          type="application/octet-stream"
+          sparkle:edSignature="4Oc1n6qsTDq+hwGTjfSTAtXyTF/vK8VgukUVrVwVhp1O5CYvk9zWV5UZ9NOPIy5wAGZwFuhh/Uo7Qtj9iChwAQ=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.6.3</title>
       <sparkle:version>259</sparkle:version>
       <sparkle:shortVersionString>2.6.3</sparkle:shortVersionString>
