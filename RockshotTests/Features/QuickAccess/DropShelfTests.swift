@@ -495,11 +495,25 @@ final class DropShelfTests: XCTestCase {
   func testFloatingIslandSpawnsRightOfCursorFlipsNearEdgeAndSupportsFolderStashAndZip() throws {
     let visible = CGRect(x: 0, y: 0, width: 1440, height: 870)
 
-    // 拖文件直出右缘统一浮岛：右侧留出干净边距，与晃动共用同一套浮岛尺寸
+    // 拖文件直出右缘统一浮岛：右侧留出干净边距，接收态共享 4 大核心动作格分槽判定
     let rightEdgeIsland = DropShelfFloatingIslandLayout.rightSideReceptorFrame(anchorY: 450, visibleFrame: visible)
     XCTAssertEqual(rightEdgeIsland.size, DropShelfFloatingIslandLayout.receptorSize)
     XCTAssertEqual(rightEdgeIsland.maxX, visible.maxX - DropShelfFloatingIslandLayout.screenMargin)
     XCTAssertTrue(visible.contains(rightEdgeIsland))
+    XCTAssertEqual(
+      DropShelfFloatingIslandLayout.receptorSlot(
+        atWindowPoint: CGPoint(x: rightEdgeIsland.width / 2, y: rightEdgeIsland.height - 40),
+        in: rightEdgeIsland.size
+      ),
+      .stash
+    )
+    XCTAssertEqual(
+      DropShelfFloatingIslandLayout.receptorSlot(
+        atWindowPoint: CGPoint(x: rightEdgeIsland.width - 36, y: 36),
+        in: rightEdgeIsland.size
+      ),
+      .compress
+    )
 
     // 常规位置：应出现在光标右侧并保留间距，不遮挡正在拖动的文件
     let pointer = CGPoint(x: 600, y: 450)

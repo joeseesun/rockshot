@@ -17,7 +17,7 @@ struct DropShelfFloatingIslandView: View {
   let onDockToRight: () -> Void
   let onDismiss: () -> Void
   let onToggleLockAll: () -> Void
-  let onPackZip: () -> Void
+  let onQuickAction: (DropzoneActionSlot) -> Void
   let onRemoveItem: (UUID) -> Void
   let onOpenItem: (QuickAccessPinShelfItem) -> Void
   let onCopyItem: (QuickAccessPinShelfItem) -> Void
@@ -47,43 +47,80 @@ struct DropShelfFloatingIslandView: View {
     .environment(\.usesNonActivatingHoverTracking, true)
   }
 
-  // MARK: - 态 1：原地磁吸接收圈
+  // MARK: - 态 1：统一接收盒（主寄存框 + 标注 / 拼图 / 翻译 / 压缩，与顶部 Dropzone 完全一致）
 
   private var receptorView: some View {
-    let highlighted = islandStore.isDropHovering
-    let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+    let containerShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+    let stashHighlighted = islandStore.activeReceptorSlot == .stash
+    let mainShape = RoundedRectangle(cornerRadius: 13, style: .continuous)
 
-    return VStack(spacing: 10) {
-      ZStack {
-        Circle()
-          .fill(highlighted ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.07))
-          .frame(width: 52, height: 52)
-        Image(systemName: "tray.and.arrow.down.fill")
-          .font(.system(size: 22, weight: .semibold))
-          .foregroundStyle(highlighted ? Color.accentColor : Color.primary)
+    return VStack(spacing: DropShelfMenuBarDropzoneLayout.sectionSpacing) {
+      VStack(spacing: 5) {
+        HStack(spacing: 6) {
+          Image(systemName: "tray.and.arrow.down.fill")
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(stashHighlighted ? Color.accentColor : Color.primary)
+          Text(islandStore.isShiftHeld ? L10n.SuperPin.dropzoneMainStackTitle : L10n.SuperPin.floatingIslandDropTitle)
+            .font(.system(size: 13.5, weight: .semibold))
+            .foregroundStyle(Color.primary)
+            .lineLimit(1)
+        }
+
+        Text(L10n.SuperPin.dropzoneMainSubtitle)
+          .font(.system(size: 11))
+          .foregroundStyle(Color.secondary)
+          .lineLimit(1)
       }
+      .frame(maxWidth: .infinity)
+      .frame(height: DropShelfMenuBarDropzoneLayout.mainZoneHeight)
+      .background(
+        mainShape.fill(stashHighlighted ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.05))
+      )
+      .overlay(
+        mainShape.strokeBorder(
+          stashHighlighted ? Color.accentColor.opacity(0.88) : Color.primary.opacity(0.18),
+          style: StrokeStyle(lineWidth: stashHighlighted ? 1.8 : 1.2, dash: stashHighlighted ? [] : [5, 4])
+        )
+      )
 
-      Text(L10n.SuperPin.floatingIslandDropTitle)
-        .font(.system(size: 13, weight: .semibold))
-        .foregroundStyle(Color.primary)
-        .lineLimit(1)
+      HStack(spacing: DropShelfMenuBarDropzoneLayout.actionGridSpacing) {
+        ForEach(DropzoneActionSlot.quickActions) { slot in
+          let highlighted = islandStore.activeReceptorSlot == slot
+          let tileShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
 
-      Text(L10n.SuperPin.floatingIslandDropSubtitle)
-        .font(.system(size: 11, weight: .regular))
-        .foregroundStyle(Color.secondary)
-        .multilineTextAlignment(.center)
-        .lineLimit(2)
-        .padding(.horizontal, 12)
+          VStack(spacing: 5) {
+            Image(systemName: slot.symbolName)
+              .font(.system(size: 14, weight: .semibold))
+              .foregroundStyle(highlighted ? Color.accentColor : Color.primary)
+            Text(slot.localizedTitle)
+              .font(.system(size: 10.5, weight: .medium))
+              .foregroundStyle(highlighted ? Color.accentColor : Color.secondary)
+              .lineLimit(1)
+              .minimumScaleFactor(0.85)
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .background(
+            tileShape.fill(highlighted ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.05))
+          )
+          .overlay(
+            tileShape.strokeBorder(
+              highlighted ? Color.accentColor.opacity(0.85) : Color.primary.opacity(0.10),
+              lineWidth: highlighted ? 1.5 : 1
+            )
+          )
+        }
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+    .padding(.horizontal, DropShelfMenuBarDropzoneLayout.horizontalPadding)
+    .padding(.top, DropShelfMenuBarDropzoneLayout.topPadding)
+    .padding(.bottom, DropShelfMenuBarDropzoneLayout.bottomPadding)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(.ultraThinMaterial, in: shape)
-    .background(
-      shape.fill(highlighted ? Color.accentColor.opacity(0.10) : Color.clear)
-    )
+    .background(.ultraThinMaterial, in: containerShape)
     .overlay(
-      shape.strokeBorder(
-        highlighted ? Color.accentColor.opacity(0.88) : Color.primary.opacity(0.22),
-        style: StrokeStyle(lineWidth: highlighted ? 2 : 1.5, dash: highlighted ? [] : [6, 5])
+      containerShape.strokeBorder(
+        islandStore.isDropHovering ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.14),
+        lineWidth: 1
       )
     )
   }
@@ -217,17 +254,15 @@ struct DropShelfFloatingIslandView: View {
 
       Spacer(minLength: 4)
 
-      IslandFooterPillButton(
-        symbol: "archivebox",
-        title: "ZIP",
-        action: onPackZip
-      )
-
-      IslandFooterPillButton(
-        symbol: "sidebar.right",
-        title: L10n.SuperPin.floatingIslandDockShort,
-        action: onDockToRight
-      )
+      HStack(spacing: 4) {
+        ForEach(DropzoneActionSlot.quickActions) { slot in
+          IslandFooterIconButton(
+            symbol: slot.symbolName,
+            help: slot.localizedTitle,
+            action: { onQuickAction(slot) }
+          )
+        }
+      }
     }
     .padding(.horizontal, 10)
     .frame(height: 42)
@@ -370,31 +405,27 @@ private struct IslandChromeIconButton: View {
   }
 }
 
-private struct IslandFooterPillButton: View {
+private struct IslandFooterIconButton: View {
   let symbol: String
-  let title: String
+  let help: String
   let action: () -> Void
 
   @State private var isHovering = false
 
   var body: some View {
-    Button(action: action) {
-      HStack(spacing: 4) {
-        Image(systemName: symbol)
-          .font(.system(size: 10.5, weight: .semibold))
-        Text(title)
-          .font(.system(size: 11, weight: .medium))
-      }
-      .foregroundStyle(Color.primary)
-      .padding(.horizontal, 8)
-      .frame(height: 26)
+    Image(systemName: symbol)
+      .font(.system(size: 11.5, weight: .semibold))
+      .foregroundStyle(isHovering ? Color.accentColor : Color.primary.opacity(0.84))
+      .frame(width: 28, height: 26)
       .background(
         RoundedRectangle(cornerRadius: 7, style: .continuous)
           .fill(Color.primary.opacity(isHovering ? 0.13 : 0.06))
       )
-    }
-    .buttonStyle(.plain)
-    .onHover { isHovering = $0 }
+      .overlay {
+        FirstMouseClickTarget(action: action)
+      }
+      .alwaysHover { isHovering = $0 }
+      .tip(help)
   }
 }
 
