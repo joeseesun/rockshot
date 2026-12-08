@@ -28,9 +28,23 @@ enum ClipPasteService {
   static func copy(_ item: ClipFeedItem) -> Bool {
     switch item {
     case .clip(let record):
-      guard ClipLibraryStore.shared.payloads.write(id: record.id) else { return false }
-      ClipLibraryStore.shared.markUsed(id: record.id)
-      return true
+      if ClipLibraryStore.shared.payloads.write(id: record.id) {
+        ClipLibraryStore.shared.markUsed(id: record.id)
+        return true
+      }
+      // 载荷文件缺失时按数据库记录兜底写回剪贴板，避免点击文本/文件卡片无反应且无反馈。
+      if let plain = record.plainText, !plain.isEmpty {
+        _ = ClipboardHelper.copyText(plain, skipClipboardLibrary: true)
+        ClipLibraryStore.shared.markUsed(id: record.id)
+        return true
+      }
+      let existingFiles = record.fileURLs.filter { FileManager.default.fileExists(atPath: $0.path) }
+      if !existingFiles.isEmpty {
+        ClipboardHelper.copyFileURLs(existingFiles, skipClipboardLibrary: true)
+        ClipLibraryStore.shared.markUsed(id: record.id)
+        return true
+      }
+      return false
     case .capture(let record, _, _):
       guard record.fileExists else { return false }
       switch record.captureType {

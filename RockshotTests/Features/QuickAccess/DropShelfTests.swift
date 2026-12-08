@@ -8,6 +8,7 @@
  */
 
 import AppKit
+import Combine
 import ImageIO
 import XCTest
 @testable import Rockshot
@@ -353,10 +354,16 @@ final class DropShelfTests: XCTestCase {
     }
     XCTAssertEqual(viewModel.flatItems.count, 2)
 
+    var closeRequestCount = 0
+    let closeCancellable = viewModel.closeRequests.sink { closeRequestCount += 1 }
+    defer { closeCancellable.cancel() }
+
+    viewModel.isPinned = false
     viewModel.selectedIDs = [imageClip.id, textClip.id]
     let added = viewModel.addToDropShelf(shelfController: shelfController, showToast: false)
     XCTAssertEqual(added, 2)
     XCTAssertEqual(shelfStore.count, 2)
+    XCTAssertEqual(closeRequestCount, 0, "放入中转架后应保持剪贴板面板打开，方便连续放入其他条目")
     XCTAssertTrue(viewModel.selectedIDs.isEmpty, "Clipboard multi-selection clears after stashing")
     XCTAssertEqual(shelfStore.selectionNumber(for: shelfStore.items[0].id), 1)
     XCTAssertEqual(shelfStore.selectionNumber(for: shelfStore.items[1].id), 2)

@@ -10143,6 +10143,121 @@
         }
       }
     },
+    "quick-access.drop-shelf.settings-tab": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop Shelf"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中转架"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中轉架"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.settings-triggers-section": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triggers"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "唤出方式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "喚出方式"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.settings-behavior-section": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docking & Lock"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停靠与锁定"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停靠與鎖定"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.settings-default-lock-title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock new stashed items by default"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新入架条目默认锁定"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新入架條目預設鎖定"
+          }
+        }
+      }
+    },
+    "quick-access.drop-shelf.settings-default-lock-desc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep newly stashed files, images, and text in the Drop Shelf after dragging them out so they can be reused repeatedly"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后，拖入或从剪贴板送入中转架的条目在拖出后不会自动清空，可无限次复用"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟後，拖入或從剪貼簿送入中轉架的條目在拖出後不會自動清空，可無限次重複使用"
+          }
+        }
+      }
+    },
     "quick-access.drop-shelf.settings-section": {
       "extractionState": "manual",
       "localizations": {

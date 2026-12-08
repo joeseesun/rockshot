@@ -37,6 +37,12 @@ final class ClipSidebarHoverState: ObservableObject {
   @Published fileprivate(set) var hoveredSidebarKey: String?
 }
 
+@MainActor
+final class ClipInspectorSyncState: ObservableObject {
+  @Published var lastCopiedID: UUID?
+  @Published var revision: UInt64 = 0
+}
+
 // ============================================================
 // MARK: - Window-Level Single-Hover & Scroll Coordinator
 // ============================================================
@@ -93,6 +99,7 @@ final class ClipPanelPointerTracker: ObservableObject {
 
   weak var feedScrollView: NSScrollView?
   private(set) var mountedCells: [UUID: MountedCellInfo] = [:]
+  private(set) var validFeedIDs: Set<UUID> = []
   private var isListLayoutActive = false
   private var listSections: [ListSectionGeometry] = []
   private var listIndexByID: [UUID: (sectionIndex: Int, rowIndex: Int)] = [:]
@@ -105,9 +112,12 @@ final class ClipPanelPointerTracker: ObservableObject {
   }
 
   func recordMountedCell(id: UUID, isVisualMedia: Bool, docRect: CGRect) -> Bool {
-    if docRect.width > 0, docRect.height > 0 {
-      mountedCells[id] = MountedCellInfo(id: id, isVisualMedia: isVisualMedia, docRect: docRect)
+    guard docRect.width > 0, docRect.height > 0 else { return true }
+    guard validFeedIDs.isEmpty || validFeedIDs.contains(id) else {
+      mountedCells.removeValue(forKey: id)
+      return true
     }
+    mountedCells[id] = MountedCellInfo(id: id, isVisualMedia: isVisualMedia, docRect: docRect)
     return true
   }
 
@@ -215,10 +225,29 @@ final class ClipPanelPointerTracker: ObservableObject {
     }
   }
 
+  func syncValidFeedIDs(_ ids: Set<UUID>, resetGeometry: Bool) {
+    validFeedIDs = ids
+    if resetGeometry {
+      mountedCells.removeAll(keepingCapacity: true)
+    } else {
+      mountedCells = mountedCells.filter { ids.contains($0.key) }
+    }
+    if let hoveredID, !ids.contains(hoveredID) {
+      self.hoveredID = nil
+    }
+  }
+
   func resetMountedCells() {
-    mountedCells.removeAll()
+    mountedCells.removeAll(keepingCapacity: true)
     if hoveredID != nil {
       hoveredID = nil
+    }
+  }
+
+  func scheduleHoverRefresh() {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, let window = self.feedScrollView?.window, window.isVisible else { return }
+      self.updateHover(in: window)
     }
   }
 
@@ -239,7 +268,15 @@ final class ClipPanelPointerTracker: ObservableObject {
        let sv = feedScrollView,
        sv.window === window,
        let docView = sv.documentView {
-      return docView.convert(cell.docRect, to: nil)
+      let docRect = docView.isFlipped
+        ? cell.docRect
+        : CGRect(
+            x: cell.docRect.minX,
+            y: docView.bounds.maxY - cell.docRect.maxY,
+            width: cell.docRect.width,
+            height: cell.docRect.height
+          )
+      return docView.convert(docRect, to: nil)
     }
     for view in registeredViews.allObjects where view.window === window && view.itemID == id {
       let clipped = view.bounds.intersection(view.visibleRect)
@@ -263,15 +300,22 @@ final class ClipPanelPointerTracker: ObservableObject {
     guard clipBounds.contains(clipPt) else { return nil }
 
     // 向下滚动后置顶日期栏（28pt 高）悬在视口顶端，避开它以免点穿或悬停到底下行。
-    if clipBounds.minY > 4 {
+    let scrolledPastTop: Bool = clipView.isFlipped
+      ? (clipBounds.minY > 4)
+      : (docView.bounds.maxY - clipBounds.maxY > 4)
+    if scrolledPastTop {
       let distanceFromTop = clipView.isFlipped ? (clipPt.y - clipBounds.minY) : (clipBounds.maxY - clipPt.y)
       if distanceFromTop < 32 {
         return nil
       }
     }
 
-    let docPt = docView.convert(pt, from: nil)
-    for info in mountedCells.values where info.docRect.contains(docPt) {
+    let rawDocPt = docView.convert(pt, from: nil)
+    let docPt = docView.isFlipped
+      ? rawDocPt
+      : CGPoint(x: rawDocPt.x, y: docView.bounds.maxY - rawDocPt.y)
+    let checkValid = !validFeedIDs.isEmpty
+    for info in mountedCells.values where (!checkValid || validFeedIDs.contains(info.id)) && info.docRect.contains(docPt) {
       return CellHitResult(
         id: info.id,
         localPoint: CGPoint(x: docPt.x - info.docRect.minX, y: docPt.y - info.docRect.minY),
@@ -717,7 +761,15 @@ final class ClipFeedInteractionOverlayNSView: NativeFileDragSourceNSView {
       return self
     }
 
-    let isHovered = (pointerTracker.hoveredID == hit.id)
+      if let event = NSApp.currentEvent,
+         event.type == .leftMouseDown,
+         !pointerTracker.isScrolling,
+         !pointerTracker.isSuppressed,
+         pointerTracker.hoveredID != hit.id {
+        pointerTracker.updateHover(at: winPt, in: window)
+      }
+
+      let isHovered = (pointerTracker.hoveredID == hit.id)
     let isSelected = viewModel.selectedIDs.contains(hit.id)
     let isSelectionActive = viewModel.isSelectionActive
     let showsCheckbox = isSelected || isSelectionActive || isHovered

@@ -23,6 +23,7 @@ enum PreferencesSection: String, CaseIterable, Identifiable, Hashable {
   case general
   case capture
   case clipboard
+  case dropShelf
   case shortcuts
   case ai
   case advanced
@@ -45,6 +46,7 @@ enum PreferencesSection: String, CaseIterable, Identifiable, Hashable {
     case .general: return L10n.Preferences.generalTab
     case .capture: return L10n.PreferencesShell.captureSection
     case .clipboard: return L10n.ClipboardLibrary.prefsTitle
+    case .dropShelf: return L10n.SuperPin.dropShelfTabTitle
     case .shortcuts: return L10n.Preferences.shortcutsTab
     case .ai: return L10n.PreferencesShell.aiSection
     case .advanced: return L10n.Preferences.advancedTab
@@ -57,6 +59,7 @@ enum PreferencesSection: String, CaseIterable, Identifiable, Hashable {
     case .general: return "gearshape"
     case .capture: return "camera.viewfinder"
     case .clipboard: return "doc.on.clipboard"
+    case .dropShelf: return "tray.and.arrow.down"
     case .shortcuts: return "command"
     case .ai: return "cpu"
     case .advanced: return "wrench.and.screwdriver"
@@ -70,6 +73,7 @@ enum PreferencesSection: String, CaseIterable, Identifiable, Hashable {
     case .general: return [.general, .permissions, .menuBar]
     case .capture: return [.capture, .quickAccess, .annotate]
     case .clipboard: return [.clipboard]
+    case .dropShelf: return [.dropShelf]
     case .shortcuts: return [.shortcuts]
     case .ai: return [.ai, .translate]
     case .advanced: return [.advanced, .cloud, .automations, .commandLine]
@@ -98,6 +102,7 @@ enum PreferencesTab: String, CaseIterable, Identifiable, Hashable {
   case quickAccess
   case history
   case clipboard
+  case dropShelf
   case shortcuts
   case automations
   case permissions
@@ -119,6 +124,7 @@ enum PreferencesTab: String, CaseIterable, Identifiable, Hashable {
     case .quickAccess: return L10n.Preferences.quickAccessTab
     case .history: return L10n.Preferences.historyTab
     case .clipboard: return L10n.ClipboardLibrary.prefsTitle
+    case .dropShelf: return L10n.SuperPin.dropShelfTabTitle
     case .shortcuts: return L10n.Preferences.shortcutsTab
     case .automations: return L10n.Preferences.automationsTab
     case .permissions: return L10n.Preferences.permissionsTab
@@ -141,6 +147,7 @@ enum PreferencesTab: String, CaseIterable, Identifiable, Hashable {
     case .quickAccess: return "square.stack.3d.up.fill"
     case .history: return "clock.arrow.circlepath"
     case .clipboard: return "doc.on.clipboard.fill"
+    case .dropShelf: return "tray.and.arrow.down.fill"
     case .shortcuts: return "command"
     case .automations: return "bolt.circle.fill"
     case .permissions: return "lock.shield.fill"

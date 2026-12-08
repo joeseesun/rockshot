@@ -143,7 +143,13 @@ struct ClipRowView: View, Equatable {
             .font(Self.copiedFont)
             .foregroundColor(.green)
         )
-        context.draw(copiedText, at: CGPoint(x: rightX, y: midY), anchor: .trailing)
+        let copiedSize = copiedText.measure(in: CGSize(width: 96, height: 18))
+        let pillW = copiedSize.width + 12
+        let trailingAnchor = showsActionButtons ? (size.width - 114) : rightX
+        let pillRect = CGRect(x: trailingAnchor - pillW, y: midY - 9, width: pillW, height: 18)
+        context.fill(Path(roundedRect: pillRect, cornerRadius: 9, style: .continuous), with: .color(Color.green.opacity(0.14)))
+        context.draw(copiedText, at: CGPoint(x: pillRect.midX, y: midY), anchor: .center)
+        rightX = min(rightX, pillRect.minX - 8)
       } else if !showsActionButtons {
         let timeStr = meta.isOlderThanOneMinuteAtIndex
           ? meta.clockTimeText
@@ -154,8 +160,10 @@ struct ClipRowView: View, Equatable {
             .foregroundColor(.secondary)
         )
         context.draw(timeText, at: CGPoint(x: rightX, y: midY), anchor: .trailing)
+        rightX -= 74
+      } else {
+        rightX = min(rightX, size.width - 114)
       }
-      rightX -= 74
 
       if let appIcon = ClipThumbnailCache.shared.smallAppIcon(bundleID: item.sourceAppBundleID) {
         context.draw(Image(nsImage: appIcon), in: CGRect(x: rightX - 14, y: midY - 7, width: 14, height: 14))
@@ -249,7 +257,10 @@ struct ClipRowView: View, Equatable {
         Label(L10n.ClipboardLibrary.copied, systemImage: "checkmark")
           .font(Self.copiedFont)
           .foregroundStyle(.green)
-          .frame(width: 64, alignment: .trailing)
+          .padding(.horizontal, 6)
+          .frame(height: 18)
+          .background(Capsule(style: .continuous).fill(Color.green.opacity(0.14)))
+          .padding(.trailing, showsActionButtons ? 74 : 0)
       } else {
         Text(
           meta.isOlderThanOneMinuteAtIndex
@@ -363,10 +374,10 @@ struct ClipRowView: View, Equatable {
   ) -> [CGRect] {
     var rects: [CGRect] = []
     if showsCheckbox {
-      rects.append(CGRect(x: 6, y: 0, width: 30, height: bounds.height))
+      rects.append(CGRect(x: 4, y: 0, width: 32, height: bounds.height))
     }
     if showsActionButtons {
-      rects.append(CGRect(x: max(0, bounds.width - 112), y: 0, width: 106, height: bounds.height))
+      rects.append(CGRect(x: max(0, bounds.width - 116), y: 0, width: 112, height: bounds.height))
     }
     return rects
   }
@@ -383,14 +394,24 @@ struct ClipCellGeometryTracker: View {
 
   var body: some View {
     if let tracker {
-      GeometryReader { proxy in
-        let _ = tracker.recordMountedCell(
-          id: id,
-          isVisualMedia: isVisualMedia,
-          docRect: proxy.frame(in: .named(ClipPanelCoordinateSpace.feedDocument))
-        )
+      if #available(macOS 15.0, *) {
         Color.clear
+          .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .named(ClipPanelCoordinateSpace.feedDocument))
+          } action: { rect in
+            _ = tracker.recordMountedCell(id: id, isVisualMedia: isVisualMedia, docRect: rect)
+          }
           .onDisappear { tracker.unregisterMountedCell(id: id) }
+      } else {
+        GeometryReader { proxy in
+          let rect = proxy.frame(in: .named(ClipPanelCoordinateSpace.feedDocument))
+          let _ = tracker.recordMountedCell(id: id, isVisualMedia: isVisualMedia, docRect: rect)
+          Color.clear
+            .onChange(of: rect) { next in
+              _ = tracker.recordMountedCell(id: id, isVisualMedia: isVisualMedia, docRect: next)
+            }
+            .onDisappear { tracker.unregisterMountedCell(id: id) }
+        }
       }
     }
   }

@@ -52,6 +52,7 @@ enum ClipVisualStyle {
   static func tint(for category: ClipFeedCategory) -> Color {
     switch category {
     case .all: return .secondary
+    case .frequent: return .orange
     case .favorites: return .yellow
     case .text: return tint(for: ClipKind.text)
     case .link: return tint(for: ClipKind.link)
@@ -97,6 +98,7 @@ enum ClipVisualStyle {
   static func title(for category: ClipFeedCategory) -> String {
     switch category {
     case .all: return L10n.ClipboardLibrary.categoryAll
+    case .frequent: return L10n.ClipboardLibrary.categoryFrequent
     case .favorites: return L10n.ClipboardLibrary.categoryFavorites
     case .text: return L10n.ClipboardLibrary.categoryText
     case .link: return L10n.ClipboardLibrary.categoryLinks

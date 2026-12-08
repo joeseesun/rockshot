@@ -579,6 +579,8 @@ enum RockshotDeepLinkAction: Equatable {
       return .history
     case "clipboard", "clips":
       return .clipboard
+    case "dropshelf", "drop-shelf", "shelf":
+      return .dropShelf
     case "shortcuts", "keyboard-shortcuts":
       return .shortcuts
     case "automations", "automation", "workflows":

@@ -23,6 +23,7 @@ PreferencesSection 是侧栏分区，由 `tabs` 决定包含哪些块。调整�
 | 通用 | general, permissions, menuBar |
 | 截图与录屏 | capture, quickAccess, annotate |
 | 剪贴板 | clipboard, history |
+| 中转架 | dropShelf |
 | 快捷键 | shortcuts |
 | AI 与翻译 | ai, translate |
 | 高级 | advanced, cloud, automations, commandLine |
@@ -34,13 +35,15 @@ PreferencesView.swift: 根视图 + PreferencesDetailPane（复用 ScrollView，�
 PreferencesWindowController.swift: 窗口唯一入口，管理激活策略；使用 .fullScreenPrimary 与 frameAutosaveName 支持自由缩放、全屏与尺寸记忆；NSHostingView.sizingOptions = [] 消除缩放卡顿；关窗即拆 SwiftUI 层级。
 PreferencesManager.swift / PreferencesProviding.swift: 偏好读写服务，与界面无关。
 Models/PreferencesNavigationState.swift: PreferencesSection、PreferencesTab、PreferencesRevealRequest、导航状态（分区、展开集合、跳转、行闪烁）。
+Models/PreferencesSearchCatalog.swift: 全局设置检索目录，覆盖全部 8 个分区、折叠块与核心设置行（支持中英文多词检索并直连 reveal 跳转）。
 Models/PreferencesUpdateStatus.swift: 在线更新状态源。UpdaterManager 委托回调写入；侧栏小点与关于页读取。
 Models/PreferencesKeys.swift: 全部 UserDefaults 键。
 Models/AboutContributor.swift / CloudShareLinkStyle.swift / CloudUploadFloatingPosition.swift / PreferencesOCRModelListViewModel.swift: 各块的数据模型。
 Components/PreferencesForm.swift: PrefForm、PrefSection（构造器与 SwiftUI Section 对应）、小号 switch 样式。新设置页一律用它，禁止 Form(.grouped)。
 Components/PreferencesAnnotateSettingsView.swift: 标注页。工具分组含「工具栏工具」（打开 AnnotateToolbarCustomizeSheet）与「截图并标注工具栏」位置（annotate.inlineToolbarSide：above / below，放不下时换侧）。
 Components/PreferencesSettingRow.swift: SettingRow（标题、ⓘ 提示、右侧控件；跳转锚点 = 标题）。
-Components/PreferencesSidebarView.swift: 左栏，单色图标 + 文字，↑↓ 切换，「关于」有更新小点。
+Components/PreferencesSidebarView.swift: 左栏，顶部全局搜索框（⌘F 聚焦、Esc 清空）+ 8 个分区单色图标与文字，↑↓ 切换，「关于」有更新小点。
+Components/PreferencesDropShelfSettingsView.swift: 独立「中转架」设置页，集中管理晃两下/按空格/菜单栏 Dropzone/右缘磁吸/拖起自动弹出、自动收边与默认锁定开关。
 Components/PreferencesAboutSettingsView.swift: 关于页：版本与在线更新、更新选项、公众号与赞赏二维码（Assets: AboutWechatQR、AboutRewardQR）、链接、隐私说明。
 Components/PreferencesIconTile.swift: 深色图标块与配色，供快捷键、云上传、自动化卡片标题使用。
 Components/PreferencesPageHero.swift: PreferencesExpandableCardHeader（快捷键块的可展开卡片标题）。

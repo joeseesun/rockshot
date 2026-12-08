@@ -330,7 +330,8 @@ struct ClipboardPanelView: View {
 
         ClipInspectorPaneContainerView(
           viewModel: viewModel,
-          focusState: viewModel.pointerTracker.focusState
+          focusState: viewModel.pointerTracker.focusState,
+          inspectorSync: viewModel.inspectorSync
         )
         .frame(width: 276)
       }

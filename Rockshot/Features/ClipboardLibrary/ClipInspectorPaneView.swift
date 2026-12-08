@@ -97,9 +97,11 @@ private final class ClipInspectorEnrichmentLoader: ObservableObject {
 struct ClipInspectorPaneContainerView: View {
   let viewModel: ClipboardPanelViewModel
   @ObservedObject var focusState: ClipPanelFocusState
+  @ObservedObject var inspectorSync: ClipInspectorSyncState
   var body: some View {
+    let _ = inspectorSync.revision
     if let item = focusState.focusedID.flatMap(viewModel.item(for:)) ?? viewModel.flatItems.first {
-      ClipInspectorPaneView(item: item, meta: viewModel.displayMeta(for: item), isJustCopied: viewModel.lastCopiedID == item.id, canReveal: viewModel.canRevealInFinder(item), viewModel: viewModel)
+      ClipInspectorPaneView(item: item, meta: viewModel.displayMeta(for: item), isJustCopied: inspectorSync.lastCopiedID == item.id, canReveal: viewModel.canRevealInFinder(item), viewModel: viewModel)
     } else {
       Color.clear
     }

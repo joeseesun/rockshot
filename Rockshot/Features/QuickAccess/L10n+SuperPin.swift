@@ -672,6 +672,41 @@ extension L10n {
     }
 
     // 临时中转架偏好设置
+    static var dropShelfTabTitle: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-tab",
+        defaultValue: "Drop Shelf",
+        comment: "Sidebar tab title for Drop Shelf settings"
+      )
+    }
+    static var dropShelfTriggerSectionTitle: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-triggers-section",
+        defaultValue: "Triggers",
+        comment: "Drop Shelf settings section for wake triggers"
+      )
+    }
+    static var dropShelfBehaviorSectionTitle: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-behavior-section",
+        defaultValue: "Docking & Lock",
+        comment: "Drop Shelf settings section for docking and default lock behavior"
+      )
+    }
+    static var dropShelfDefaultLockTitle: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-default-lock-title",
+        defaultValue: "Lock new stashed items by default",
+        comment: "Preferences toggle title for default lock on new Drop Shelf items"
+      )
+    }
+    static var dropShelfDefaultLockDescription: String {
+      L10n.string(
+        "quick-access.drop-shelf.settings-default-lock-desc",
+        defaultValue: "Keep newly stashed files, images, and text in the Drop Shelf after dragging them out so they can be reused repeatedly",
+        comment: "Preferences toggle description for default lock on new Drop Shelf items"
+      )
+    }
     static var dropShelfSectionTitle: String {
       L10n.string(
         "quick-access.drop-shelf.settings-section",

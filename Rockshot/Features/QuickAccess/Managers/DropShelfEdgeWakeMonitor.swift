@@ -496,7 +496,7 @@ final class DropShelfEdgeWakeMonitor {
   // MARK: - 偏好读取
 
   private var isAutoShowOnDragEnabled: Bool {
-    UserDefaults.standard.object(forKey: PreferencesKeys.dropShelfAutoShowOnDragEnabled) as? Bool ?? true
+    UserDefaults.standard.object(forKey: PreferencesKeys.dropShelfAutoShowOnDragEnabled) as? Bool ?? false
   }
 
   private var isEdgeWakeEnabled: Bool {

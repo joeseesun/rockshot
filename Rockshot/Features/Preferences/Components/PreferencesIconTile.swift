@@ -69,6 +69,7 @@ extension PreferencesTab {
     case .translate: return PreferencesIconTint(hue: 150, saturation: 0.6)
     case .history: return PreferencesIconTint(hue: 40, saturation: 0.66)
     case .clipboard: return PreferencesIconTint(hue: 300, saturation: 0.55)
+    case .dropShelf: return PreferencesIconTint(hue: 205, saturation: 0.65)
     case .menuBar: return PreferencesIconTint(hue: 174)
     case .cloud: return PreferencesIconTint(hue: 198)
     case .permissions: return PreferencesIconTint(hue: 18, saturation: 0.64)

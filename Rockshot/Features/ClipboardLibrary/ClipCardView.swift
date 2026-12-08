@@ -542,16 +542,16 @@ struct ClipCardView: View, Equatable {
   ) -> [CGRect] {
     var rects: [CGRect] = []
     if showsCheckbox {
-      rects.append(CGRect(x: 4, y: 5, width: 30, height: 30))
+      rects.append(CGRect(x: 2, y: 4, width: 34, height: 34))
     }
     if showsActionButtons {
-      rects.append(CGRect(x: max(0, bounds.width - 112), y: 6, width: 106, height: 30))
+      rects.append(CGRect(x: max(0, bounds.width - 116), y: 4, width: 112, height: 34))
       if hasMediaButton {
         rects.append(CGRect(
-          x: max(0, bounds.width - 49),
-          y: max(0, bounds.height - 74),
-          width: 32,
-          height: 32
+          x: max(0, bounds.width - 51),
+          y: max(0, bounds.height - 76),
+          width: 36,
+          height: 36
         ))
       }
     }

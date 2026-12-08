@@ -7,7 +7,7 @@
 //  [OUTPUT]: ClipboardPanelViewModel 原生拖出、放入中转架与访达显示扩展（resolvableFileURLs / dragItems / dragPayload /
 //            addToDropShelf / canRevealInFinder / reveal / revealFileURLs）
 //  [POS]: Features/ClipboardLibrary 的外部文件交互层。将纯内存位图、外部沙盒容器临时图片、多文件/视频剪贴与多选集合
-//         统一解析为保序实体文件列表，支持一键寄存至右侧临时中转架，并在未置顶时先收起面板再唤起访达。
+//         统一解析为保序实体文件列表，支持一键寄存至右侧临时中转架（保持面板打开便于连续收集），并在未置顶时先收起面板再唤起访达。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -150,9 +150,6 @@ extension ClipboardPanelViewModel {
       )
     }
     clearSelection()
-    if !isPinned {
-      closeRequests.send()
-    }
     return added
   }
 }

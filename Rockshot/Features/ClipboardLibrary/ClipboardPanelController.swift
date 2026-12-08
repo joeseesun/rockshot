@@ -190,6 +190,7 @@ final class ClipboardPanelController {
     viewModel.tagEditorItem = nil
     viewModel.pendingDeletion = nil
     viewModel.isConfirmingClear = false
+    viewModel.isConfirmingClearImages = false
     viewModel.clearSelection()
     panel?.orderOut(nil)
     scheduleIdleResourceReclaim()
@@ -381,7 +382,8 @@ final class ClipboardPanelController {
     panel.onDidResignKey = { [weak self] in
       // 确认框是独立窗口，弹出时面板会失去 key，不能借此关面板；外部拖拽期间面板透明穿透亦保持存活，以免销毁 NSDraggingSource。
       guard let self, !self.isExternalDragActive, self.isVisible, !self.viewModel.isPinned,
-            self.viewModel.tagEditorItem == nil, self.viewModel.pendingDeletion == nil else { return }
+            self.viewModel.tagEditorItem == nil, self.viewModel.pendingDeletion == nil,
+            !self.viewModel.isConfirmingClear, !self.viewModel.isConfirmingClearImages else { return }
       if self.isActivationSideEffect() {
         self.panel?.makeKeyAndOrderFront(nil)
         return
@@ -573,14 +575,17 @@ final class ClipboardPanel: NSPanel {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     let queryEmpty = vm.queryText.isEmpty
     // 自定义确认框打开时：Esc 取消，回车确认，吞掉其余按键。
-    if vm.pendingDeletion != nil || vm.isConfirmingClear {
+    if vm.pendingDeletion != nil || vm.isConfirmingClear || vm.isConfirmingClearImages {
       switch Int(event.keyCode) {
       case kVK_Escape:
         vm.pendingDeletion = nil
         vm.isConfirmingClear = false
+        vm.isConfirmingClearImages = false
       case kVK_Return, kVK_ANSI_KeypadEnter:
         if vm.pendingDeletion != nil {
           vm.confirmPendingDeletion()
+        } else if vm.isConfirmingClearImages {
+          vm.clearCopiedImages()
         } else if vm.isConfirmingClear {
           vm.clearHistory()
         }
@@ -742,8 +747,8 @@ final class ClipboardPanel: NSPanel {
     case kVK_Delete where flags == .command, kVK_ForwardDelete where flags == .command:
       vm.requestDelete(); return true
 
-    case kVK_Delete where flags.isEmpty && queryEmpty && vm.isSelectionActive && !vm.selectedIDs.isEmpty,
-         kVK_ForwardDelete where flags.isEmpty && queryEmpty && vm.isSelectionActive && !vm.selectedIDs.isEmpty:
+    case kVK_Delete where flags.isEmpty && queryEmpty && (vm.isSelectionActive ? !vm.selectedIDs.isEmpty : vm.focusedItem != nil),
+         kVK_ForwardDelete where flags.isEmpty && queryEmpty && (vm.isSelectionActive ? !vm.selectedIDs.isEmpty : vm.focusedItem != nil):
       vm.requestDelete(); return true
 
     default:

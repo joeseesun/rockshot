@@ -19,6 +19,7 @@ import Foundation
 /// 文件按 ClipFileFamily 细分；视频、音频归「媒体」，不再算进「文件」。
 enum ClipFeedCategory: String, CaseIterable, Identifiable {
   case all
+  case frequent
   case favorites
   case captures
   case text
@@ -45,7 +46,7 @@ enum ClipFeedCategory: String, CaseIterable, Identifiable {
 
   var group: Group {
     switch self {
-    case .all, .favorites, .captures: return .library
+    case .all, .frequent, .favorites, .captures: return .library
     case .text, .link, .code, .color: return .content
     case .image, .video, .audio: return .media
     case .file, .pdf, .document, .spreadsheet, .presentation, .webpage, .archive: return .files
@@ -72,6 +73,7 @@ enum ClipFeedCategory: String, CaseIterable, Identifiable {
   var systemIconName: String {
     switch self {
     case .all: return "tray.full"
+    case .frequent: return "flame"
     case .favorites: return "star"
     case .captures: return "camera.viewfinder"
     case .text: return ClipKind.text.systemIconName
@@ -104,6 +106,7 @@ enum ClipFeedCategory: String, CaseIterable, Identifiable {
         result.insert(.image)
       }
     case .clip(let r):
+      if r.useCount > 0 { result.insert(.frequent) }
       switch r.kind {
       case .text, .richText: result.insert(.text)
       case .link: result.insert(.link)
@@ -156,6 +159,18 @@ enum ClipFeedItem: Identifiable, Equatable {
     switch self {
     case .clip(let r): return r.isFavorite
     case .capture(_, _, let isFavorite): return isFavorite
+    }
+  }
+
+  var useCount: Int {
+    if case .clip(let r) = self { return r.useCount }
+    return 0
+  }
+
+  var lastUsedAt: Date {
+    switch self {
+    case .clip(let r): return r.lastUsedAt
+    case .capture(let r, _, _): return r.capturedAt
     }
   }
 

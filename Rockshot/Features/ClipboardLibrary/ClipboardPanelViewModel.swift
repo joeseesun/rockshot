@@ -24,12 +24,36 @@ final class ClipboardPanelViewModel: ObservableObject {
   // 输入状态
   // ------------------------------------------------------------
 
-  @Published var category: ClipFeedCategory = .all
-  @Published var queryText = ""
+  @Published var category: ClipFeedCategory = .all {
+    didSet {
+      if oldValue != category, !isBatchUpdatingFilters {
+        applyFilter(resetFocus: true)
+      }
+    }
+  }
+  @Published var queryText = "" {
+    didSet {
+      if oldValue != queryText, !isBatchUpdatingFilters {
+        applyFilter(resetFocus: true)
+      }
+    }
+  }
   /// 侧栏点选的标签。与 category、appFilter、搜索词同时生效。
-  @Published var tagFilter: String?
+  @Published var tagFilter: String? {
+    didSet {
+      if oldValue != tagFilter, !isBatchUpdatingFilters {
+        applyFilter(resetFocus: true)
+      }
+    }
+  }
   /// 来源 App 筛选，值为 bundle ID（没有时为 App 名）。
-  @Published var appFilter: String?
+  @Published var appFilter: String? {
+    didSet {
+      if oldValue != appFilter, !isBatchUpdatingFilters {
+        applyFilter(resetFocus: true)
+      }
+    }
+  }
   @Published var layout: ClipPanelLayout {
     didSet {
       if oldValue != layout {
@@ -94,7 +118,13 @@ final class ClipboardPanelViewModel: ObservableObject {
   @Published private(set) var appFacets: [ClipFacet] = []
   @Published private(set) var isPaused = false
   /// 刚复制的条目。卡片据此闪一下「已复制」，1.2 秒后清空。
-  @Published private(set) var lastCopiedID: UUID?
+  @Published private(set) var lastCopiedID: UUID? {
+    didSet {
+      if inspectorSync.lastCopiedID != lastCopiedID {
+        inspectorSync.lastCopiedID = lastCopiedID
+      }
+    }
+  }
 
   /// 预计算的前 9 项快捷键序号（1...9）与渲染元数据，随 sections 同拍就绪，O(1) 读取。
   private(set) var shortcutIndices: [UUID: Int] = [:]
@@ -102,6 +132,8 @@ final class ClipboardPanelViewModel: ObservableObject {
 
   /// 单窗口级指针悬停与滚轮抑制器，避免视图树挂载数千个 NSTrackingArea。
   let pointerTracker = ClipPanelPointerTracker()
+  /// 分栏检视器独立同步源：仅在复制/收藏/标签/条目刷新时触发检视栏重绘，方向键切焦点零列表开销。
+  let inspectorSync = ClipInspectorSyncState()
   /// 全表共享引用动作汇点，零逐行闭包分配。
   private(set) lazy var actionSink = ClipItemActionSink(viewModel: self)
 
@@ -126,6 +158,7 @@ final class ClipboardPanelViewModel: ObservableObject {
   private var cancellables: Set<AnyCancellable> = []
   private var copiedResetTask: Task<Void, Never>?
   private var lastIncludeCaptures = ClipboardLibraryPreferences.includeCaptures()
+  private var isBatchUpdatingFilters = false
 
   init(
     store: ClipLibraryStore? = nil,
@@ -168,14 +201,6 @@ final class ClipboardPanelViewModel: ObservableObject {
             favoriteCaptureIDs: self.store.favoriteCaptureIDs
           )
         }
-      }
-      .store(in: &cancellables)
-
-    Publishers.CombineLatest4($category, $queryText.removeDuplicates(), $tagFilter, $appFilter)
-      .dropFirst()
-      .sink { [weak self] _, _, _, _ in
-        // @Published 在 willSet 时发出：推迟一拍读取新值。
-        DispatchQueue.main.async { self?.applyFilter(resetFocus: true) }
       }
       .store(in: &cancellables)
 
@@ -342,6 +367,7 @@ final class ClipboardPanelViewModel: ObservableObject {
     }
     sections = nextSections
     pointerTracker.updateListLayout(sections: nextSections, isListLayout: layout == .list)
+    inspectorSync.revision &+= 1
     if let preview = previewItem, let fresh = freshByID[preview.id]?.item {
       previewItem = fresh
     }
@@ -381,7 +407,7 @@ final class ClipboardPanelViewModel: ObservableObject {
   private func applyFilter(resetFocus: Bool) {
     let query = ClipSmartQuery(queryText)
     let now = Date()
-    let filteredEntries = entries.filter { [category, tagFilter, appFilter] entry in
+    var filteredEntries = entries.filter { [category, tagFilter, appFilter] entry in
       entry.categories.contains(category)
         && (tagFilter.map { entry.item.tags.contains($0) } ?? true)
         && (appFilter.map { $0 == entry.appKey } ?? true)
@@ -392,6 +418,17 @@ final class ClipboardPanelViewModel: ObservableObject {
           typeNames: entry.typeNames,
           now: now
         ))
+    }
+    if category == .frequent {
+      filteredEntries.sort { lhs, rhs in
+        if lhs.item.useCount != rhs.item.useCount {
+          return lhs.item.useCount > rhs.item.useCount
+        }
+        if lhs.item.lastUsedAt != rhs.item.lastUsedAt {
+          return lhs.item.lastUsedAt > rhs.item.lastUsedAt
+        }
+        return lhs.item.date > rhs.item.date
+      }
     }
 
     var items: [ClipFeedItem] = []
@@ -412,9 +449,14 @@ final class ClipboardPanelViewModel: ObservableObject {
     flatIndexByID = indexByID
     shortcutIndices = shortcuts
     flatItems = items
-    let grouped = ClipDaySection.group(filteredEntries)
+    let grouped = category == .frequent
+      ? ClipDaySection.frequentGroup(filteredEntries, title: L10n.ClipboardLibrary.categoryFrequentSectionTitle)
+      : ClipDaySection.group(filteredEntries)
     sections = grouped
+    pointerTracker.syncValidFeedIDs(Set(indexByID.keys), resetGeometry: false)
     pointerTracker.updateListLayout(sections: grouped, isListLayout: layout == .list)
+    pointerTracker.scheduleHoverRefresh()
+    inspectorSync.revision &+= 1
 
     if resetFocus || focusedID.map({ indexByID[$0] == nil }) ?? true {
       focusedID = items.first?.id
@@ -442,9 +484,13 @@ final class ClipboardPanelViewModel: ObservableObject {
   }
 
   func clearFilters() {
+    guard hasActiveFilter else { return }
+    isBatchUpdatingFilters = true
     queryText = ""
     tagFilter = nil
     appFilter = nil
+    isBatchUpdatingFilters = false
+    applyFilter(resetFocus: true)
   }
 
   // ============================================================
@@ -678,7 +724,16 @@ final class ClipboardPanelViewModel: ObservableObject {
   func copy(_ item: ClipFeedItem? = nil, plainText: Bool = false) -> Bool {
     guard let item = item ?? focusedItem else { return false }
     let ok = plainText ? ClipPasteService.copyPlainText(item) : ClipPasteService.copy(item)
-    if ok { markCopied(item) }
+    if ok {
+      markCopied(item)
+    } else if !DatabaseManager.isRunningUnderXCTest {
+      AppToastManager.shared.show(
+        message: "原内容已失效，无法复制",
+        style: .warning,
+        duration: 1.6,
+        variant: .compact
+      )
+    }
     return ok
   }
 

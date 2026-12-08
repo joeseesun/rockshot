@@ -306,6 +306,14 @@ struct ClipDaySection: Identifiable, Equatable {
     flush()
     return sections
   }
+
+  static func frequentGroup(
+    _ entries: [ClipFeedIndexedEntry],
+    title: String
+  ) -> [ClipDaySection] {
+    guard !entries.isEmpty else { return [] }
+    return [ClipDaySection(id: Date(timeIntervalSince1970: 0), title: title, entries: entries)]
+  }
 }
 
 /// 侧栏标签或来源菜单的一项：值 + 命中数量。
@@ -349,6 +357,7 @@ final class ClipFeedIndexCache {
   private struct EntrySignature: Equatable {
     let date: Date
     let isFavorite: Bool
+    let useCount: Int
     let title: String
     let tagsStorage: String
     let plainTextLength: Int
@@ -545,6 +554,7 @@ final class ClipFeedIndexCache {
       return EntrySignature(
         date: r.createdAt,
         isFavorite: r.isFavorite,
+        useCount: r.useCount,
         title: r.title,
         tagsStorage: r.tagsStorage,
         plainTextLength: r.plainText?.utf8.count ?? 0,
@@ -556,6 +566,7 @@ final class ClipFeedIndexCache {
       return EntrySignature(
         date: r.capturedAt,
         isFavorite: fav,
+        useCount: 0,
         title: r.fileName,
         tagsStorage: "",
         plainTextLength: 0,

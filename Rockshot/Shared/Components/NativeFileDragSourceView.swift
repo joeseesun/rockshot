@@ -77,7 +77,7 @@ struct NativeFileDragSourceView: NSViewRepresentable {
 // ============================================================================
 
 class NativeFileDragSourceNSView: NSView, NSDraggingSource {
-  static let dragThreshold: CGFloat = 4
+  static let dragThreshold: CGFloat = 8
   private static let filePreviewSize = NSSize(width: 108, height: 76)
   private static let textPreviewSize = NSSize(width: 136, height: 64)
   private static let trackedTapModifiers: NSEvent.ModifierFlags = [.command, .shift, .option, .control]

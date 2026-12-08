@@ -755,4 +755,135 @@ final class ClipboardPanelViewModelTests: XCTestCase {
     let narrowFeedSV = try XCTUnwrap(viewModel.pointerTracker.feedScrollView)
     XCTAssertEqual(narrowFeedSV.frame.width, 451.5, accuracy: 8, "Expected split inspector to auto-collapse when content well < 520pt")
   }
+
+  func testFrequentCategoryFiltersAndSortsByUseCountDescending() async throws {
+    let now = Date()
+    let once = try XCTUnwrap(store.ingest(makeTextSnapshot("Used once-\(UUID().uuidString)"), now: now))
+    let twice = try XCTUnwrap(store.ingest(makeTextSnapshot("Used twice-\(UUID().uuidString)"), now: now.addingTimeInterval(1)))
+    let fiveTimes = try XCTUnwrap(store.ingest(makeTextSnapshot("Used five-\(UUID().uuidString)"), now: now.addingTimeInterval(2)))
+
+    // Duplicate ingest increments useCount (twice -> useCount 1, fiveTimes -> useCount 4)
+    _ = store.ingest(makeTextSnapshot(twice.plainText ?? ""), now: now.addingTimeInterval(10))
+    for step in 1...4 {
+      _ = store.ingest(makeTextSnapshot(fiveTimes.plainText ?? ""), now: now.addingTimeInterval(Double(10 + step)))
+    }
+    await waitForFeedCount(3)
+
+    XCTAssertEqual(viewModel.categoryCounts[.frequent], 2)
+    XCTAssertTrue(viewModel.visibleCategories.contains(.frequent))
+
+    viewModel.category = .frequent
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    XCTAssertEqual(viewModel.flatItems.map(\.id), [fiveTimes.id, twice.id])
+    XCTAssertFalse(viewModel.flatItems.contains { $0.id == once.id })
+    XCTAssertEqual(viewModel.sections.count, 1)
+  }
+
+  func testRealGridPanelHoverDeleteAndCopyAfterSwitchingToSmallCategory() async throws {
+    let now = Date()
+    for i in 0..<8 {
+      _ = store.ingest(makeTextSnapshot("Ordinary note \(i)-\(UUID().uuidString)"), now: now.addingTimeInterval(Double(i)))
+    }
+    let code1 = try XCTUnwrap(store.ingest(
+      makeTextSnapshot("func greet(_ name: String) -> String {\n  return \"Hello, \\(name)!\"\n}"),
+      now: now.addingTimeInterval(20)
+    ))
+    let code2 = try XCTUnwrap(store.ingest(
+      makeTextSnapshot("struct Point { let x: Int; let y: Int }"),
+      now: now.addingTimeInterval(21)
+    ))
+    await waitForFeedCount(10)
+    viewModel.layout = .grid
+
+    let panel = ClipboardPanel(
+      contentRect: NSRect(x: 80, y: 80, width: 880, height: 600),
+      viewModel: viewModel
+    )
+    panel.isReleasedWhenClosed = false
+    let host = NSHostingView(rootView: ClipboardPanelView(viewModel: viewModel))
+    host.frame = NSRect(x: 0, y: 0, width: 880, height: 600)
+    panel.contentView = ClipboardPanelResizeHandles.container(wrapping: host, pointerTracker: viewModel.pointerTracker)
+    panel.orderFrontRegardless()
+    host.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+    host.layoutSubtreeIfNeeded()
+    defer {
+      panel.contentView = nil
+      panel.orderOut(nil)
+      panel.close()
+    }
+
+    // Switch from All (10 items) to Code (2 items) — reproduces the short-viewport category switch.
+    viewModel.category = .code
+    RunLoop.main.run(until: Date().addingTimeInterval(0.10))
+    host.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+
+    XCTAssertEqual(viewModel.flatItems.count, 2)
+    let firstCardID = viewModel.flatItems[0].id
+    let secondCardID = viewModel.flatItems[1].id
+    XCTAssertTrue([code1.id, code2.id].contains(firstCardID))
+
+    // Stale cells from .all must be pruned so they cannot shadow the 2 visible code cards.
+    XCTAssertTrue(Set(viewModel.pointerTracker.mountedCells.keys).isSubset(of: Set([firstCardID, secondCardID])))
+
+    let firstRect = try XCTUnwrap(
+      viewModel.pointerTracker.windowRect(for: firstCardID, in: panel),
+      "First code card must resolve a valid windowRect after category switch"
+    )
+    let centerPt = NSPoint(x: firstRect.midX, y: firstRect.midY)
+    viewModel.pointerTracker.updateHover(at: centerPt, in: panel)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    XCTAssertEqual(
+      viewModel.pointerTracker.hoveredID,
+      firstCardID,
+      "Hovering over code card after category switch must update hoveredID so action buttons mount"
+    )
+
+    // Click the trash button at top-right of the hovered card (NSWindow bottom-left origin: maxY - 21, maxX - 21)
+    let trashPt = NSPoint(x: firstRect.maxX - 21, y: firstRect.maxY - 21)
+    func sendClick(at pt: NSPoint) throws {
+      let down = try XCTUnwrap(NSEvent.mouseEvent(
+        with: .leftMouseDown,
+        location: pt,
+        modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: panel.windowNumber,
+        context: nil,
+        eventNumber: 1,
+        clickCount: 1,
+        pressure: 1
+      ))
+      let up = try XCTUnwrap(NSEvent.mouseEvent(
+        with: .leftMouseUp,
+        location: pt,
+        modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime + 0.01,
+        windowNumber: panel.windowNumber,
+        context: nil,
+        eventNumber: 2,
+        clickCount: 1,
+        pressure: 0
+      ))
+      panel.sendEvent(down)
+      panel.sendEvent(up)
+      RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+    }
+
+    try sendClick(at: trashPt)
+    XCTAssertEqual(viewModel.flatItems.map(\.id), [secondCardID], "Clicking hover trash button must delete the hovered card")
+
+    // After deletion, the remaining second card shifted left into slot 0; its geometry MUST update so hover & click copy work.
+    host.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+    let shiftedRect = try XCTUnwrap(viewModel.pointerTracker.windowRect(for: secondCardID, in: panel))
+    let shiftedCenter = NSPoint(x: shiftedRect.midX, y: shiftedRect.midY)
+    viewModel.pointerTracker.updateHover(at: shiftedCenter, in: panel)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    XCTAssertEqual(viewModel.pointerTracker.hoveredID, secondCardID, "Remaining card must remain hoverable after sibling deletion")
+
+    try sendClick(at: shiftedCenter)
+    XCTAssertEqual(viewModel.lastCopiedID, secondCardID, "Clicking remaining card body must copy and show feedback")
+    XCTAssertEqual(viewModel.inspectorSync.lastCopiedID, secondCardID, "Inspector sync state must mirror copied item")
+  }
 }

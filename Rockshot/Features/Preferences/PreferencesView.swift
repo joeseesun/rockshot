@@ -123,6 +123,7 @@ private struct PreferencesDetailPane: View {
     case .quickAccess: QuickAccessSettingsView()
     case .history: HistorySettingsView()
     case .clipboard: ClipboardSettingsView()
+    case .dropShelf: DropShelfSettingsView()
     case .shortcuts: ShortcutsSettingsView()
     case .automations: AutomationsSettingsView()
     case .permissions: PermissionsSettingsView()

@@ -17,6 +17,8 @@ extension L10n {
     static var openActionDescription: String { string("clipboard-library.action.open-description", defaultValue: "Browse everything you copied and every screenshot in one panel.", comment: "Shortcut description") }
     static var searchPlaceholder: String { string("clipboard-library.search.placeholder", defaultValue: "Search", comment: "Search field placeholder") }
     static var categoryAll: String { string("clipboard-library.category.all", defaultValue: "All", comment: "Category") }
+    static var categoryFrequent: String { string("clipboard-library.category.frequent", defaultValue: "Frequently Used", comment: "Category") }
+    static var categoryFrequentSectionTitle: String { string("clipboard-library.section.frequent", defaultValue: "Sorted by Frequency", comment: "Frequent section header") }
     static var categoryFavorites: String { string("clipboard-library.category.favorites", defaultValue: "Favorites", comment: "Category") }
     static var categoryText: String { string("clipboard-library.category.text", defaultValue: "Text", comment: "Category") }
     static var categoryLinks: String { string("clipboard-library.category.links", defaultValue: "Links", comment: "Category") }
