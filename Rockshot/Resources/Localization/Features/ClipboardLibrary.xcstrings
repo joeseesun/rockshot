@@ -4671,6 +4671,30 @@
           }
         }
       }
+    },
+    "clipboard-library.inspector.toggle": {
+      "comment": "Toolbar button tooltip to toggle the right-hand split inspector pane in list mode",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle Inspector"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分栏预览"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分欄預覽"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

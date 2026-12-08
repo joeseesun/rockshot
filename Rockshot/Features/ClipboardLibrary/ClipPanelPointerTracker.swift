@@ -647,25 +647,31 @@ final class ClipFeedInteractionOverlayNSView: NativeFileDragSourceNSView {
 
   @discardableResult
   private func resolveScrollViewIfNeeded() -> NSScrollView? {
+    let myWinRect = bounds.isEmpty ? .zero : convert(bounds, to: nil)
+    let myMidPoint = CGPoint(x: myWinRect.midX, y: myWinRect.midY)
     if let existing = pointerTracker?.feedScrollView,
        existing.window === window,
        existing.window != nil,
-       existing.frame.width > 220 {
+       existing.frame.width > 220,
+       myWinRect.isEmpty || existing.convert(existing.bounds, to: nil).contains(myMidPoint) {
       attachClipBoundsObserver(to: existing.contentView)
       return existing
     }
     guard let searchRoot = window?.contentView ?? superview?.superview ?? superview else { return nil }
     var candidates: [NSScrollView] = []
     Self.collectScrollViews(in: searchRoot, into: &candidates)
-    let myWinRect = bounds.isEmpty ? .zero : convert(bounds, to: nil)
-    let matched = candidates
-      .filter { sv in
-        guard !myWinRect.isEmpty else { return true }
-        let svWinRect = sv.convert(sv.bounds, to: nil)
-        return svWinRect.intersects(myWinRect)
-      }
-      .max(by: { $0.frame.width < $1.frame.width })
-      ?? candidates.max(by: { $0.frame.width < $1.frame.width })
+    let matched: NSScrollView?
+    if !myWinRect.isEmpty {
+      matched = candidates
+        .filter { $0.convert($0.bounds, to: nil).contains(myMidPoint) }
+        .max(by: { $0.frame.width < $1.frame.width })
+        ?? candidates
+          .filter { $0.convert($0.bounds, to: nil).intersects(myWinRect) }
+          .max(by: { $0.frame.width < $1.frame.width })
+        ?? candidates.max(by: { $0.frame.width < $1.frame.width })
+    } else {
+      matched = candidates.max(by: { $0.frame.width < $1.frame.width })
+    }
     if let matched {
       pointerTracker?.feedScrollView = matched
       attachClipBoundsObserver(to: matched.contentView)

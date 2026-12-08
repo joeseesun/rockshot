@@ -6,7 +6,8 @@
 //           ClipThumbnailCache；ClipPressStyle；L10n.ClipboardLibrary；
 //           AppKit 的 NSView / NSEvent（顶栏拖动与双击复位）
 //  [OUTPUT]: ClipSectionHeader、ClipToolbarIconButton、ClipLayoutSegmentButton、ClipFilterChip、
-//            ClipSidebarRowButton、ClipHotkeyCyclingBar、ClipConfirmDialog、ClipboardPanelDragArea、
+//            ClipSidebarRowButton、ClipPanelSidebarContainerView、ClipPanelSidebarView、
+//            ClipHotkeyCyclingBar、ClipConfirmDialog、ClipboardPanelDragArea、
 //            ClipPanelSourceMenuView、ClipPanelGearMenuView
 //  [POS]: 从 ClipboardPanelView.swift 拆出的面板外壳与辅助控件（固定高度零抖动置顶日期头、顶栏工具按钮、Equatable 隔离菜单、
 //         侧栏分类行、快捷键循环提示胶囊、自定义高浮层确认弹窗、顶栏 AppKit 窗口拖动区）。
@@ -192,6 +193,7 @@ struct ClipSidebarRowButton: View {
             Capsule(style: .continuous)
               .fill(isOn ? Color.accentColor.opacity(0.14) : Color.clear)
           )
+          .opacity(count > 0 || isOn ? 1 : 0)
       }
       .padding(.leading, indent ? 22 : 10)
       .padding(.trailing, 8)
@@ -443,11 +445,131 @@ struct ClipPanelGearMenuView: View, Equatable {
       Button(L10n.ClipboardLibrary.guardClearImages, role: .destructive, action: onClearImages)
       Button(L10n.ClipboardLibrary.clearHistory, role: .destructive, action: onClearHistory)
     } label: {
-      Image(systemName: "gearshape.fill").font(.system(size: 13.5))
+      Image(systemName: "gearshape.fill")
+        .font(.system(size: 12.5, weight: .semibold))
+        .foregroundStyle(.secondary)
+        .frame(width: 30, height: 28)
+        .background(
+          RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .fill(Color.primary.opacity(0.05))
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
     .menuStyle(.borderlessButton)
     .menuIndicator(.hidden)
     .fixedSize()
     .tip(L10n.ClipboardLibrary.settings)
+  }
+}
+
+// ============================================================
+// MARK: - Isolated Sidebar (Zero Focus/Hover Re-Evaluation)
+// ============================================================
+
+struct ClipPanelSidebarContainerView: View {
+  let visibleCategories: [ClipFeedCategory]
+  let categoryCounts: [ClipFeedCategory: Int]
+  let selectedCategory: ClipFeedCategory
+  let tagFacets: [ClipFacet]
+  let tagFilter: String?
+  @ObservedObject var sidebarHover: ClipSidebarHoverState
+  let pointerTracker: ClipPanelPointerTracker
+  let onSelectCategory: (ClipFeedCategory) -> Void
+  let onToggleTag: (String) -> Void
+
+  var body: some View {
+    ClipPanelSidebarView(
+      visibleCategories: visibleCategories,
+      categoryCounts: categoryCounts,
+      selectedCategory: selectedCategory,
+      tagFacets: tagFacets,
+      tagFilter: tagFilter,
+      hoveredSidebarKey: sidebarHover.hoveredSidebarKey,
+      pointerTracker: pointerTracker,
+      onSelectCategory: onSelectCategory,
+      onToggleTag: onToggleTag
+    )
+    .equatable()
+  }
+}
+
+struct ClipPanelSidebarView: View, Equatable {
+  let visibleCategories: [ClipFeedCategory]
+  let categoryCounts: [ClipFeedCategory: Int]
+  let selectedCategory: ClipFeedCategory
+  let tagFacets: [ClipFacet]
+  let tagFilter: String?
+  let hoveredSidebarKey: String?
+  let pointerTracker: ClipPanelPointerTracker
+  let onSelectCategory: (ClipFeedCategory) -> Void
+  let onToggleTag: (String) -> Void
+
+  static func == (lhs: ClipPanelSidebarView, rhs: ClipPanelSidebarView) -> Bool {
+    lhs.visibleCategories == rhs.visibleCategories
+      && lhs.categoryCounts == rhs.categoryCounts
+      && lhs.selectedCategory == rhs.selectedCategory
+      && lhs.tagFacets == rhs.tagFacets
+      && lhs.tagFilter == rhs.tagFilter
+      && lhs.hoveredSidebarKey == rhs.hoveredSidebarKey
+  }
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 2) {
+        ForEach(ClipFeedCategory.Group.allCases, id: \.self) { group in
+          if let title = ClipVisualStyle.title(for: group) {
+            sidebarHeader(title)
+          }
+          ForEach(visibleCategories.filter { $0.group == group }) { category in
+            let key = "cat:" + category.rawValue
+            ClipSidebarRowButton(
+              rowKey: key,
+              icon: category.systemIconName,
+              tint: ClipVisualStyle.tint(for: category),
+              title: ClipVisualStyle.title(for: category),
+              count: categoryCounts[category] ?? 0,
+              isOn: selectedCategory == category,
+              isHovered: hoveredSidebarKey == key,
+              indent: category.isFileSubcategory,
+              pointerTracker: pointerTracker
+            ) {
+              onSelectCategory(category)
+            }
+          }
+        }
+        if !tagFacets.isEmpty {
+          sidebarHeader(L10n.ClipboardLibrary.groupTags)
+          ForEach(tagFacets) { facet in
+            let key = "tag:" + facet.value
+            ClipSidebarRowButton(
+              rowKey: key,
+              icon: "number",
+              tint: .accentColor,
+              title: facet.value,
+              count: facet.count,
+              isOn: tagFilter == facet.value,
+              isHovered: hoveredSidebarKey == key,
+              indent: false,
+              pointerTracker: pointerTracker
+            ) {
+              onToggleTag(facet.value)
+            }
+          }
+        }
+      }
+      .padding(.horizontal, 8)
+      .padding(.vertical, 10)
+    }
+    .frame(width: 188)
+    .background(Color.primary.opacity(0.02))
+  }
+
+  private func sidebarHeader(_ title: String) -> some View {
+    Text(title)
+      .font(.system(size: 11, weight: .semibold))
+      .foregroundStyle(.tertiary)
+      .padding(.horizontal, 10)
+      .padding(.top, 12)
+      .padding(.bottom, 3)
   }
 }

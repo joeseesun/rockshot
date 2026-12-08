@@ -3,7 +3,7 @@
 //  RockshotTests
 //
 //  [INPUT]: ClipboardPanelViewModel, ClipLibraryStore, DatabaseManager, ClipboardLibraryPreferences, NativeDragPayload
-//  [OUTPUT]: ClipboardPanelViewModelTests（多选模式、复选框切换、按天全选、截图收藏、删除确认、偏好热更新、多文件/多选保序拖出与访达定位）
+//  [OUTPUT]: ClipboardPanelViewModelTests（多选模式、复选框切换、按天全选、截图收藏、删除确认、偏好热更新、多文件/多选保序拖出、访达定位与列表分栏预览默认注册/挂载/窄窗自动折叠）
 //  [POS]: 剪贴板面板视图模型的回归测试，使用独立临时数据库，不碰用户数据。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
@@ -673,5 +673,83 @@ final class ClipboardPanelViewModelTests: XCTestCase {
 
     viewModel.pointerTracker.clearHover()
     XCTAssertFalse(viewModel.pointerTracker.isScrolling)
+  }
+
+  func testShowListInspectorDefaultAndSplitInspectorMountAndAutoCollapse() async throws {
+    let isolatedSuite = "RockshotTests-InspectorDefaults-\(UUID().uuidString)"
+    let isolatedDefaults = try XCTUnwrap(UserDefaults(suiteName: isolatedSuite))
+    defer { isolatedDefaults.removePersistentDomain(forName: isolatedSuite) }
+
+    ClipboardLibraryPreferences.registerDefaults(isolatedDefaults)
+    XCTAssertEqual(isolatedDefaults.object(forKey: PreferencesKeys.clipboardLibraryShowListInspector) as? Bool, true)
+    XCTAssertTrue(ClipboardLibraryPreferences.showListInspector(isolatedDefaults))
+    XCTAssertFalse(L10n.ClipboardLibrary.toggleInspector.isEmpty)
+
+    let originalInspectorPref = UserDefaults.standard.object(forKey: PreferencesKeys.clipboardLibraryShowListInspector)
+    UserDefaults.standard.set(true, forKey: PreferencesKeys.clipboardLibraryShowListInspector)
+    defer {
+      if let originalInspectorPref {
+        UserDefaults.standard.set(originalInspectorPref, forKey: PreferencesKeys.clipboardLibraryShowListInspector)
+      } else {
+        UserDefaults.standard.removeObject(forKey: PreferencesKeys.clipboardLibraryShowListInspector)
+      }
+    }
+
+    let now = Date()
+    let colorClip = try XCTUnwrap(store.ingest(makeTextSnapshot("#3B82F6"), now: now))
+    let textClip = try XCTUnwrap(store.ingest(makeTextSnapshot("Split Inspector Text-\(UUID().uuidString)"), now: now.addingTimeInterval(1)))
+    await waitForFeedCount(2)
+    viewModel.layout = .list
+    viewModel.focusedID = colorClip.id
+
+    let colorMeta = viewModel.displayMeta(for: try XCTUnwrap(viewModel.item(for: colorClip.id)))
+    XCTAssertEqual(colorMeta.parsedColor?.rgbCaption, "rgb(59, 130, 246)")
+    let hints = viewModel.contextualShortcutsSummary
+    XCTAssertLessThanOrEqual(hints.count, 5)
+    XCTAssertTrue(hints.contains { $0.key == "⌘⇧E" && $0.label == "中转架" })
+
+    let window = NSPanel(
+      contentRect: NSRect(x: 80, y: 80, width: 880, height: 600),
+      styleMask: [.borderless, .nonactivatingPanel],
+      backing: .buffered,
+      defer: false
+    )
+    window.isReleasedWhenClosed = false
+    let host = NSHostingView(rootView: ClipboardPanelView(viewModel: viewModel))
+    host.frame = NSRect(x: 0, y: 0, width: 880, height: 600)
+    window.contentView = host
+    window.orderFrontRegardless()
+    host.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    host.layoutSubtreeIfNeeded()
+    defer {
+      window.contentView = nil
+      window.orderOut(nil)
+      window.close()
+    }
+
+    // At 880pt width (content well ~691.5pt >= 520pt), split inspector (276pt) reserves the right pane,
+    // leaving the master list feedScrollView at ~415pt wide.
+    let feedSV = try XCTUnwrap(viewModel.pointerTracker.feedScrollView)
+    XCTAssertEqual(feedSV.frame.width, 415, accuracy: 8, "Expected master list scroll view width ~415pt alongside 276pt split inspector")
+    XCTAssertNotNil(viewModel.pointerTracker.windowRect(for: textClip.id, in: window))
+
+    // Toggling showListInspector off at 880pt expands master list to full content well width (~691.5pt).
+    UserDefaults.standard.set(false, forKey: PreferencesKeys.clipboardLibraryShowListInspector)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    host.layoutSubtreeIfNeeded()
+    let expandedFeedSV = try XCTUnwrap(viewModel.pointerTracker.feedScrollView)
+    XCTAssertEqual(expandedFeedSV.frame.width, 691.5, accuracy: 8, "Expected master list to expand to full content well when inspector toggled off")
+
+    // Toggling showListInspector back on and narrowing panel to 640pt (content well ~451.5pt < 520pt) auto-collapses the split inspector.
+    UserDefaults.standard.set(true, forKey: PreferencesKeys.clipboardLibraryShowListInspector)
+    window.setFrame(NSRect(x: 80, y: 80, width: 640, height: 480), display: true)
+    host.frame = NSRect(x: 0, y: 0, width: 640, height: 480)
+    host.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    host.layoutSubtreeIfNeeded()
+
+    let narrowFeedSV = try XCTUnwrap(viewModel.pointerTracker.feedScrollView)
+    XCTAssertEqual(narrowFeedSV.frame.width, 451.5, accuracy: 8, "Expected split inspector to auto-collapse when content well < 520pt")
   }
 }

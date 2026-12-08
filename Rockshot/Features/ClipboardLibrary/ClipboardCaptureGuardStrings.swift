@@ -2,8 +2,8 @@
 //  ClipboardCaptureGuardStrings.swift
 //  Rockshot
 //
-//  [INPUT]: L10n.string / L10n.format；ClipboardRetentionTier；Resources/Localization/Features/ClipboardLibrary.xcstrings 的 guard.* / retention.* / reuse.* / drop-shelf.* 键
-//  [OUTPUT]: L10n.ClipboardLibrary 的收录模式、保留时长档位、去重累计次数、类型开关、体积/配额门槛、应用图片过滤、定时暂停、清理图片与放入中转架文案扩展
+//  [INPUT]: L10n.string / L10n.format；ClipboardRetentionTier；Resources/Localization/Features/ClipboardLibrary.xcstrings 的 guard.* / retention.* / reuse.* / drop-shelf.* / inspector.* 键
+//  [OUTPUT]: L10n.ClipboardLibrary 的收录模式、保留时长档位、去重累计次数、类型开关、体积/配额门槛、应用图片过滤、定时暂停、清理图片、放入中转架与分栏预览文案扩展
 //  [POS]: 剪贴板准入守卫与存储瘦身的文案入口。
 //         以 extension 追加到 L10n.ClipboardLibrary，采用计算属性支持实时切语言，不触碰共享 L10n 文件以避免并行分支冲突。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -264,6 +264,15 @@ extension L10n.ClipboardLibrary {
       defaultValue: "%ds ago",
       comment: "Fast relative timestamp in seconds for clips copied less than 60 seconds ago",
       max(1, seconds)
+    )
+  }
+
+  // MARK: - Split Inspector
+  static var toggleInspector: String {
+    L10n.string(
+      "clipboard-library.inspector.toggle",
+      defaultValue: "Toggle Inspector",
+      comment: "Toolbar button tooltip to toggle the right-hand split inspector pane in list mode"
     )
   }
 }

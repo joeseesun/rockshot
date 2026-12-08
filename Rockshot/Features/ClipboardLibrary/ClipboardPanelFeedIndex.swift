@@ -30,6 +30,19 @@ struct ClipDisplayMeta: Equatable {
     var swiftUIColor: Color {
       Color(.sRGB, red: red, green: green, blue: blue, opacity: alpha)
     }
+
+    var pickerColor: ColorPickerColor {
+      ColorPickerColor(
+        red: UInt8(min(max((red * 255).rounded(), 0), 255)),
+        green: UInt8(min(max((green * 255).rounded(), 0), 255)),
+        blue: UInt8(min(max((blue * 255).rounded(), 0), 255))
+      )
+    }
+
+    var rgbCaption: String {
+      let c = pickerColor
+      return "rgb(\(c.red), \(c.green), \(c.blue))"
+    }
   }
 
   let singleLineTitle: String

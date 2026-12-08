@@ -301,17 +301,14 @@ extension ClipboardPanelViewModel {
     let computed: [(key: String, label: String)]
     if let item {
       let meta = displayMeta(for: item)
+      let revealable = canRevealInFinder(item)
       var hints: [(String, String)] = [("⏎", "粘贴"), ("␣", meta.isImage ? "大图" : "预览")]
       if meta.isImage {
-        hints.append(("⌘E", "标注"))
-        hints.append(("⌘⇧O", "提取文字"))
         let isTall = item.pixelDimensions.map { $0.width > 0 && $0.height >= 900 && Double($0.height) / Double($0.width) >= 1.6 } ?? false
-        if isTall {
-          hints.append(("⌘⇧K", "长图切片"))
-        } else {
-          hints.append(("⌘⇧C", "AI优化图"))
-        }
-        computed = hints
+        hints.append(isTall ? ("⌘⇧K", "长图切片") : ("⌘E", "标注"))
+        hints.append(("⌘⇧E", "中转架"))
+        hints.append(revealable ? ("⌘R", "访达") : ("⌘⇧O", "提取文字"))
+        computed = Array(hints.prefix(5))
       } else {
         if case .clip(let record) = item, let rawText = record.plainText {
           if record.kind == .link || rawText.hasPrefix("http://") || rawText.hasPrefix("https://") {
@@ -331,11 +328,17 @@ extension ClipboardPanelViewModel {
             }
           }
         }
+        hints.append(("⌘⇧E", "中转架"))
+        if revealable {
+          hints.append(("⌘R", "访达"))
+        }
         if hints.count < 5 {
           hints.append(("⌥⏎", "纯文本"))
+        }
+        if hints.count < 5 {
           hints.append(("⌘⇧S", "入粘贴栈"))
         }
-        computed = hints
+        computed = Array(hints.prefix(5))
       }
     } else {
       computed = [("⏎", "复制结果"), ("/", "智能筛选"), ("Esc", "关闭")]
@@ -585,7 +588,7 @@ private extension Double {
   }
 }
 
-/// 面板底部的轻量自适应快捷键提示条（Equatable 隔离 + 纯色半透胶囊，零 NSVisualEffectView 尺寸重排）。
+/// 面板底部常驻状态栏右侧的自适应快捷键键帽提示条（Equatable 隔离 + 定高单叶子节点 Canvas 直绘，切焦点零父容器重排）。
 struct ClipContextualShortcutHUD: View, Equatable {
   let hints: [(key: String, label: String)]
 
@@ -600,26 +603,29 @@ struct ClipContextualShortcutHUD: View, Equatable {
   }
 
   var body: some View {
-    HStack(spacing: 12) {
-      ForEach(Array(hints.enumerated()), id: \.offset) { _, pair in
-        HStack(spacing: 4) {
-          Text(pair.key)
-            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1.5)
-            .background(Color.primary.opacity(0.08), in: Radius.rect(Radius.ornament))
-          Text(pair.label)
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
-        }
+    Canvas(rendersAsynchronously: false) { context, size in
+      let midY = size.height * 0.5
+      var cursorRight = size.width
+      for pair in hints.reversed() {
+        let label = context.resolve(Text(pair.label).font(.system(size: 11)).foregroundColor(.secondary))
+        let labelSize = label.measure(in: CGSize(width: 90, height: 18))
+        let key = context.resolve(Text(pair.key).font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundColor(.secondary))
+        let keySize = key.measure(in: CGSize(width: 60, height: 16))
+        let keyBoxWidth = keySize.width + 9
+        let totalItemWidth = keyBoxWidth + 4 + labelSize.width
+        guard cursorRight - totalItemWidth >= 0 else { break }
+
+        context.draw(label, at: CGPoint(x: cursorRight, y: midY), anchor: .trailing)
+        cursorRight -= (labelSize.width + 4)
+
+        let keyRect = CGRect(x: cursorRight - keyBoxWidth, y: midY - 8, width: keyBoxWidth, height: 16)
+        context.fill(Path(roundedRect: keyRect, cornerRadius: 4, style: .continuous), with: .color(Color.primary.opacity(0.075)))
+        context.draw(key, at: CGPoint(x: keyRect.midX, y: midY), anchor: .center)
+        cursorRight -= (keyBoxWidth + 10)
       }
     }
-    .padding(.horizontal, 12)
-    .padding(.vertical, 5)
-    .background(Color(nsColor: .controlBackgroundColor).opacity(0.92), in: Capsule(style: .continuous))
-    .overlay(Capsule(style: .continuous).stroke(Color.primary.opacity(0.09), lineWidth: 0.5))
-    .padding(.bottom, 8)
+    .frame(maxWidth: .infinity)
+    .frame(height: 20)
     .allowsHitTesting(false)
   }
 }

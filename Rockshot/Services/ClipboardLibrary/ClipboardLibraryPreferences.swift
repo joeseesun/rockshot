@@ -72,6 +72,7 @@ enum ClipboardLibraryPreferences {
       PreferencesKeys.clipboardLibraryRecognizeImageText: true,
       PreferencesKeys.clipboardLibraryIncludeCaptures: true,
       PreferencesKeys.clipboardLibraryPanelLayout: ClipPanelLayout.grid.rawValue,
+      PreferencesKeys.clipboardLibraryShowListInspector: true,
     ]
     for (key, value) in values where defaults.object(forKey: key) == nil {
       defaults.set(value, forKey: key)
@@ -168,6 +169,10 @@ enum ClipboardLibraryPreferences {
 
   static func includeCaptures(_ defaults: UserDefaults = .standard) -> Bool {
     bool(forKey: PreferencesKeys.clipboardLibraryIncludeCaptures, default: true, in: defaults)
+  }
+
+  static func showListInspector(_ defaults: UserDefaults = .standard) -> Bool {
+    bool(forKey: PreferencesKeys.clipboardLibraryShowListInspector, default: true, in: defaults)
   }
 
   static func excludedBundleIDs(_ defaults: UserDefaults = .standard) -> [String] {

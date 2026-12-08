@@ -328,6 +328,7 @@ enum PreferencesKeys {
   /// 剪贴板面板是否同时列出截图历史。
   static let clipboardLibraryIncludeCaptures = "clipboardLibrary.includeCaptures"
   static let clipboardLibraryPanelLayout = "clipboardLibrary.panelLayout"
+  static let clipboardLibraryShowListInspector = "clipboardLibrary.showListInspector"
   /// 剪贴板面板最近一次的位置与大小（NSStringFromRect）。
   static let clipboardLibraryPanelFrame = "clipboardLibrary.panelFrame"
 
