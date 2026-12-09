@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.9.3</title>
+      <sparkle:version>266</sparkle:version>
+      <sparkle:shortVersionString>2.9.3</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Wed, 09 Dec 2026 09:07:00 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>标注图外起笔与清晰画布边界 · 开窗提速 · 多项体验修复（v2.9.3）</h3><ul><li><strong>标注工作台清晰分层 + 图外空白区可直接起笔</strong>：工作台采用中性灰/深炭灰底色并在原图模式叠加仅预览可见的 1px 细描边与轻投影；开启自动扩画布时可直接从图外起笔标注并实时扩画布，关闭时支持跨边拖拽吸附。</li><li><strong>大幅加快截图后打开标注编辑窗口速度</strong>：丝绸流体背景改用 64 项预计算梯度表 + <code>O(1)</code> 滑动窗口模糊与异步分级渲染，开窗首帧不再被侧栏色块计算阻塞。</li><li><strong>全面修复聚光灯「暗度」调节</strong>：补齐截图选区即时标注栏缺失的「暗度」滑杆，主编辑器浮动栏新增窄窗横向滚动防裁切，并支持多聚光灯/未选中态实时同步与单步撤销。</li><li><strong>修复 iCloud 桌面下删除默认文件夹后截图误进废纸篓 &amp; 设置搜索目录</strong>：自动拦截并重置指向废纸篓的导出目录 Bookmark；设置页搜索「保存位置 / 自动保存目录」直达通用存储并展示完整路径。</li><li><strong>修复截图截到自家窗口渐隐残影 &amp; 快捷键重置无刷新</strong>：截图隐藏自家窗口关闭淡出动画瞬间隐去并在截完无损恢复；修复「常用全局快捷键」单行重置不刷新界面与「已启用」菜单项灰显。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.9.3/Rockshot-v2.9.3.dmg"
+        sparkle:edSignature="bMLap5BDL43NGV7TOJqAD88Xu8HH9wFyEFojPeK/4zA4L3DZ7zuz1+e7L6qmiM305H2RTg9eBOwe/tz3jcYbBw=="
+        length="92445181"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.9.3/Rockshot-265-to-266.delta"
+          sparkle:deltaFrom="265"
+          length="4495806"
+          type="application/octet-stream"
+          sparkle:edSignature="cvK0vYaFx8e1/rusmcEp8nD2a+eue4/OvNgE1E8DmJ72EjoZ56ohudl2YdtN4QzqSpFu4hR3XnqdDImvynDKAQ=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.9.2</title>
       <sparkle:version>265</sparkle:version>
       <sparkle:shortVersionString>2.9.2</sparkle:shortVersionString>
