@@ -1,6 +1,6 @@
 # Preferences
 
-Reference for the Settings window: tab structure, every section, and how preferences are stored. Verified against `Rockshot/Features/Preferences/` at HEAD (`v2.9.2`).
+Reference for the Settings window: tab structure, every section, and how preferences are stored. Verified against `Rockshot/Features/Preferences/` at HEAD (`v2.9.3`).
 
 ## Root
 
