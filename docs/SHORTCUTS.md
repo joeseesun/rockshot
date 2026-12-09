@@ -2,7 +2,7 @@
 
 Global keyboard shortcuts, in-overlay capture shortcuts, Annotate editor shortcuts, conflict detection, the cheat-sheet overlay, and the `rockshot://` deep-link route table.
 
-Verified against `Rockshot/Services/Shortcuts/`, `Rockshot/Features/Shortcuts/`, `Rockshot/Features/Annotate/Services/AnnotateShortcutManager.swift`, `Rockshot/App/RockshotDeepLinkHandler.swift`, `Rockshot/Services/Capture/CaptureOverlayShortcutSettings.swift` at HEAD (`v2.9.1`).
+Verified against `Rockshot/Services/Shortcuts/`, `Rockshot/Features/Shortcuts/`, `Rockshot/Features/Annotate/Services/AnnotateShortcutManager.swift`, `Rockshot/App/RockshotDeepLinkHandler.swift`, `Rockshot/Services/Capture/CaptureOverlayShortcutSettings.swift` at HEAD (`v2.9.2`).
 
 ## Global shortcut mechanism
 
