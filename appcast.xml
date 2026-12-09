@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.9.2</title>
+      <sparkle:version>265</sparkle:version>
+      <sparkle:shortVersionString>2.9.2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Wed, 09 Dec 2026 08:19:00 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>箭头自动高对比度描边与系统截图撞键根治（v2.9.2）</h3><ul><li><strong>箭头新增独立「描边」一键开关（默认开启）</strong>：将「描边」与「经典细线 / 渐宽实心」完全解耦，按箭头主色亮度自动匹配亮白边或深炭黑边（红底红箭、白底白箭均清晰分离），不增加任何工具栏负担。</li><li><strong>全形态统一干净外描边与单层外阴影</strong>：经典细线箭头（含虚线、双向箭头与圆点端点）、渐宽箭头、序号指针箭头与钉图快速标注全面支持，修复旧版白边发灰与外描边厚度减半问题。</li><li><strong>根治系统自带截图快捷键撞键导致选区假卡死</strong>：触发 <code>⇧⌘3/4/5</code> 时零 I/O 实时检测系统截图冲突，撞键时立刻拦停叠层避免与系统 <code>screencaptureui</code> 争抢鼠标，并在顶部弹出可点击的「一键接管」提示；老版本升级或系统更新重置热键后启动即主动提醒接管。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.9.2/Rockshot-v2.9.2.dmg"
+        sparkle:edSignature="iDTLv+GsaR8crqUYT3uTuW6o/48mJYbC7N0IkxA7lDONLB58UoIOCMRRTIsfJZJA4wmF9UAVrACgFS1VyYccBQ=="
+        length="92375733"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.9.2/Rockshot-264-to-265.delta"
+          sparkle:deltaFrom="264"
+          length="4272074"
+          type="application/octet-stream"
+          sparkle:edSignature="20ZJscq40gJJumPN6NVsKwHV3JGoZlAXvdabpt7UoafhgjoXOZypE4T0gBTJphW1l+f/VNwKnL5tYEIobF6bCQ=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.9.1</title>
       <sparkle:version>264</sparkle:version>
       <sparkle:shortVersionString>2.9.1</sparkle:shortVersionString>
