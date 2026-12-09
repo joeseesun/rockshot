@@ -113,6 +113,42 @@ final class CaptureViewModelTests: XCTestCase {
     
     wait(for: [expectation], timeout: 2.0)
   }
+
+  func testHiddenWindowSession_hideImmediatelyDisablesAnimationAndRestoreRestoresState() throws {
+    let policy = AppLaunchPolicy()
+    let isCI = ProcessInfo.processInfo.environment["CI"] != nil || ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != nil
+    if isCI || policy.isHeadlessDisplaySession || NSScreen.screens.isEmpty {
+      throw XCTSkip("Skipping window hide/restore test in CI or headless display session")
+    }
+
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 120, height: 120),
+      styleMask: .titled,
+      backing: .buffered,
+      defer: false
+    )
+    window.animationBehavior = .documentWindow
+    window.alphaValue = 0.85
+    window.orderFront(nil)
+    defer { window.close() }
+
+    let session = ScreenCaptureViewModel.HiddenWindowSession(
+      windows: [window],
+      keyWindow: nil,
+      mainWindow: nil,
+      shouldReactivateApp: false
+    )
+
+    session.hideImmediately()
+    XCTAssertEqual(window.animationBehavior, .none)
+    XCTAssertEqual(window.alphaValue, 0, accuracy: 0.001)
+    XCTAssertFalse(window.isVisible)
+
+    session.restore()
+    XCTAssertEqual(window.animationBehavior, .documentWindow)
+    XCTAssertEqual(window.alphaValue, 0.85, accuracy: 0.001)
+    XCTAssertTrue(window.isVisible)
+  }
 }
 
 final class AreaSelectionControllerTests: XCTestCase {

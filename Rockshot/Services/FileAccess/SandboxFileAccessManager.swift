@@ -46,13 +46,43 @@ final class SandboxFileAccessManager {
     return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Rockshot", isDirectory: true)
   }
 
+  /// Returns true when `url` points inside a system, volume, or iCloud Trash folder
+  /// (e.g. `~/.Trash`, `~/Library/Mobile Documents/.Trash/Rockshot`, or `/.Trashes/<uid>`).
+  nonisolated static func isTrashedURL(_ url: URL, fileManager: FileManager = .default) -> Bool {
+    let normalized = url.standardizedFileURL
+    let resolved = normalized.resolvingSymlinksInPath()
+    for candidate in [normalized, resolved] {
+      if candidate.pathComponents.contains(where: { $0 == ".Trash" || $0 == ".Trashes" }) {
+        return true
+      }
+      var relationship: FileManager.URLRelationship = .other
+      if (try? fileManager.getRelationship(
+        &relationship,
+        of: .trashDirectory,
+        in: .userDomainMask,
+        toItemAt: candidate
+      )) != nil, relationship == .contains || relationship == .same {
+        return true
+      }
+    }
+    return false
+  }
+
   func ensureExportLocationInitialized() {
-    if defaults.string(forKey: PreferencesKeys.exportLocation)?.isEmpty != false {
+    let storedPath = defaults.string(forKey: PreferencesKeys.exportLocation) ?? ""
+    let storedIsTrashed = !storedPath.isEmpty
+      && Self.isTrashedURL(URL(fileURLWithPath: storedPath, isDirectory: true))
+    if storedPath.isEmpty || storedIsTrashed {
       defaults.set(defaultExportDirectory.path, forKey: PreferencesKeys.exportLocation)
+      if storedIsTrashed {
+        defaults.removeObject(forKey: PreferencesKeys.exportLocationBookmark)
+      }
       DiagnosticLogger.shared.log(
-        .info,
+        storedIsTrashed ? .warning : .info,
         .fileAccess,
-        "Default export location initialized",
+        storedIsTrashed
+          ? "Trashed export location reset to default"
+          : "Default export location initialized",
         context: ["directory": defaultExportDirectory.lastPathComponent]
       )
     }
@@ -93,12 +123,27 @@ final class SandboxFileAccessManager {
     if let bookmarkURL = resolveExportBookmarkURL(removeInvalidBookmark: true) {
       return bookmarkURL
     }
-    return exportLocationURL
+    let fallback = exportLocationURL
+    if Self.isTrashedURL(fallback) {
+      defaults.set(defaultExportDirectory.path, forKey: PreferencesKeys.exportLocation)
+      defaults.removeObject(forKey: PreferencesKeys.exportLocationBookmark)
+      return defaultExportDirectory
+    }
+    return fallback
   }
 
   @discardableResult
   func setExportDirectory(_ url: URL) -> Bool {
     let normalizedURL = url.standardizedFileURL
+    guard !Self.isTrashedURL(normalizedURL) else {
+      DiagnosticLogger.shared.log(
+        .warning,
+        .fileAccess,
+        "Rejected Trash directory as export location",
+        context: ["directory": normalizedURL.lastPathComponent]
+      )
+      return false
+    }
 
     guard isRunningSandboxed else {
       defaults.set(normalizedURL.path, forKey: PreferencesKeys.exportLocation)
@@ -279,6 +324,19 @@ final class SandboxFileAccessManager {
         relativeTo: nil,
         bookmarkDataIsStale: &isStale
       ).standardizedFileURL
+
+      if Self.isTrashedURL(url) {
+        if removeInvalidBookmark {
+          defaults.removeObject(forKey: PreferencesKeys.exportLocationBookmark)
+        }
+        DiagnosticLogger.shared.log(
+          .warning,
+          .fileAccess,
+          "Export directory bookmark resolved inside Trash; discarded",
+          context: ["directory": url.lastPathComponent]
+        )
+        return nil
+      }
 
       if isStale {
         _ = setExportDirectory(url)

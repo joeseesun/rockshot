@@ -614,6 +614,47 @@ final class AnnotateSelectionEditingTests: XCTestCase {
     XCTAssertEqual(restored.properties.spotlightOpacity, 0.5, accuracy: 0.0001)
   }
 
+  @MainActor
+  func testSpotlightOpacityBindingSyncsAllSpotlightsEvenWhenSecondOrNoneSelected() throws {
+    let state = makeAnnotateState()
+    let first = AnnotationItem(
+      type: .spotlight,
+      bounds: CGRect(x: 0, y: 0, width: 60, height: 60),
+      properties: AnnotationProperties(spotlightOpacity: 0.5)
+    )
+    let second = AnnotationItem(
+      type: .spotlight,
+      bounds: CGRect(x: 100, y: 0, width: 60, height: 60),
+      properties: AnnotationProperties(spotlightOpacity: 0.5)
+    )
+    state.annotations = [first, second]
+    state.activateTool(.spotlight)
+
+    // Selecting only the second spotlight must update both so the compositor's
+    // shared dimming pass (sourced from regions.first) reflects the change immediately.
+    state.setSelectedAnnotationIds([second.id])
+    state.quickSpotlightOpacityBinding.wrappedValue = 0.8
+    XCTAssertEqual(state.annotations[0].properties.spotlightOpacity, 0.8, accuracy: 0.0001)
+    XCTAssertEqual(state.annotations[1].properties.spotlightOpacity, 0.8, accuracy: 0.0001)
+    XCTAssertEqual(state.spotlightOpacity, 0.8, accuracy: 0.0001)
+
+    // Deselected while holding the Spotlight tool: dragging Darkness still updates
+    // existing spotlight overlays and coalesces into a single undo entry.
+    state.deselectAnnotation()
+    state.setQuickPropertiesControlEditing(true)
+    state.quickSpotlightOpacityBinding.wrappedValue = 0.65
+    state.quickSpotlightOpacityBinding.wrappedValue = 0.3
+    state.setQuickPropertiesControlEditing(false)
+
+    XCTAssertEqual(state.annotations[0].properties.spotlightOpacity, 0.3, accuracy: 0.0001)
+    XCTAssertEqual(state.annotations[1].properties.spotlightOpacity, 0.3, accuracy: 0.0001)
+    XCTAssertEqual(state.quickSpotlightOpacityBinding.wrappedValue, 0.3, accuracy: 0.0001)
+
+    state.undo()
+    XCTAssertEqual(state.annotations[0].properties.spotlightOpacity, 0.8, accuracy: 0.0001)
+    XCTAssertEqual(state.annotations[1].properties.spotlightOpacity, 0.8, accuracy: 0.0001)
+  }
+
   // MARK: - Spotlight corner radius remembered on next create
 
   @MainActor
@@ -625,5 +666,18 @@ final class AnnotateSelectionEditingTests: XCTestCase {
 
     let nextCreateProperties = state.annotationCreationProperties(for: .spotlight)
     XCTAssertEqual(nextCreateProperties.cornerRadius, 24, accuracy: 0.0001)
+  }
+
+  @MainActor
+  func testInlineAreaPropertiesBarParityMatchesSupportedPropertyCatalog() {
+    let declared = AnnotateQuickPropertyKind.allCases.filter(\.isSupportedInInlineAreaBar)
+    let ordered = InlineAreaPropertiesBar.inlinePropertyDisplayOrder
+    XCTAssertEqual(ordered.count, Set(ordered).count, "Duplicate entries in InlineAreaPropertiesBar.inlinePropertyDisplayOrder")
+    XCTAssertEqual(Set(ordered), Set(declared), "InlineAreaPropertiesBar display order must match AnnotateQuickPropertyKind.isSupportedInInlineAreaBar")
+
+    let state = makeAnnotateState()
+    state.activateTool(.spotlight)
+    XCTAssertTrue(state.visibleQuickProperties.contains(.spotlightOpacity))
+    XCTAssertTrue(ordered.contains(.spotlightOpacity))
   }
 }

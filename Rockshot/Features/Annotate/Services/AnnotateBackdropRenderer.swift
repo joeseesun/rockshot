@@ -73,7 +73,12 @@ nonisolated enum AnnotateBackdropRenderer {
 
   /// 丝绸褶皱：低分辨率色场高质量放大铺满。色场本身已模糊过，放大不会出现锯齿。
   private static func drawFlow(_ flow: BackdropFlow, in context: CGContext, rect: CGRect) {
-    guard let field = AnnotateBackdropFlowField.image(flow, aspectRatio: rect.width / rect.height) else { return }
+    let maxSide = min(AnnotateBackdropFlowField.longSide, max(32, Int(ceil(max(rect.width, rect.height)))))
+    guard let field = AnnotateBackdropFlowField.image(
+      flow,
+      aspectRatio: rect.width / rect.height,
+      maxSide: maxSide
+    ) else { return }
     context.saveGState()
     context.interpolationQuality = .high
     context.draw(field, in: rect)
@@ -202,9 +207,21 @@ nonisolated enum AnnotateBackdropRenderer {
     var order: [CacheKey] = []
   }
 
-  /// 预览拖动滑杆时尺寸连续变化，所以只留最近 48 张。
-  private static let cacheLimit = 48
+  /// 预览拖动滑杆时尺寸连续变化，留足 72 张避免侧栏色块与画布互相淘汰。
+  private static let cacheLimit = 72
   private static let cache = CacheBox()
+
+  /// 仅查内存缓存，不触发渲染。供 SwiftUI 首帧零阻塞直出使用。
+  static func cachedImage(_ spec: BackdropSpec, pixelSize: CGSize) -> CGImage? {
+    let width = max(1, Int(pixelSize.width.rounded()))
+    let height = max(1, Int(pixelSize.height.rounded()))
+    let key = CacheKey(spec: spec, width: width, height: height)
+
+    cache.lock.lock()
+    let cached = cache.images[key]
+    cache.lock.unlock()
+    return cached
+  }
 
   /// 渲染到指定像素尺寸的位图，结果按规格与尺寸缓存。
   static func image(_ spec: BackdropSpec, pixelSize: CGSize) -> CGImage? {

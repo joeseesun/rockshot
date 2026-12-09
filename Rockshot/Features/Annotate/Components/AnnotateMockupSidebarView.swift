@@ -147,7 +147,10 @@ struct MockupSidebarView: View {
         Button {
             state.backgroundStyle = .gradient(preset)
         } label: {
-            AnnotateBackdropView(spec: state.resolvedBackdropSpec(for: preset))
+            AnnotateBackdropView(
+              spec: state.resolvedBackdropSpec(for: preset),
+              renderMode: .asynchronous(priority: .background)
+            )
                 .frame(width: 32, height: 32)
                 .clipShape(Radius.rect(Radius.ornament))
                 .overlay {

@@ -217,7 +217,10 @@ final class CanvasInteractionProxyNSView: NSView {
 
     guard let canvas = bridge?.drawingCanvas,
           canvas.window === window else { return nil }
-    return visualBounds(of: canvas).contains(windowPoint(for: point)) ? canvas : nil
+    if visualBounds(of: canvas).contains(windowPoint(for: point)) {
+      return canvas
+    }
+    return canvas.acceptsOutsideCanvasPress ? canvas : nil
   }
 
   private func windowPoint(for point: NSPoint) -> NSPoint {
@@ -240,6 +243,17 @@ enum ResizeHandle: Equatable {
   /// Center of a magnifier's source area.
   case magnifierSource
   case rotation
+}
+
+/// How a press outside the current canvas bounds is routed.
+enum OutsideCanvasPressMode: Equatable {
+  /// Outside the canvas cannot start a new item; only dismisses focus/selection.
+  case dismissOnly
+  /// Auto-expand canvas is on: press outside starts at the live coordinate and grows the canvas.
+  case drawExpanding
+  /// Auto-expand canvas is off: drag tools clamp the press to the nearest edge and commit only
+  /// when the drag actually touches the canvas bounds.
+  case drawClamped
 }
 
 /// What a press with a drawing tool (anything but Selection and Crop) does
@@ -340,6 +354,10 @@ final class DrawingCanvasNSView: NSView {
   private var drawingDragDistance: CGFloat = 0
   /// The press blurred an existing selection; release without a drag creates nothing.
   private var pressOnlyDeselects = false
+  /// Set when mouseDown begins outside `activeDrawingBounds`; governs live expansion and commit.
+  private var outsidePressMode: OutsideCanvasPressMode?
+  private var outsideRawDragStart: CGPoint?
+  private var outsideClampedDragEnteredCanvas = false
   /// The drawing-tool press in progress: set once on mouseDown, cleared once
   /// when the gesture ends on mouseUp. The Selection tool never sets it.
   private var drawingToolGesture: DrawingToolGesture?
@@ -1186,6 +1204,73 @@ final class DrawingCanvasNSView: NSView {
     state.updateLiveCanvas(including: footprints)
   }
 
+  /// Pure routing policy for presses that start in the pasteboard outside the canvas.
+  static func outsideCanvasPressMode(
+    tool: AnnotationToolType,
+    editorMode: AnnotateState.EditorMode,
+    autoExpandsCanvas: Bool,
+    isCropActive: Bool,
+    isEditingText: Bool,
+    isTranslateAreaSelecting: Bool,
+    isInPlaceTextSelecting: Bool
+  ) -> OutsideCanvasPressMode {
+    guard editorMode == .annotate,
+          !isCropActive,
+          !isEditingText,
+          !isTranslateAreaSelecting,
+          !isInPlaceTextSelecting else {
+      return .dismissOnly
+    }
+    switch tool {
+    case .selection, .crop, .cutOut, .measure, .magnifier, .mockup:
+      return .dismissOnly
+    case .text, .counter, .stamp:
+      return autoExpandsCanvas ? .drawExpanding : .dismissOnly
+    case .rectangle, .filledRectangle, .oval, .arrow, .line,
+         .pencil, .highlighter, .blur, .spotlight, .watermark:
+      return autoExpandsCanvas ? .drawExpanding : .drawClamped
+    }
+  }
+
+  /// Whether an outside-canvas press for `tool` must pass the drag threshold before
+  /// previewing, expanding the canvas, or committing. Click-to-place tools stay single-click.
+  static func outsidePressRequiresDrag(tool: AnnotationToolType) -> Bool {
+    switch tool {
+    case .text, .counter, .stamp:
+      return false
+    default:
+      return true
+    }
+  }
+
+  /// True if the raw drag between `start` and `end` touches or crosses `bounds`,
+  /// including zero-width vertical and zero-height horizontal drags.
+  static func rawDragTouchesBounds(from start: CGPoint, to end: CGPoint, bounds: CGRect) -> Bool {
+    let b = bounds.standardized
+    if b.contains(start) || b.contains(end) { return true }
+    let minX = min(start.x, end.x)
+    let maxX = max(start.x, end.x)
+    let minY = min(start.y, end.y)
+    let maxY = max(start.y, end.y)
+    return maxX >= b.minX && minX <= b.maxX && maxY >= b.minY && minY <= b.maxY
+  }
+
+  var currentOutsideCanvasPressMode: OutsideCanvasPressMode {
+    Self.outsideCanvasPressMode(
+      tool: state.selectedTool,
+      editorMode: state.editorMode,
+      autoExpandsCanvas: state.autoExpandsCanvas,
+      isCropActive: state.isCropActive,
+      isEditingText: state.editingTextAnnotationId != nil,
+      isTranslateAreaSelecting: state.isTranslateAreaSelecting,
+      isInPlaceTextSelecting: state.isInPlaceTextSelecting
+    )
+  }
+
+  var acceptsOutsideCanvasPress: Bool {
+    currentOutsideCanvasPressMode != .dismissOnly
+  }
+
   /// True while the current press blurred an existing selection and hasn't crossed
   /// the drag threshold yet — suppress live preview so a plain click never flashes a phantom item.
   private var isSuppressingBlankClickDeselectPreview: Bool {
@@ -1195,9 +1280,32 @@ final class DrawingCanvasNSView: NSView {
     return maxDrawingDistance(from: start, to: end, path: currentPath) < threshold
   }
 
+  private var hasCrossedOutsideDragThreshold: Bool {
+    guard let start = dragStart else { return false }
+    let end = currentPath.last ?? drawingRawEndPoint ?? start
+    return maxDrawingDistance(from: start, to: end, path: currentPath) >= Self.drawingCommitDragThreshold
+  }
+
+  /// Suppresses live preview and canvas growth for gestures that have not yet proven
+  /// drawing intent (blank-click deselect, plain click outside the canvas, or a clamped
+  /// outside drag that has not reached the canvas).
+  private var isSuppressingDrawingPreview: Bool {
+    if isSuppressingBlankClickDeselectPreview { return true }
+    guard let outsidePressMode else { return false }
+    switch outsidePressMode {
+    case .dismissOnly:
+      return true
+    case .drawClamped:
+      return !outsideClampedDragEnteredCanvas || !hasCrossedOutsideDragThreshold
+    case .drawExpanding:
+      guard Self.outsidePressRequiresDrag(tool: state.selectedTool) else { return false }
+      return !hasCrossedOutsideDragThreshold
+    }
+  }
+
   /// The item the current drawing would commit, for sizing the live canvas.
   private func drawingPreviewItemForCanvasGrowth() -> AnnotationItem? {
-    guard !isSuppressingBlankClickDeselectPreview else { return nil }
+    guard !isSuppressingDrawingPreview else { return nil }
     guard let start = dragStart else { return nil }
     let tool = state.selectedTool
     let end: CGPoint
@@ -1276,6 +1384,11 @@ final class DrawingCanvasNSView: NSView {
     state.isCanvasPointerActive = true
     let displayPoint = convert(event.locationInWindow, from: nil)
     updateCanvasMouseLocation(for: displayPoint)
+    let rawImagePoint = displayToImage(displayPoint)
+    let startedOutside = !activeDrawingBounds.contains(rawImagePoint)
+    outsidePressMode = startedOutside ? currentOutsideCanvasPressMode : nil
+    outsideRawDragStart = startedOutside ? rawImagePoint : nil
+    outsideClampedDragEnteredCanvas = !startedOutside
     let imagePoint = interactionPoint(from: displayPoint)
     // Translate Area owns the press: the drag picks the area, nothing else reacts.
     if state.updateTranslateAreaDrag(from: imagePoint, to: imagePoint) {
@@ -1766,6 +1879,17 @@ final class DrawingCanvasNSView: NSView {
     // Handle drawing (in image coordinates)
     guard isDrawing else { return }
 
+    if outsidePressMode == .drawClamped, !outsideClampedDragEnteredCanvas {
+      let rawCurrent = displayToImage(displayPoint)
+      if Self.rawDragTouchesBounds(
+        from: outsideRawDragStart ?? rawCurrent,
+        to: rawCurrent,
+        bounds: activeDrawingBounds
+      ) {
+        outsideClampedDragEnteredCanvas = true
+      }
+    }
+
     if let startDisplayPoint = drawingStartDisplayPoint {
       let distance = hypot(
         displayPoint.x - startDisplayPoint.x,
@@ -1782,11 +1906,15 @@ final class DrawingCanvasNSView: NSView {
 
     switch state.selectedTool {
     case .highlighter:
-      currentPath.append(imagePoint)
-      snappedHighlightSegments = resolveHighlightSnap(current: imagePoint, event: event)
+      if outsidePressMode != .drawClamped || outsideClampedDragEnteredCanvas {
+        currentPath.append(imagePoint)
+        snappedHighlightSegments = resolveHighlightSnap(current: imagePoint, event: event)
+      }
       invalidateLiveLayers()
     case .pencil:
-      currentPath.append(imagePoint)
+      if outsidePressMode != .drawClamped || outsideClampedDragEnteredCanvas {
+        currentPath.append(imagePoint)
+      }
       invalidateLiveLayers()
     default:
       drawingRawEndPoint = imagePoint
@@ -2165,6 +2293,17 @@ final class DrawingCanvasNSView: NSView {
     // Finish drawing (already in image coords)
     guard isDrawing, let start = dragStart else { return }
 
+    if outsidePressMode == .drawClamped, !outsideClampedDragEnteredCanvas {
+      let rawCurrent = displayToImage(displayPoint)
+      if Self.rawDragTouchesBounds(
+        from: outsideRawDragStart ?? rawCurrent,
+        to: rawCurrent,
+        bounds: activeDrawingBounds
+      ) {
+        outsideClampedDragEnteredCanvas = true
+      }
+    }
+
     if state.selectedTool == .counter {
       drawingRawEndPoint = imagePoint
       updateConstrainedDrawingPreview(shiftHeld: event.modifierFlags.contains(.shift))
@@ -2214,7 +2353,7 @@ final class DrawingCanvasNSView: NSView {
 
     // Text-snapped highlights commit the snapped bars instead of the raw path,
     // so the result matches the preview the user released on.
-    if tool == .highlighter {
+    if tool == .highlighter, !isSuppressingDrawingPreview {
       let segments = resolveHighlightSnap(current: imagePoint, event: event)
       if !segments.isEmpty {
         createSnappedHighlights(segments)
@@ -2320,6 +2459,24 @@ final class DrawingCanvasNSView: NSView {
     end: CGPoint,
     path: [CGPoint]
   ) -> Bool {
+    if let outsidePressMode {
+      switch outsidePressMode {
+      case .dismissOnly:
+        return false
+      case .drawClamped:
+        guard outsideClampedDragEnteredCanvas else { return false }
+        return maxDrawingDistance(from: start, to: end, path: path) >= Self.drawingCommitDragThreshold
+      case .drawExpanding:
+        if Self.outsidePressRequiresDrag(tool: tool) {
+          let constrainedPoints = path + [end]
+          guard constrainedPoints.contains(where: { hypot($0.x - start.x, $0.y - start.y) > 0 }) else {
+            return false
+          }
+          return maxDrawingDistance(from: start, to: end, path: path) >= Self.drawingCommitDragThreshold
+        }
+        return true
+      }
+    }
     guard tool.requiresDragToCreateAnnotation else { return true }
     let constrainedPoints = path + [end]
     guard constrainedPoints.contains(where: { point in
@@ -2348,6 +2505,9 @@ final class DrawingCanvasNSView: NSView {
   private func resetDrawingInteraction() {
     isDrawing = false
     pressOnlyDeselects = false
+    outsidePressMode = nil
+    outsideRawDragStart = nil
+    outsideClampedDragEnteredCanvas = false
     dragStart = nil
     drawingRawEndPoint = nil
     drawingStartDisplayPoint = nil
@@ -2600,7 +2760,7 @@ final class DrawingCanvasNSView: NSView {
         lineStyle: a.properties.lineStyle
       )
     }
-    let spotlightPreview: SpotlightRegion? = (isDrawing && state.selectedTool == .spotlight)
+    let spotlightPreview: SpotlightRegion? = (isDrawing && !isSuppressingDrawingPreview && state.selectedTool == .spotlight)
       ? dragStart.flatMap { s in
         currentPath.last.map {
           SpotlightRegion(
@@ -2783,7 +2943,7 @@ final class DrawingCanvasNSView: NSView {
       return
     }
     guard isDrawing, let start = dragStart else { return }
-    guard !isSuppressingBlankClickDeselectPreview else { return }
+    guard !isSuppressingDrawingPreview else { return }
     let renderer = makeRenderer(sourceImage: sourceImage, sourceCGImage: sourceCGImage, in: context)
 
     if state.selectedTool == .counter {

@@ -23,9 +23,11 @@ nonisolated enum AnnotateBackdropFlowField {
   // ============================================================
 
   /// 色场按宽高比取整到 0.05 缓存：拖动边距时比例连续变化，不必每帧重算。
-  static func image(_ flow: BackdropFlow, aspectRatio: CGFloat) -> CGImage? {
+  /// `maxSide` 允许侧栏小色块按实际像素尺寸降采样，画布与导出默认保持 192px。
+  static func image(_ flow: BackdropFlow, aspectRatio: CGFloat, maxSide: Int = longSide) -> CGImage? {
+    let resolvedLongSide = max(32, min(longSide, maxSide))
     let bucket = (max(0.2, min(5, aspectRatio)) * 20).rounded() / 20
-    let key = CacheKey(flow: flow, aspectBucket: Int(bucket * 100))
+    let key = CacheKey(flow: flow, aspectBucket: Int(bucket * 100), longSide: resolvedLongSide)
 
     cache.lock.lock()
     if let cached = cache.images[key] {
@@ -34,8 +36,8 @@ nonisolated enum AnnotateBackdropFlowField {
     }
     cache.lock.unlock()
 
-    let width = bucket >= 1 ? longSide : max(8, Int((CGFloat(longSide) * bucket).rounded()))
-    let height = bucket >= 1 ? max(8, Int((CGFloat(longSide) / bucket).rounded())) : longSide
+    let width = bucket >= 1 ? resolvedLongSide : max(8, Int((CGFloat(resolvedLongSide) * bucket).rounded()))
+    let height = bucket >= 1 ? max(8, Int((CGFloat(resolvedLongSide) / bucket).rounded())) : resolvedLongSide
     guard let image = render(flow, width: width, height: height) else { return nil }
 
     cache.lock.lock()
@@ -139,12 +141,20 @@ nonisolated enum AnnotateBackdropFlowField {
   // MARK: - 噪声
   // ============================================================
 
+  private static let gradientTableMask: UInt32 = 63
+  private static let gradientTable: [(x: Double, y: Double)] = (0 ..< 64).map { index in
+    let angle = Double(index) / 64.0 * 2.0 * .pi
+    return (cos(angle), sin(angle))
+  }
+  private static let octaveCos = cos(0.6458)
+  private static let octaveSin = sin(0.6458)
+
   @inline(__always)
-  private static func hash(_ x: Int, _ y: Int, _ seed: UInt32) -> Double {
+  private static func hashIndex(_ x: Int, _ y: Int, _ seed: UInt32) -> Int {
     var h = UInt32(truncatingIfNeeded: x &* 374_761_393 &+ y &* 668_265_263) &+ seed &* 2_246_822_519
     h = (h ^ (h >> 13)) &* 1_274_126_177
     h ^= h >> 16
-    return Double(h & 0xFF_FFFF) / Double(0xFF_FFFF)
+    return Int(h & gradientTableMask)
   }
 
   @inline(__always)
@@ -159,8 +169,8 @@ nonisolated enum AnnotateBackdropFlowField {
 
   @inline(__always)
   private static func gradient(_ ix: Int, _ iy: Int, _ seed: UInt32, _ x: Double, _ y: Double) -> Double {
-    let angle = hash(ix, iy, seed) * 2 * .pi
-    return cos(angle) * x + sin(angle) * y
+    let v = gradientTable[hashIndex(ix, iy, seed)]
+    return v.x * x + v.y * y
   }
 
   /// 梯度噪声，输出约在 0...1。值噪声会贴着整数网格出现阶梯，梯度噪声没有。
@@ -182,8 +192,6 @@ nonisolated enum AnnotateBackdropFlowField {
 
   /// 三个倍频，每层旋转 37°，打散残余的轴向纹理。
   private static func fbm(_ x: Double, _ y: Double, _ seed: UInt32) -> Double {
-    let cosine = cos(0.6458)
-    let sine = sin(0.6458)
     var sum = 0.0
     var amplitude = 0.5
     var norm = 0.0
@@ -192,8 +200,8 @@ nonisolated enum AnnotateBackdropFlowField {
     for octave in 0 ..< 3 {
       sum += amplitude * noise(fx, fy, seed &+ UInt32(octave))
       norm += amplitude
-      let nx = (fx * cosine - fy * sine) * 2.03 + 1.7
-      let ny = (fx * sine + fy * cosine) * 2.03 + 9.2
+      let nx = (fx * octaveCos - fy * octaveSin) * 2.03 + 1.7
+      let ny = (fx * octaveSin + fy * octaveCos) * 2.03 + 9.2
       fx = nx
       fy = ny
       amplitude *= 0.42
@@ -201,31 +209,75 @@ nonisolated enum AnnotateBackdropFlowField {
     return sum / norm
   }
 
+  /// O(1)/pixel 滑动窗口盒式模糊，与边界钳位卷积数学等价。
   private static func blur(_ rgb: inout [Double], width: Int, height: Int, radius: Int, passes: Int) {
-    var scratch = rgb
-    let window = Double(radius * 2 + 1)
+    guard width > 0, height > 0, radius > 0, passes > 0 else { return }
+    var scratch = [Double](repeating: 0, count: rgb.count)
+    let invWindow = 1.0 / Double(radius * 2 + 1)
+    let maxX = width - 1
+    let maxY = height - 1
+    let leftWeight = Double(radius + 1)
+
     for _ in 0 ..< passes {
+      // 水平滑动窗口
       for y in 0 ..< height {
-        for x in 0 ..< width {
-          for channel in 0 ..< 3 {
-            var sum = 0.0
-            for k in -radius ... radius {
-              let xx = min(max(x + k, 0), width - 1)
-              sum += rgb[(y * width + xx) * 3 + channel]
-            }
-            scratch[(y * width + x) * 3 + channel] = sum / window
+        let rowBase = y * width
+        let firstIdx = rowBase * 3
+        var sr = rgb[firstIdx] * leftWeight
+        var sg = rgb[firstIdx + 1] * leftWeight
+        var sb = rgb[firstIdx + 2] * leftWeight
+        for k in 1 ... radius {
+          let idx = (rowBase + min(k, maxX)) * 3
+          sr += rgb[idx]
+          sg += rgb[idx + 1]
+          sb += rgb[idx + 2]
+        }
+        scratch[firstIdx] = sr * invWindow
+        scratch[firstIdx + 1] = sg * invWindow
+        scratch[firstIdx + 2] = sb * invWindow
+
+        if width > 1 {
+          for x in 1 ..< width {
+            let outIdx = (rowBase + max(0, x - 1 - radius)) * 3
+            let inIdx = (rowBase + min(maxX, x + radius)) * 3
+            sr += rgb[inIdx] - rgb[outIdx]
+            sg += rgb[inIdx + 1] - rgb[outIdx + 1]
+            sb += rgb[inIdx + 2] - rgb[outIdx + 2]
+            let dst = (rowBase + x) * 3
+            scratch[dst] = sr * invWindow
+            scratch[dst + 1] = sg * invWindow
+            scratch[dst + 2] = sb * invWindow
           }
         }
       }
-      for y in 0 ..< height {
-        for x in 0 ..< width {
-          for channel in 0 ..< 3 {
-            var sum = 0.0
-            for k in -radius ... radius {
-              let yy = min(max(y + k, 0), height - 1)
-              sum += scratch[(yy * width + x) * 3 + channel]
-            }
-            rgb[(y * width + x) * 3 + channel] = sum / window
+
+      // 垂直滑动窗口
+      for x in 0 ..< width {
+        let topIdx = x * 3
+        var sr = scratch[topIdx] * leftWeight
+        var sg = scratch[topIdx + 1] * leftWeight
+        var sb = scratch[topIdx + 2] * leftWeight
+        for k in 1 ... radius {
+          let idx = (min(k, maxY) * width + x) * 3
+          sr += scratch[idx]
+          sg += scratch[idx + 1]
+          sb += scratch[idx + 2]
+        }
+        rgb[topIdx] = sr * invWindow
+        rgb[topIdx + 1] = sg * invWindow
+        rgb[topIdx + 2] = sb * invWindow
+
+        if height > 1 {
+          for y in 1 ..< height {
+            let outIdx = (max(0, y - 1 - radius) * width + x) * 3
+            let inIdx = (min(maxY, y + radius) * width + x) * 3
+            sr += scratch[inIdx] - scratch[outIdx]
+            sg += scratch[inIdx + 1] - scratch[outIdx + 1]
+            sb += scratch[inIdx + 2] - scratch[outIdx + 2]
+            let dst = (y * width + x) * 3
+            rgb[dst] = sr * invWindow
+            rgb[dst + 1] = sg * invWindow
+            rgb[dst + 2] = sb * invWindow
           }
         }
       }
@@ -239,6 +291,7 @@ nonisolated enum AnnotateBackdropFlowField {
   private struct CacheKey: Hashable {
     var flow: BackdropFlow
     var aspectBucket: Int
+    var longSide: Int
   }
 
   private final class CacheBox: @unchecked Sendable {
@@ -247,6 +300,6 @@ nonisolated enum AnnotateBackdropFlowField {
     var order: [CacheKey] = []
   }
 
-  private static let cacheLimit = 64
+  private static let cacheLimit = 96
   private static let cache = CacheBox()
 }

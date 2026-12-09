@@ -8,29 +8,29 @@
 Models/AnnotateBackdrop.swift: BackdropSpec 数据模型（线性底色 + 丝绸流体层 + 径向光斑 + 暗角 + 颗粒），25 个预设分 4 个家族；aurora、pastel 用 silk() 生成
 Models/AnnotateBackgroundStyle.swift: BackgroundStyle、GradientPreset、CanvasFrameStyle（none / hairline / glass / macosLight / macosDark / arcMinimal）、AspectRatioOption（`.auto` 默认四边等宽留白，`.original` 显式锁定原图比例）；旧预设原始值仍可解码
 Models/L10n+SuperAnnotate.swift: Annotate 增强能力专属本地化入口（焦点卡片、骨架屏脱敏、聊天头像昵称打码、马赛克更多样式、原位改字、窗口顶栏边框）
-Services/AnnotateBackdropRenderer.swift: 唯一的 CoreGraphics 背景渲染器，按像素尺寸缓存 48 张位图。绘制顺序：底色 → 流体层 → 光斑 → 暗角 → 颗粒
-Services/AnnotateBackdropFlowField.swift: 丝绸流体色场。二次域扭曲噪声 + 褶皱 + 柔光 + 三遍模糊，长边 192px，按宽高比缓存
+Services/AnnotateBackdropRenderer.swift: 唯一的 CoreGraphics 背景渲染器，按像素尺寸缓存 72 张位图并提供 cachedImage 只读查表。绘制顺序：底色 → 流体层 → 光斑 → 暗角 → 颗粒
+Services/AnnotateBackdropFlowField.swift: 丝绸流体色场。64 项预计算梯度向量表 + 二次域扭曲噪声 + 褶皱 + 柔光 + O(1) 滑动窗口三遍模糊，大画布/导出 192px、小色块按目标尺寸降采样，按宽高比与边长缓存
 Services/AnnotateBackdropPalette.swift: 「自动」配色。以截图最鲜明色相为锚取和谐辅色，输出丝绸流体规格；亮图配深色背景，暗图配浅色背景
 Services/AnnotateContentBalancer.swift: 自动平衡。检测边缘色与内容框，用边缘色扩画布使四边留白相等；补边再加一圈边缘色
 Services/AnnotateCanvasFrameRenderer.swift: 细线 / 玻璃边框及 macOS 浅色、macOS 深色、Arc 极简窗口顶栏（红黄绿灯 + 地址栏胶囊），预览与导出共用同一套 CoreGraphics 绘制与裁剪路径
 Services/AnnotateBeautifyStyle.swift: 「美化」样式唯一来源。记住最近用过的背景及当时截图尺寸，按新尺寸缩放边距与圆角；编辑器首次背景、快捷访问「美化」、「最近使用的背景」自动套用三处共用
 Models/AnnotateOuterCorner.swift: 外框圆角公式与 CG 裁切。nil 为自动：截图圆角 + 边距 × 0.5，上限 80。导出器与画布预览共用
-Components/AnnotateBackdropView.swift: SwiftUI 背景视图与侧栏色块，画布、Mockup、视频背景面板共用
+Components/AnnotateBackdropView.swift: SwiftUI 背景视图与侧栏色块（导出路径默认 `.synchronous`，交互画布 `.asynchronous(priority: .userInitiated)`，侧栏色块 `.asynchronous(priority: .background)`，缓存命中 0ms 直出、未命中先出代表色渐变占位不阻塞开窗）
 Components/AnnotateSidebarView.swift: 侧栏外壳。风格 / 调整两页、顶部平铺样式条（原图 / 最近 / 已保存预设 / 新增 + 右侧行内书签提示）、Mockup 与拼接区块
 Components/AnnotateSidebarView+Background.swift: 背景面板。来源分段（渐变 / 壁纸 / 纯色）只显示一个网格；常用项为边距、自动平衡、阴影 | 圆角；补边、外框圆角、边框、对齐、比例收进「更多选项」，标题行汇总已改的高级项
 Components/ArrowInspectorIcons.swift: 箭头检查器自定义矢量图标（路径直/左弯/右弯、本体经典/渐宽、自动对比描边开关、起终点指向）与端点选择浮层
-Components/AnnotateCanvasView.swift: 画布视图。backdropLayer 在 drawingGroup 外统一外框圆角裁切以消除灰边；内层截图圆角与阴影按视口 fitScale 等比缩放以保持同心圆；AnnotateCanvasViewportLayout 为浮动检查器所在侧预留安全间距，显隐不跳动
+Components/AnnotateCanvasView.swift: 画布视图。工作台采用中性浅灰/深灰底色，原图无背景模式下叠加仅预览可见的 1px 描边与纸张轻投影（不参与导出）；backdropLayer 在 drawingGroup 外统一外框圆角裁切以消除灰边；内层截图圆角与阴影按视口 fitScale 等比缩放以保持同心圆；AnnotateCanvasViewportLayout 为浮动检查器所在侧预留安全间距，显隐不跳动
 Models/AnnotateAnnotationToolType.swift: primaryTools 是常用工具全集，advancedTools（贴纸、测量、放大镜、水印）默认在「更多」菜单，用户可钉上工具栏
 Components/AnnotateBottomBarView.swift: 底栏。「标注 / 3D / 预览」切换默认隐藏（annotate.showsModeSwitcher）
 Components/AnnotateAIDockView.swift: AI 圆钮。默认隐藏（annotate.showsAIDock）；运行中的翻译或 AI 任务照常显示状态
 
 浮动检查器（渐进式呈现）
 AnnotateMainView.swift: 根布局。工具栏 → 画布 → 底栏；检查器（AnnotateInspectorPlacement）支持顶/底停靠，不占布局，显隐时截图不跳动。AnnotateInspectorMotion 收口位置与动效
-AnnotateState+Inspector.swift: 检查器显隐的唯一判断。有可编辑样式才显示；选择工具空选时隐藏
-Components/AnnotateQuickPropertiesBar.swift: 检查器内容与玻璃胶囊外观（含尾部顶/底切换钮、4 款主力马赛克直出无溢出菜单、自动打码精简为「一键隐私脱敏（含人名/网址/人脸/人物轮廓下拉）」+「一键聊天头像昵称打码」与箭头路径/样式/描边紧凑控件）。ViewThatFits 按宽度降级：常规 → 紧凑 → 去提示。文字不提供「文本样式」切换：选了背景色即自动切为标签样式（精简标注栏同样处理）
+AnnotateState+Inspector.swift: 浮动检查器与选区即时标注栏的共享属性清单（AnnotateQuickPropertyKind 穷举枚举防双端漏控件）与显隐唯一判断；选择工具空选时隐藏
+Components/AnnotateQuickPropertiesBar.swift: 检查器内容与玻璃胶囊外观（含尾部顶/底切换钮、窄窗下紧凑横向滚动兜底不裁切控件、聚光灯暗度全画布同步与单步撤销合并、4 款主力马赛克直出无溢出菜单、自动打码精简为「一键隐私脱敏（含人名/网址/人脸/人物轮廓下拉）」+「一键聊天头像昵称打码」与箭头路径/样式/描边紧凑控件）。ViewThatFits 按宽度降级：常规 → 紧凑 → 去提示 → 横向滚动。文字不提供「文本样式」切换：选了背景色即自动切为标签样式（精简标注栏同样处理）
 Components/BlurStyleGlyphView.swift: 10 款马赛克与脱敏样式的 14×14pt 光学矢量图标（像素格、高斯雾化、骨架条、实心遮挡、撕边胶带、日式斜纹和纸、蜂窝、晶格、点彩、半调网点）、聊天双气泡隐私图标及 BlurOverflowMenuButton 溢出菜单按钮
 AnnotateState.isCanvasPointerActive: 画布按下期间为 true，检查器淡出让位；由 AnnotateCanvasDrawingView 的 mouseDown / mouseUp 维护
-Components/AnnotateCanvasDrawingView.swift: 画布绘制与点击命中。除序号（.counter）保持空白处连续点选落号外，其余绘制工具（含贴纸）在已有选中项时点空白画布或外围背景区均取消选中；文本编辑态下先记录编辑状态再切换焦点，确保失焦提交后文字保持选中移动态
+Components/AnnotateCanvasDrawingView.swift: 画布绘制与点击命中。除序号（.counter）保持空白处连续点选落号外，其余绘制工具（含贴纸）在已有选中项时点空白画布或外围背景区均取消选中；绘图工具在画布外工作台起笔时，自动扩画布开启则实时扩展画布（轻点不扩），关闭则支持拖拽跨边吸附到画布边缘；文本编辑态下先记录编辑状态再切换焦点，确保失焦提交后文字保持选中移动态
 Models/AnnotateStamp.swift / Components/AnnotateStampPicker.swift: 贴纸库包含 12 枚中文常用/标注徽章（zh-*，思源黑体排版）；中文界面优先展示中文贴纸分组
 Managers/AnnotateWindow.swift: Esc 阶梯。先取消选中，再关窗
 Managers/AnnotateWindowController.swift: 开窗时按 annotate.showsSidebarOnOpen（默认开）打开左侧栏；只打开不关闭，恢复的拼接会话照常显示侧栏

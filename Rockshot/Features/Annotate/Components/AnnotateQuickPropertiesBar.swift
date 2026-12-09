@@ -74,8 +74,8 @@ private enum QuickPropertiesDensity {
 
   var opacityControlWidth: CGFloat {
     switch self {
-    case .regular: return 220
-    case .compact: return 184
+    case .regular: return 206
+    case .compact: return 168
     }
   }
 
@@ -145,11 +145,14 @@ struct AnnotateQuickPropertiesBar: View {
   }
 
   var body: some View {
-    // 窗口变窄时依次降级：常规 → 紧凑 → 紧凑且去掉手势提示。
+    // 窗口变窄时依次降级：常规 → 紧凑 → 紧凑去提示 → 紧凑横向滚动（不裁切尾部控件）。
     ViewThatFits(in: .horizontal) {
       barContent(density: .regular)
       barContent(density: .compact)
       barContent(density: .compact, includesCounterHint: false)
+      ScrollView(.horizontal, showsIndicators: false) {
+        barContent(density: .compact, includesCounterHint: false)
+      }
     }
     .fixedSize(horizontal: false, vertical: true)
     .clipShape(Self.capsule)
@@ -386,7 +389,10 @@ struct AnnotateQuickPropertiesBar: View {
         QuickSpotlightOpacityControl(
           value: state.quickSpotlightOpacityBinding,
           sliderWidth: density.sliderWidth,
-          groupSpacing: density.groupSpacing
+          groupSpacing: density.groupSpacing,
+          onEditingChanged: { isEditing in
+            state.setQuickPropertiesControlEditing(isEditing)
+          }
         )
       }
 
@@ -1739,6 +1745,7 @@ private struct QuickSpotlightOpacityControl: View {
   @Binding var value: CGFloat
   let sliderWidth: CGFloat
   let groupSpacing: CGFloat
+  var onEditingChanged: ((Bool) -> Void)?
 
   var body: some View {
     QuickPropertiesGroup(title: L10n.AnnotateUI.spotlightOpacity, spacing: groupSpacing) {
@@ -1747,9 +1754,15 @@ private struct QuickSpotlightOpacityControl: View {
           .font(.system(size: 10))
           .foregroundColor(.secondary)
 
-        Slider(value: $value.stepped(by: 0.01, in: 0.1 ... 0.9), in: 0.1 ... 0.9)
-          .frame(width: sliderWidth)
-          .controlSize(.small)
+        Slider(
+          value: $value.stepped(by: 0.01, in: 0.1 ... 0.9),
+          in: 0.1 ... 0.9,
+          onEditingChanged: { isEditing in
+            onEditingChanged?(isEditing)
+          }
+        )
+        .frame(width: sliderWidth)
+        .controlSize(.small)
 
         Text("\(Int((value * 100).rounded()))%")
           .font(Typography.labelSmall)

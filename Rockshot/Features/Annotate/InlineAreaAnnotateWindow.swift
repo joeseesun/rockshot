@@ -1990,7 +1990,7 @@ private struct InlineAreaDivider: View {
   }
 }
 
-private struct InlineAreaPropertiesBar: View {
+struct InlineAreaPropertiesBar: View {
   @ObservedObject var state: AnnotateState
   @ObservedObject private var stampStore = AnnotateStampStore.shared
   let maxWidth: CGFloat
@@ -2005,177 +2005,34 @@ private struct InlineAreaPropertiesBar: View {
     state.quickPropertiesTool == .spotlight ? [.clear] + strokeColors : strokeColors
   }
 
+  /// Display order for inline Capture Markup properties. Every kind with
+  /// `isSupportedInInlineAreaBar == true` is rendered through an exhaustive switch below.
+  static let inlinePropertyDisplayOrder: [AnnotateQuickPropertyKind] = [
+    .strokeColor,
+    .fill,
+    .textBackground,
+    .blurType,
+    .spotlightOpacity,
+    .arrowStyle,
+    .strokeWidth,
+    .textFont,
+    .textFontSize,
+    .cornerRadius,
+    .lineStyle,
+    .stamp,
+    .watermark,
+  ]
+
   var body: some View {
     ZStack(alignment: .leading) {
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 8) {
           contextPill
 
-          if state.quickPropertiesSupportsStrokeColor {
-            InlineAreaColorControl(
-              title: colorTitle,
-              selectedColor: state.quickStrokeColorBinding,
-              colors: strokeColorsForActiveTool,
-              role: .annotationStroke,
-              popoverEdge: popoverEdge
-            )
-          }
-
-          if state.quickPropertiesSupportsFill {
-            InlineAreaColorControl(
-              title: L10n.Common.fill,
-              selectedColor: state.quickFillColorBinding,
-              colors: fillColors,
-              role: .annotationFill,
-              popoverEdge: popoverEdge
-            )
-          }
-
-          if state.quickPropertiesSupportsTextBackground {
-            // 不提供文本样式切换：选了背景色即自动切为标签样式（与编辑器检查器一致）。
-            InlineAreaColorControl(
-              title: L10n.Common.background,
-              selectedColor: state.quickTextBackgroundBinding,
-              colors: textBackgroundColors,
-              role: .textBackground,
-              popoverEdge: popoverEdge
-            )
-          }
-
-          if state.quickPropertiesSupportsBlurType {
-            InlineAreaBlurTypePicker(selection: state.quickBlurTypeBinding)
-
-            InlineAreaAutoRedactControl(state: state)
-          }
-
-          if state.quickPropertiesSupportsArrowStyle {
-            InlineAreaArrowStyleControls(
-              selectedStyle: state.quickArrowStyleBinding,
-              selectedType: state.quickArrowTypeBinding,
-              hasOutline: state.quickArrowOutlineBinding,
-              startHead: state.quickArrowStartHeadBinding,
-              endHead: state.quickArrowEndHeadBinding,
-              showsEndpoints: state.quickPropertiesSupportsArrowEndpoints
-            )
-          }
-
-          if state.quickPropertiesSupportsWatermark {
-            InlineAreaTextFieldControl(title: L10n.Common.text, text: state.quickWatermarkTextBinding)
-
-            InlineAreaSegmentedPicker(
-              title: L10n.Common.style,
-              items: WatermarkStyle.allCases,
-              selection: state.quickWatermarkStyleBinding,
-              icon: { $0.icon },
-              tooltip: \.displayName
-            )
-          }
-
-          if state.quickPropertiesSupportsStrokeWidth {
-            InlineAreaSliderControl(
-              title: state.quickStrokeWidthLabel,
-              icon: state.quickStrokeWidthIcon,
-              value: state.quickStrokeWidthBinding,
-              range: AnnotationProperties.controlValueRange,
-              step: 1,
-              displayText: state.quickStrokeWidthDisplayText,
-              onEditingChanged: state.setQuickPropertiesControlEditing
-            )
-          }
-
-          if state.quickPropertiesSupportsTextFont {
-            InlineAreaPropertyGroup(title: L10n.AnnotateUI.textFont) {
-              AnnotateTextFontMenu(
-                selectedFontName: state.quickTextFontName,
-                width: 88,
-                height: InlineAreaChrome.propertyControlHeight,
-                onSelect: state.setTextFont
-              )
+          ForEach(Self.inlinePropertyDisplayOrder, id: \.self) { kind in
+            if state.isQuickPropertyVisible(kind) {
+              inlinePropertyControl(for: kind)
             }
-          }
-
-          if state.quickPropertiesSupportsTextFontSize {
-            InlineAreaSliderControl(
-              title: L10n.Common.size,
-              icon: "lucide.type",
-              value: state.quickTextFontSizeBinding,
-              range: 12 ... 72,
-              step: 1,
-              displayText: "\(Int(state.quickTextFontSizeBinding.wrappedValue.rounded()))",
-              onEditingChanged: state.setQuickPropertiesControlEditing
-            )
-          }
-
-          if state.quickPropertiesSupportsCornerRadius {
-            InlineAreaSliderControl(
-              title: L10n.Common.corners,
-              icon: "app.dashed",
-              value: state.quickCornerRadiusBinding,
-              range: 0 ... 60,
-              step: 1,
-              displayText: "\(Int(state.quickCornerRadiusBinding.wrappedValue.rounded()))",
-              onEditingChanged: state.setQuickPropertiesControlEditing
-            )
-          }
-
-          if state.quickPropertiesSupportsLineStyle {
-            InlineAreaLineStylePicker(selection: state.quickLineStyleBinding)
-          }
-
-          if state.quickPropertiesSupportsStamp {
-            InlineAreaPropertyGroup(title: L10n.Annotate.stampTool) {
-              AnnotateStampPickerButton(
-                state: state,
-                height: InlineAreaChrome.propertyControlHeight,
-                openPanelLevel: NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1),
-                popoverEdge: popoverEdge,
-                usesGlassChrome: false
-              )
-            }
-
-            InlineAreaSliderControl(
-              title: L10n.Common.size,
-              icon: "arrow.up.left.and.arrow.down.right",
-              value: state.quickStampSizeBinding,
-              range: AnnotateStampStore.sizeRange,
-              step: 1,
-              displayText: "\(Int(state.quickStampSize.rounded()))",
-              onEditingChanged: state.setQuickStampSliderEditing
-            )
-
-            InlineAreaSliderControl(
-              title: L10n.AnnotateStamp.opacity,
-              icon: "circle.lefthalf.filled",
-              value: state.quickStampOpacityBinding,
-              range: AnnotateStampStore.opacityRange,
-              step: 0.01,
-              displayText: "\(Int((state.quickStampOpacity * 100).rounded()))%",
-              onEditingChanged: state.setQuickStampSliderEditing
-            )
-
-            AnnotateStampStyleToggle(state: state)
-          }
-
-          if state.quickPropertiesSupportsWatermark {
-            InlineAreaSliderControl(
-              title: L10n.AnnotateUI.watermarkOpacity,
-              icon: "circle.lefthalf.filled",
-              value: state.quickWatermarkOpacityBinding,
-              range: 0.05 ... 0.65,
-              step: 0.01,
-              displayText: "\(Int((state.quickWatermarkOpacityBinding.wrappedValue * 100).rounded()))%",
-              onEditingChanged: state.setQuickPropertiesControlEditing
-            )
-
-            InlineAreaSliderControl(
-              title: L10n.Common.rotation,
-              icon: "rotate.right",
-              value: state.quickWatermarkRotationBinding,
-              range: -45 ... 45,
-              step: 1,
-              displayText: "\(Int(state.quickWatermarkRotationBinding.wrappedValue.rounded()))deg",
-              onEditingChanged: state.setQuickPropertiesControlEditing
-            )
           }
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -2197,6 +2054,178 @@ private struct InlineAreaPropertiesBar: View {
     .inlineAreaPanelChrome(cornerRadius: InlineAreaLayout.propertiesHeight / 2)
     .onPreferenceChange(InlineAreaPropertiesContentWidthKey.self) { width in
       onContentWidthChange(max(0, width))
+    }
+  }
+
+  @ViewBuilder
+  private func inlinePropertyControl(for kind: AnnotateQuickPropertyKind) -> some View {
+    switch kind {
+    case .strokeColor:
+      InlineAreaColorControl(
+        title: colorTitle,
+        selectedColor: state.quickStrokeColorBinding,
+        colors: strokeColorsForActiveTool,
+        role: .annotationStroke,
+        popoverEdge: popoverEdge
+      )
+
+    case .fill:
+      InlineAreaColorControl(
+        title: L10n.Common.fill,
+        selectedColor: state.quickFillColorBinding,
+        colors: fillColors,
+        role: .annotationFill,
+        popoverEdge: popoverEdge
+      )
+
+    case .textBackground:
+      // 不提供文本样式切换：选了背景色即自动切为标签样式（与编辑器检查器一致）。
+      InlineAreaColorControl(
+        title: L10n.Common.background,
+        selectedColor: state.quickTextBackgroundBinding,
+        colors: textBackgroundColors,
+        role: .textBackground,
+        popoverEdge: popoverEdge
+      )
+
+    case .blurType:
+      InlineAreaBlurTypePicker(selection: state.quickBlurTypeBinding)
+      InlineAreaAutoRedactControl(state: state)
+
+    case .spotlightOpacity:
+      InlineAreaSliderControl(
+        title: L10n.AnnotateUI.spotlightOpacity,
+        icon: "circle.lefthalf.filled",
+        value: state.quickSpotlightOpacityBinding,
+        range: 0.1 ... 0.9,
+        step: 0.01,
+        displayText: "\(Int((state.quickSpotlightOpacityBinding.wrappedValue * 100).rounded()))%",
+        onEditingChanged: state.setQuickPropertiesControlEditing
+      )
+
+    case .arrowStyle:
+      InlineAreaArrowStyleControls(
+        selectedStyle: state.quickArrowStyleBinding,
+        selectedType: state.quickArrowTypeBinding,
+        hasOutline: state.quickArrowOutlineBinding,
+        startHead: state.quickArrowStartHeadBinding,
+        endHead: state.quickArrowEndHeadBinding,
+        showsEndpoints: state.quickPropertiesSupportsArrowEndpoints
+      )
+
+    case .strokeWidth:
+      InlineAreaSliderControl(
+        title: state.quickStrokeWidthLabel,
+        icon: state.quickStrokeWidthIcon,
+        value: state.quickStrokeWidthBinding,
+        range: AnnotationProperties.controlValueRange,
+        step: 1,
+        displayText: state.quickStrokeWidthDisplayText,
+        onEditingChanged: state.setQuickPropertiesControlEditing
+      )
+
+    case .textFont:
+      InlineAreaPropertyGroup(title: L10n.AnnotateUI.textFont) {
+        AnnotateTextFontMenu(
+          selectedFontName: state.quickTextFontName,
+          width: 88,
+          height: InlineAreaChrome.propertyControlHeight,
+          onSelect: state.setTextFont
+        )
+      }
+
+    case .textFontSize:
+      InlineAreaSliderControl(
+        title: L10n.Common.size,
+        icon: "lucide.type",
+        value: state.quickTextFontSizeBinding,
+        range: 12 ... 72,
+        step: 1,
+        displayText: "\(Int(state.quickTextFontSizeBinding.wrappedValue.rounded()))",
+        onEditingChanged: state.setQuickPropertiesControlEditing
+      )
+
+    case .cornerRadius:
+      InlineAreaSliderControl(
+        title: L10n.Common.corners,
+        icon: "app.dashed",
+        value: state.quickCornerRadiusBinding,
+        range: 0 ... 60,
+        step: 1,
+        displayText: "\(Int(state.quickCornerRadiusBinding.wrappedValue.rounded()))",
+        onEditingChanged: state.setQuickPropertiesControlEditing
+      )
+
+    case .lineStyle:
+      InlineAreaLineStylePicker(selection: state.quickLineStyleBinding)
+
+    case .stamp:
+      InlineAreaPropertyGroup(title: L10n.Annotate.stampTool) {
+        AnnotateStampPickerButton(
+          state: state,
+          height: InlineAreaChrome.propertyControlHeight,
+          openPanelLevel: NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1),
+          popoverEdge: popoverEdge,
+          usesGlassChrome: false
+        )
+      }
+
+      InlineAreaSliderControl(
+        title: L10n.Common.size,
+        icon: "arrow.up.left.and.arrow.down.right",
+        value: state.quickStampSizeBinding,
+        range: AnnotateStampStore.sizeRange,
+        step: 1,
+        displayText: "\(Int(state.quickStampSize.rounded()))",
+        onEditingChanged: state.setQuickStampSliderEditing
+      )
+
+      InlineAreaSliderControl(
+        title: L10n.AnnotateStamp.opacity,
+        icon: "circle.lefthalf.filled",
+        value: state.quickStampOpacityBinding,
+        range: AnnotateStampStore.opacityRange,
+        step: 0.01,
+        displayText: "\(Int((state.quickStampOpacity * 100).rounded()))%",
+        onEditingChanged: state.setQuickStampSliderEditing
+      )
+
+      AnnotateStampStyleToggle(state: state)
+
+    case .watermark:
+      InlineAreaTextFieldControl(title: L10n.Common.text, text: state.quickWatermarkTextBinding)
+
+      InlineAreaSegmentedPicker(
+        title: L10n.Common.style,
+        items: WatermarkStyle.allCases,
+        selection: state.quickWatermarkStyleBinding,
+        icon: { $0.icon },
+        tooltip: \.displayName
+      )
+
+      InlineAreaSliderControl(
+        title: L10n.AnnotateUI.watermarkOpacity,
+        icon: "circle.lefthalf.filled",
+        value: state.quickWatermarkOpacityBinding,
+        range: 0.05 ... 0.65,
+        step: 0.01,
+        displayText: "\(Int((state.quickWatermarkOpacityBinding.wrappedValue * 100).rounded()))%",
+        onEditingChanged: state.setQuickPropertiesControlEditing
+      )
+
+      InlineAreaSliderControl(
+        title: L10n.Common.rotation,
+        icon: "rotate.right",
+        value: state.quickWatermarkRotationBinding,
+        range: -45 ... 45,
+        step: 1,
+        displayText: "\(Int(state.quickWatermarkRotationBinding.wrappedValue.rounded()))deg",
+        onEditingChanged: state.setQuickPropertiesControlEditing
+      )
+
+    case .translation, .annotationRotation, .highlighterTextSnapping,
+         .measureAxis, .measureUnit, .magnifier:
+      EmptyView()
     }
   }
 

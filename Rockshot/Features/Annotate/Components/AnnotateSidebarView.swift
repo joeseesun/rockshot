@@ -561,7 +561,7 @@ private struct StylePresetThumbnailArtwork: View {
       Color(nsColor: .windowBackgroundColor).opacity(0.65)
     case .gradient:
       if let backdropSpec {
-        AnnotateBackdropView(spec: backdropSpec)
+        AnnotateBackdropView(spec: backdropSpec, renderMode: .asynchronous(priority: .background))
       } else {
         LinearGradient(
           colors: [.blue.opacity(0.8), .purple.opacity(0.8)],

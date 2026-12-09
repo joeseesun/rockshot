@@ -31,7 +31,25 @@ final class PreferencesSearchCatalogTests: XCTestCase {
     let shortcutHits = PreferencesSearchCatalog.search("快捷键")
     XCTAssertEqual(shortcutHits.first?.tab, .shortcuts)
 
+    for query in ["保存位置", "保存路径", "保存目录", "自动保存目录", "save location", "save folder"] {
+      let saveHits = PreferencesSearchCatalog.search(query)
+      XCTAssertEqual(saveHits.first?.tab, .general, "Query '\(query)' should route to General settings")
+      XCTAssertEqual(
+        saveHits.first?.settingTitle,
+        L10n.PreferencesGeneral.saveLocationTitle,
+        "Query '\(query)' should highlight Save Location"
+      )
+    }
+
     XCTAssertTrue(PreferencesSearchCatalog.search("   ").isEmpty)
+  }
+
+  func testIsTrashedURLDetectsLocalICloudAndVolumeTrash() {
+    XCTAssertTrue(SandboxFileAccessManager.isTrashedURL(URL(fileURLWithPath: "/Users/demo/.Trash/Rockshot", isDirectory: true)))
+    XCTAssertTrue(SandboxFileAccessManager.isTrashedURL(URL(fileURLWithPath: "/Users/demo/Library/Mobile Documents/.Trash/Rockshot", isDirectory: true)))
+    XCTAssertTrue(SandboxFileAccessManager.isTrashedURL(URL(fileURLWithPath: "/Volumes/Work/.Trashes/501/Rockshot", isDirectory: true)))
+    XCTAssertFalse(SandboxFileAccessManager.isTrashedURL(URL(fileURLWithPath: "/Users/demo/Desktop/Rockshot", isDirectory: true)))
+    XCTAssertFalse(SandboxFileAccessManager.isTrashedURL(URL(fileURLWithPath: "/Users/demo/Pictures/Rockshot", isDirectory: true)))
   }
 
   func testNavigationStateExposesDedicatedDropShelfSectionAndAutoExpandsFoldedTargets() {

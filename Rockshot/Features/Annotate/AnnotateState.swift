@@ -6738,9 +6738,17 @@ final class AnnotateState: ObservableObject {
     }
   }
 
+  private var hasQuickPropertiesUndoTargets: Bool {
+    !quickPropertiesSelectionTargets.isEmpty
+      || (quickPropertiesSupportsSpotlightOpacity && annotations.contains {
+        if case .spotlight = $0.type { return true }
+        return false
+      })
+  }
+
   private func beginQuickPropertiesGestureUndoIfNeeded() {
     guard !isQuickPropertiesGestureEditing,
-          !quickPropertiesSelectionTargets.isEmpty else { return }
+          hasQuickPropertiesUndoTargets else { return }
     isQuickPropertiesGestureEditing = true
     quickPropertiesGestureUndoSnapshot = currentSnapshot()
   }
@@ -7737,19 +7745,44 @@ final class AnnotateState: ObservableObject {
       get: { [weak self] in
         guard let self else { return 0.5 }
         return self.quickSelectionTargets(matching: { if case .spotlight = $0 { return true }; return false }).first?.properties.spotlightOpacity
+          ?? self.annotations.first(where: { if case .spotlight = $0.type { return true }; return false })?.properties.spotlightOpacity
           ?? self.defaultAnnotationProperties(for: self.quickPropertiesTool).spotlightOpacity
       },
       set: { [weak self] newOpacity in
         guard let self else { return }
-        if !self.updateQuickSelectionProperties(
-          spotlightOpacity: newOpacity,
-          recordsUndo: true,
-          matching: { if case .spotlight = $0 { return true }; return false }
-        ) {
-          self.rememberAnnotationSpotlightOpacity(newOpacity, for: self.quickPropertiesTool)
-        }
+        self.applySpotlightOpacity(newOpacity, recordsUndo: true)
       }
     )
+  }
+
+  /// Spotlight dimming is a single canvas-wide overlay sourced from committed spotlight regions.
+  /// Keep all existing spotlight items and the default tool property synchronized so dragging
+  /// Darkness updates the canvas immediately regardless of which (or whether any) spotlight is selected.
+  private func applySpotlightOpacity(_ opacity: CGFloat, recordsUndo: Bool) {
+    let clampedOpacity = AnnotationProperties.clampedSpotlightOpacity(opacity)
+    rememberAnnotationSpotlightOpacity(clampedOpacity, for: .spotlight)
+
+    let spotlightTargets = annotations.filter {
+      if case .spotlight = $0.type { return true }
+      return false
+    }
+    guard !spotlightTargets.isEmpty else { return }
+
+    let shouldRecordUndo = recordsUndo && spotlightTargets.contains(where: {
+      annotationPropertiesWillChange($0, spotlightOpacity: clampedOpacity)
+    })
+    if shouldRecordUndo {
+      if let snapshot = quickPropertiesGestureUndoSnapshot {
+        pushUndoSnapshot(snapshot, annotationCount: snapshot.annotations.count)
+        quickPropertiesGestureUndoSnapshot = nil
+      } else if !isQuickPropertiesGestureEditing {
+        saveState()
+      }
+    }
+
+    for annotation in spotlightTargets {
+      updateAnnotationProperties(id: annotation.id, spotlightOpacity: clampedOpacity)
+    }
   }
 
   private func rememberAnnotationSpotlightOpacity(_ opacity: CGFloat, for tool: AnnotationToolType?) {

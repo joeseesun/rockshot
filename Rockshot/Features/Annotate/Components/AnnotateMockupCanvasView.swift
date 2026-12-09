@@ -42,7 +42,10 @@ struct MockupCanvasView: View {
         case .none:
             Color.clear
         case .gradient(let preset):
-            AnnotateBackdropView(spec: state.resolvedBackdropSpec(for: preset))
+            AnnotateBackdropView(
+          spec: state.resolvedBackdropSpec(for: preset),
+          renderMode: .asynchronous(priority: .userInitiated)
+        )
         case .solidColor(let color):
             color
         case .wallpaper(let url):

@@ -148,12 +148,12 @@ struct GeneralSettingsView: View {
       return L10n.PreferencesGeneral.defaultSaveLocation
     }
 
-    let folderName = URL(fileURLWithPath: exportLocation).lastPathComponent
+    let displayPath = (exportLocation as NSString).abbreviatingWithTildeInPath
     if fileAccessManager.hasPersistedExportPermission {
-      return folderName
+      return displayPath
     }
 
-    return L10n.PreferencesGeneral.accessNotGranted(folderName)
+    return L10n.PreferencesGeneral.accessNotGranted(displayPath)
   }
 
   private func initializeExportLocation() {

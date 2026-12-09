@@ -160,6 +160,15 @@ enum PreferencesSearchCatalog {
         keywords: ["通用", "开机启动", "登录启动", "主题", "深色", "浅色", "语言", "中文", "英语", "音效", "声音", "general", "theme", "language", "launch", "sound"]
       ),
       PreferencesSearchItem(
+        id: "general.saveLocation",
+        title: L10n.PreferencesGeneral.saveLocationTitle,
+        subtitle: L10n.PreferencesGeneral.storageSection,
+        tab: .general,
+        pane: nil,
+        settingTitle: L10n.PreferencesGeneral.saveLocationTitle,
+        keywords: ["保存位置", "保存路径", "保存目录", "自动保存", "自动保存目录", "默认目录", "存储", "导出目录", "文件夹", "桌面", "save location", "save path", "save folder", "auto save", "export directory", "storage", "folder"]
+      ),
+      PreferencesSearchItem(
         id: "permissions.section",
         title: L10n.Preferences.permissionsTab,
         subtitle: L10n.PreferencesShell.permissionsSummary,
@@ -188,7 +197,7 @@ enum PreferencesSearchCatalog {
         tab: .capture,
         pane: nil,
         settingTitle: nil,
-        keywords: ["截图", "录屏", "保存路径", "格式", "png", "jpg", "webp", "滚动截图", "桌面图标", "gif", "摄像头", "麦克风", "capture", "screenshot", "recording", "scrolling"]
+        keywords: ["截图", "录屏", "格式", "png", "jpg", "webp", "滚动截图", "桌面图标", "gif", "摄像头", "麦克风", "capture", "screenshot", "recording", "scrolling"]
       ),
       PreferencesSearchItem(
         id: "quickAccess.section",

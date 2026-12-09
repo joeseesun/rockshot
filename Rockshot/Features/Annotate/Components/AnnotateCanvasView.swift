@@ -121,6 +121,7 @@ enum AnnotateImageDropLoader {
 struct AnnotateCanvasView: View {
   @ObservedObject var state: AnnotateState
   let eventRouter: AnnotateWindowEventRouter
+  @Environment(\.colorScheme) private var colorScheme
   @FocusState private var isCanvasFocused: Bool
   @State private var isDragOver = false
   @State private var showDropError = false
@@ -150,11 +151,18 @@ struct AnnotateCanvasView: View {
     (state.editorMode == .mockup || state.editorMode == .preview) && hasMockupTransforms
   }
 
+  /// Neutral pasteboard tone separating the editable canvas sheet from surrounding workspace,
+  /// so light/white screenshots in original mode still have a clear visual boundary.
+  private var workspaceBackgroundColor: Color {
+    colorScheme == .dark
+      ? Color(red: 0.098, green: 0.102, blue: 0.114)
+      : Color(red: 0.925, green: 0.933, blue: 0.945)
+  }
+
   var body: some View {
     GeometryReader { geometry in
       ZStack {
-        // Background
-//        Color(nsColor: .textBackgroundColor)
+        workspaceBackgroundColor
 
         if state.hasImage {
           // Centered, scaled canvas
@@ -647,8 +655,11 @@ struct AnnotateCanvasView: View {
         EmptyView()
 
       case .gradient(let preset):
-        AnnotateBackdropView(spec: state.resolvedBackdropSpec(for: preset))
-          .frame(width: width, height: height)
+        AnnotateBackdropView(
+          spec: state.resolvedBackdropSpec(for: preset),
+          renderMode: .asynchronous(priority: .userInitiated)
+        )
+        .frame(width: width, height: height)
 
       case .wallpaper(let url):
         // Check if this is a preset wallpaper
@@ -674,6 +685,16 @@ struct AnnotateCanvasView: View {
     }
     .drawingGroup() // Rasterize to Metal texture for performance
     .clipShape(outerShape)
+    .overlay {
+      if state.backgroundStyle != .none {
+        outerShape
+          .strokeBorder(
+            Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.07),
+            lineWidth: 0.5
+          )
+          .allowsHitTesting(false)
+      }
+    }
   }
 
   @ViewBuilder
@@ -755,6 +776,7 @@ struct AnnotateCanvasView: View {
       && !state.isCombineMode && !(state.selectedTool == .crop && state.isCropActive)
       ? state.frameStyle
       : .none
+    let showsEditorSheetChrome = !hasBackdrop && !frameStyle.hasWindowChrome && !state.isCropActive
     let frameOutset = frameStyle.outset(for: visibleBounds.size) * scale
     let windowOutsets = frameStyle.outsets(for: visibleBounds.size)
 
@@ -844,6 +866,14 @@ struct AnnotateCanvasView: View {
                   : AnnotateCanvasFrameRenderer.Metrics.hairlineAlpha),
                 lineWidth: max(lineWidth, 0.5)
               )
+          } else if showsEditorSheetChrome {
+            // Editor-only sheet edge (never exported) so light screenshots stay distinct on the pasteboard.
+            RoundedRectangle(cornerRadius: currentCornerRadius, style: .continuous)
+              .strokeBorder(
+                Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.10),
+                lineWidth: 1
+              )
+              .allowsHitTesting(false)
           }
         }
         .background {
@@ -880,10 +910,12 @@ struct AnnotateCanvasView: View {
           }
         }
         .shadow(
-          color: .black.opacity(hasBackdrop ? currentShadowIntensity : 0),
-          radius: AnnotateCanvasDefaults.shadowRadius * scale,
-          x: AnnotateCanvasDefaults.shadowOffsetX * scale,
-          y: AnnotateCanvasDefaults.shadowOffsetY * scale
+          color: hasBackdrop
+            ? .black.opacity(currentShadowIntensity)
+            : (showsEditorSheetChrome ? .black.opacity(colorScheme == .dark ? 0.38 : 0.10) : .clear),
+          radius: hasBackdrop ? AnnotateCanvasDefaults.shadowRadius * scale : 10,
+          x: hasBackdrop ? AnnotateCanvasDefaults.shadowOffsetX * scale : 0,
+          y: hasBackdrop ? AnnotateCanvasDefaults.shadowOffsetY * scale : 2
         )
     }
   }

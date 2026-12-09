@@ -218,8 +218,10 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     !includesOwnAppInScreenshots && !includesOwnAppInRecordings
   }
 
-  private let windowHideSettleDelay: TimeInterval = 1.0 / 60.0
-  private let frozenSnapshotWindowHideSettleDelay: TimeInterval = 1.0 / 60.0
+  // Two 60Hz frames (~33ms) give WindowServer time to composite the instant
+  // non-animated orderOut before CGDisplayCreateImage reads the framebuffer.
+  private let windowHideSettleDelay: TimeInterval = 2.0 / 60.0
+  private let frozenSnapshotWindowHideSettleDelay: TimeInterval = 2.0 / 60.0
 
   @MainActor
   final class HiddenWindowSession {
@@ -229,6 +231,8 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
       weak var window: NSWindow?
       let windowNumber: Int
       let orderIndex: Int
+      let originalAnimationBehavior: NSWindow.AnimationBehavior
+      let originalAlphaValue: CGFloat
     }
 
     private var entries: [Entry]
@@ -244,11 +248,28 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
       shouldReactivateApp: Bool = false
     ) {
       entries = windows.enumerated().map { index, window in
-        Entry(window: window, windowNumber: window.windowNumber, orderIndex: index)
+        Entry(
+          window: window,
+          windowNumber: window.windowNumber,
+          orderIndex: index,
+          originalAnimationBehavior: window.animationBehavior,
+          originalAlphaValue: window.alphaValue
+        )
       }
       keyWindowNumber = keyWindow?.windowNumber
       mainWindowNumber = mainWindow?.windowNumber
       self.shouldReactivateApp = shouldReactivateApp
+    }
+
+    /// Hide captured windows without WindowServer's ~200ms fade-out animation so
+    /// fast display snapshots never catch translucent mid-fade ghosts.
+    func hideImmediately() {
+      for entry in entries {
+        guard let window = entry.window else { continue }
+        window.animationBehavior = .none
+        window.alphaValue = 0
+        window.orderOut(nil)
+      }
     }
 
     var didHideWindows: Bool {
@@ -259,14 +280,30 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
       guard !didRestore else { return }
       didRestore = true
 
-      let liveEntries = entries.compactMap { entry -> (window: NSWindow, windowNumber: Int, orderIndex: Int)? in
+      let liveEntries = entries.compactMap { entry -> (
+        window: NSWindow,
+        windowNumber: Int,
+        orderIndex: Int,
+        originalAnimationBehavior: NSWindow.AnimationBehavior,
+        originalAlphaValue: CGFloat
+      )? in
         guard let window = entry.window else { return nil }
-        return (window, entry.windowNumber, entry.orderIndex)
+        return (
+          window,
+          entry.windowNumber,
+          entry.orderIndex,
+          entry.originalAnimationBehavior,
+          entry.originalAlphaValue
+        )
       }
       guard !liveEntries.isEmpty else { return }
 
-      for entry in liveEntries.sorted(by: { $0.orderIndex < $1.orderIndex }) where !entry.window.isVisible {
-        entry.window.orderFront(nil)
+      for entry in liveEntries.sorted(by: { $0.orderIndex < $1.orderIndex }) {
+        entry.window.alphaValue = entry.originalAlphaValue
+        if !entry.window.isVisible {
+          entry.window.orderFront(nil)
+        }
+        entry.window.animationBehavior = entry.originalAnimationBehavior
       }
 
       let keyCandidate = liveEntries.first {
@@ -329,7 +366,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     )
     guard !visibleNormalWindows.isEmpty else { return session }
 
-    visibleNormalWindows.forEach { $0.orderOut(nil) }
+    session.hideImmediately()
     DiagnosticLogger.shared.log(.debug, .ui, "Rockshot windows hidden for capture", context: [
       "count": "\(visibleNormalWindows.count)",
     ])
