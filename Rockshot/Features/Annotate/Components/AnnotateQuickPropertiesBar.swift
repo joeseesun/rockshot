@@ -444,6 +444,7 @@ struct AnnotateQuickPropertiesBar: View {
         QuickArrowStyleControl(
           selectedStyle: state.quickArrowStyleBinding,
           selectedType: state.quickArrowTypeBinding,
+          hasOutline: state.quickArrowOutlineBinding,
           startHead: state.quickArrowStartHeadBinding,
           endHead: state.quickArrowEndHeadBinding,
           showsEndpoints: state.quickPropertiesSupportsArrowEndpoints,
@@ -2070,6 +2071,7 @@ extension AnnotateVisualRedactionTarget {
 private struct QuickArrowStyleControl: View {
   @Binding var selectedStyle: ArrowStyle
   @Binding var selectedType: ArrowType
+  @Binding var hasOutline: Bool
   @Binding var startHead: ArrowEndpointStyle
   @Binding var endHead: ArrowEndpointStyle
   let showsEndpoints: Bool
@@ -2115,6 +2117,26 @@ private struct QuickArrowStyleControl: View {
             .tip(type.displayName)
           }
         }
+      }
+
+      Rectangle()
+        .fill(Color(nsColor: .separatorColor))
+        .frame(width: 1, height: 22)
+        .padding(.horizontal, 2)
+
+      QuickPropertiesGroup(title: L10n.SuperAnnotate.arrowOutline, spacing: groupSpacing) {
+        Button {
+          hasOutline.toggle()
+        } label: {
+          ArrowOutlineIcon(isActive: hasOutline)
+            .foregroundColor(hasOutline ? LiquidGlassTokens.inkPrimary : .secondary)
+            .frame(width: buttonWidth, height: QuickPropertiesMetrics.chip)
+            .liquidGlassControl(isActive: hasOutline, activeGlassTint: nil)
+        }
+        .buttonStyle(.plain)
+        .tip(L10n.SuperAnnotate.arrowOutlineHelp)
+        .accessibilityLabel(L10n.SuperAnnotate.arrowOutline)
+        .accessibilityValue(hasOutline ? L10n.Common.on : L10n.Common.off)
       }
 
       if showsEndpoints {

@@ -9218,6 +9218,52 @@
         }
       }
     },
+    "system-shortcuts.conflict-blocked-toast": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ conflicts with macOS Screenshot. Press Esc, then click Take Over."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 与系统自带截图冲突，已暂停本次选区。按 Esc 退出系统截图后点「一键接管」"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 與系統內建截圖衝突，已暫停本次選區。按 Esc 退出系統截圖後點「一鍵接管」"
+          }
+        }
+      }
+    },
+    "system-shortcuts.conflict-open-settings-toast": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ conflicts with macOS Screenshot. Disable it in System Settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 与系统自带截图冲突，请在系统设置中关闭系统截图快捷键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 與系統內建截圖衝突，請在系統設定中關閉系統截圖快速鍵"
+          }
+        }
+      }
+    },
     "system-shortcuts.macos-capture-area": {
       "extractionState": "stale",
       "localizations": {
@@ -9569,6 +9615,121 @@
           "stringUnit": {
             "state": "translated",
             "value": "macOS 螢幕截圖和錄製選項"
+          }
+        }
+      }
+    },
+    "system-shortcuts.open-settings-action": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开设置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打開設定"
+          }
+        }
+      }
+    },
+    "system-shortcuts.startup-conflict-toast": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screenshot shortcut conflicts with macOS Screenshot and may freeze selection."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检测到快捷键与系统自带截图冲突，可能导致选区卡顿"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "偵測到快速鍵與系統內建截圖衝突，可能導致選區卡頓"
+          }
+        }
+      }
+    },
+    "system-shortcuts.take-over-action": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take Over"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一键接管"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一鍵接管"
+          }
+        }
+      }
+    },
+    "system-shortcuts.take-over-all-success-toast": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System screenshot shortcuts disabled."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已一键接管系统自带截图快捷键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已一鍵接管系統內建截圖快速鍵"
+          }
+        }
+      }
+    },
+    "system-shortcuts.take-over-success-toast": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System screenshot shortcuts disabled. Press %@ to capture."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已接管系统截图快捷键，现在可直接按 %@ 使用"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已接管系統截圖快速鍵，現在可直接按 %@ 使用"
           }
         }
       }

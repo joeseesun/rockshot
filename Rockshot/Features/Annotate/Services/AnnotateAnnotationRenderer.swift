@@ -211,6 +211,7 @@ nonisolated struct AnnotationRenderer {
     fillColor: Color = .clear,
     arrowStyle: ArrowStyle = .straight,
     arrowType: ArrowType = .tapered,
+    arrowOutline: Bool = true,
     arrowBendDirection: ArrowBendDirection = .primary,
     arrowStartHead: ArrowEndpointStyle = .none,
     arrowEndHead: ArrowEndpointStyle = .arrow,
@@ -291,7 +292,8 @@ nonisolated struct AnnotationRenderer {
           bendDirection: resolvedDirection,
           arrowType: arrowType,
           startHead: arrowStartHead,
-          endHead: arrowEndHead
+          endHead: arrowEndHead,
+          hasOutline: arrowOutline
         ),
         strokeWidth: strokeWidth,
         strokeColor: strokeColor,
@@ -384,6 +386,19 @@ nonisolated struct AnnotationRenderer {
     context.setLineDash(phase: 0, lengths: [])
   }
 
+  /// Picks a high-contrast halo color for an arrow based on sRGB perceived luma:
+  /// light strokes (white, bright yellow) receive a dark charcoal halo; darker or saturated
+  /// strokes receive a crisp white halo.
+  nonisolated static func arrowOutlineColor(for strokeColor: Color) -> CGColor {
+    if let srgb = NSColor(strokeColor).usingColorSpace(.sRGB) {
+      let luma = 0.299 * srgb.redComponent + 0.587 * srgb.greenComponent + 0.114 * srgb.blueComponent
+      if luma > 0.72 {
+        return CGColor(srgbRed: 0.10, green: 0.11, blue: 0.14, alpha: 0.88)
+      }
+    }
+    return CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.96)
+  }
+
   private func drawArrow(
     _ geometry: ArrowGeometry,
     strokeWidth: CGFloat,
@@ -395,25 +410,70 @@ nonisolated struct AnnotationRenderer {
     switch geometry.arrowType {
     case .classic:
       let cgStrokeColor = NSColor(strokeColor).cgColor
+      let shaftPath = geometry.path()
+      let dashLengths = lineStyle.dashLengths(for: strokeWidth)
+
       context.saveGState()
-      context.setShadow(
-        offset: CGSize(width: 0, height: -1.0),
-        blur: 2.0,
-        color: NSColor.black.withAlphaComponent(0.20).cgColor
-      )
-      context.setStrokeColor(cgStrokeColor)
-      context.setFillColor(cgStrokeColor)
-      context.setLineWidth(strokeWidth)
       context.setLineJoin(.round)
       context.setLineCap(.round)
 
-      context.setLineDash(phase: 0, lengths: lineStyle.dashLengths(for: strokeWidth))
-      context.addPath(geometry.path())
+      if geometry.hasOutline {
+        let outlineWidth = ArrowGeometry.outlineWidth(for: strokeWidth, arrowType: .classic)
+        let outlineColor = Self.arrowOutlineColor(for: strokeColor)
+        let outlineAlpha = outlineColor.alpha
+        let opaqueOutlineColor = outlineColor.copy(alpha: 1.0) ?? outlineColor
+
+        // Composite the full halo (shaft + endpoints) in one transparency layer so joints
+        // share a single outer drop shadow and uniform opacity without self-shadowing.
+        context.saveGState()
+        context.setShadow(
+          offset: CGSize(width: 0, height: -1.0),
+          blur: 2.5,
+          color: NSColor.black.withAlphaComponent(0.22).cgColor
+        )
+        context.setAlpha(outlineAlpha)
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        context.setStrokeColor(opaqueOutlineColor)
+        context.setFillColor(opaqueOutlineColor)
+        context.setLineWidth(strokeWidth + outlineWidth * 2)
+        context.setLineDash(phase: 0, lengths: dashLengths)
+        context.addPath(shaftPath)
+        context.strokePath()
+
+        context.setLineDash(phase: 0, lengths: [])
+        drawArrowEndpoint(
+          geometry.endHead,
+          at: geometry.end,
+          outwardAngle: geometry.tangentAngleAtEnd(),
+          strokeWidth: strokeWidth,
+          outlineExpansion: outlineWidth
+        )
+        drawArrowEndpoint(
+          geometry.startHead,
+          at: geometry.start,
+          outwardAngle: geometry.tangentAngleAtStart(),
+          strokeWidth: strokeWidth,
+          outlineExpansion: outlineWidth
+        )
+        context.endTransparencyLayer()
+        context.restoreGState()
+      } else {
+        context.setShadow(
+          offset: CGSize(width: 0, height: -1.0),
+          blur: 2.0,
+          color: NSColor.black.withAlphaComponent(0.20).cgColor
+        )
+      }
+
+      context.setStrokeColor(cgStrokeColor)
+      context.setFillColor(cgStrokeColor)
+      context.setLineWidth(strokeWidth)
+      context.setLineDash(phase: 0, lengths: dashLengths)
+      context.addPath(shaftPath)
       context.strokePath()
+
       // Endpoint decorations (arrowhead, circle) always stay solid.
       context.setLineDash(phase: 0, lengths: [])
-
-      // Independent endpoint decorations (None / Arrow / Circle) at each tip.
       drawArrowEndpoint(
         geometry.endHead,
         at: geometry.end,
@@ -428,29 +488,35 @@ nonisolated struct AnnotationRenderer {
       )
       context.restoreGState()
 
-    case .tapered, .outlined:
+    case .tapered:
       let arrowPath = geometry.taperedArrowPath(strokeWidth: strokeWidth)
+      let metrics = geometry.taperedMetrics(strokeWidth: strokeWidth)
 
       context.saveGState()
 
-      // 1. Set up a subtle drop shadow
-      context.setShadow(
-        offset: CGSize(width: 0, height: -2.0),
-        blur: 4.5,
-        color: NSColor.black.withAlphaComponent(0.30).cgColor
-      )
-
-      if geometry.arrowType == .outlined {
-        // 2. Draw the white outline
+      if geometry.hasOutline {
+        context.setShadow(
+          offset: CGSize(width: 0, height: -1.5),
+          blur: 4.0,
+          color: NSColor.black.withAlphaComponent(0.26).cgColor
+        )
         context.addPath(arrowPath)
-        context.setStrokeColor(NSColor.white.cgColor)
-        context.setLineWidth(1.8 + strokeWidth * 0.3)
+        context.setStrokeColor(Self.arrowOutlineColor(for: strokeColor))
+        // Inner half is covered by the fill; 2× stroke leaves true `metrics.outlineWidth` outside.
+        context.setLineWidth(metrics.outlineWidth * 2)
         context.setLineJoin(.round)
         context.setLineCap(.round)
         context.strokePath()
+
+        context.setShadow(offset: .zero, blur: 0, color: nil)
+      } else {
+        context.setShadow(
+          offset: CGSize(width: 0, height: -2.0),
+          blur: 4.5,
+          color: NSColor.black.withAlphaComponent(0.30).cgColor
+        )
       }
 
-      // 3. Draw the solid body filled with the arrow's main color
       context.addPath(arrowPath)
       context.setFillColor(NSColor(strokeColor).cgColor)
       context.fillPath()
@@ -466,7 +532,8 @@ nonisolated struct AnnotationRenderer {
     _ style: ArrowEndpointStyle,
     at tip: CGPoint,
     outwardAngle angle: CGFloat,
-    strokeWidth: CGFloat
+    strokeWidth: CGFloat,
+    outlineExpansion: CGFloat = 0
   ) {
     switch style {
     case .none:
@@ -485,14 +552,13 @@ nonisolated struct AnnotationRenderer {
         y: tip.y - arrowLength * sin(angle + arrowAngle)
       )
 
-      context.move(to: tip)
-      context.addLine(to: point1)
-      context.move(to: tip)
+      context.move(to: point1)
+      context.addLine(to: tip)
       context.addLine(to: point2)
       context.strokePath()
 
     case .circle:
-      let radius = min(max(strokeWidth * 1.9, 5), 14)
+      let radius = min(max(strokeWidth * 1.9, 5), 14) + outlineExpansion
       let rect = CGRect(
         x: tip.x - radius,
         y: tip.y - radius,

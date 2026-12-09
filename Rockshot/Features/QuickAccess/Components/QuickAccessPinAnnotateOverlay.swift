@@ -281,6 +281,8 @@ struct QuickAccessPinAnnotateOverlay: View {
       path.addLine(to: p1)
       path.move(to: last)
       path.addLine(to: p2)
+      let outlineColor = Color(cgColor: AnnotationRenderer.arrowOutlineColor(for: color))
+      context.stroke(path, with: .color(outlineColor), style: StrokeStyle(lineWidth: 2.8 + 2.8, lineCap: .round, lineJoin: .round))
       context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin: .round))
     case .counter:
       let r: CGFloat = 11
@@ -367,17 +369,26 @@ struct QuickAccessPinAnnotateOverlay: View {
         ctx.restoreGState()
       case .arrow:
         guard let last = pts.last else { continue }
-        ctx.setLineWidth(2.8 * scale)
-        ctx.beginPath()
-        ctx.move(to: first)
-        ctx.addLine(to: last)
         let angle = atan2(last.y - first.y, last.x - first.x)
         let headLength = 12 * scale
         let headAngle: CGFloat = .pi / 6
-        ctx.move(to: last)
-        ctx.addLine(to: CGPoint(x: last.x - headLength * cos(angle - headAngle), y: last.y - headLength * sin(angle - headAngle)))
-        ctx.move(to: last)
-        ctx.addLine(to: CGPoint(x: last.x - headLength * cos(angle + headAngle), y: last.y - headLength * sin(angle + headAngle)))
+        let arrowPath = CGMutablePath()
+        arrowPath.move(to: first)
+        arrowPath.addLine(to: last)
+        arrowPath.move(to: last)
+        arrowPath.addLine(to: CGPoint(x: last.x - headLength * cos(angle - headAngle), y: last.y - headLength * sin(angle - headAngle)))
+        arrowPath.move(to: last)
+        arrowPath.addLine(to: CGPoint(x: last.x - headLength * cos(angle + headAngle), y: last.y - headLength * sin(angle + headAngle)))
+
+        ctx.saveGState()
+        ctx.setStrokeColor(AnnotationRenderer.arrowOutlineColor(for: Color(nsColor: stroke.color)))
+        ctx.setLineWidth((2.8 + 2.8) * scale)
+        ctx.addPath(arrowPath)
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        ctx.setLineWidth(2.8 * scale)
+        ctx.addPath(arrowPath)
         ctx.strokePath()
       case .counter:
         let radius = 11 * scale

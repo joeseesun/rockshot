@@ -249,6 +249,11 @@ final class AppCoordinator {
 
     SplashWindowController.shared.show()
     UserDefaults.standard.removeObject(forKey: "hasSeenSmartElementIntro")
+
+    SystemScreenshotConflictGuard.shared.scheduleStartupCheckIfNeeded(
+      isOnboardingCompleted: OnboardingFlowView.hasCompletedOnboarding,
+      launchedByCLI: Self.wasLaunchedByCLI
+    )
   }
 
   private static var wasLaunchedByCLI: Bool {

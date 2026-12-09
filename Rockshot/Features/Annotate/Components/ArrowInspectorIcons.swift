@@ -3,7 +3,7 @@
 //  Rockshot
 //
 //  [INPUT]: 依赖 SwiftUI 与 ArrowStyle / ArrowType / ArrowEndpointStyle 模型、LiquidGlassTokens
-//  [OUTPUT]: 提供 ArrowPathIcon、ArrowBodyIcon、ArrowEndpointIcon 与 ArrowEndpointPopoverButton
+//  [OUTPUT]: 提供 ArrowPathIcon、ArrowBodyIcon、ArrowOutlineIcon、ArrowEndpointIcon 与 ArrowEndpointPopoverButton
 //  [POS]: 箭头检查器（主编辑器浮动检查器 + 区域内标注栏）共用的矢量图标与端点弹出选择器
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
@@ -42,7 +42,7 @@ struct ArrowPathIcon: View {
   }
 }
 
-/// 箭头本体样式：经典细线 / 渐宽实心 / 白边空心。全部采用直线对角，不与弯曲方向混淆。
+/// 箭头本体样式：经典细线 / 渐宽实心。全部采用直线对角，不与弯曲方向混淆。
 struct ArrowBodyIcon: View {
   let type: ArrowType
 
@@ -60,41 +60,78 @@ struct ArrowBodyIcon: View {
         .stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
 
       case .tapered:
-        taperedPath()
-          .fill()
-
-      case .outlined:
-        taperedPath()
-          .stroke(style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
+        taperedArrowIconPath(
+          start: CGPoint(x: 2.0, y: 12.0),
+          tip: CGPoint(x: 14.0, y: 2.0),
+          neckDistance: 5.2,
+          tailHalf: 0.7,
+          neckHalf: 2.0,
+          wingHalf: 4.3
+        )
+        .fill()
       }
     }
     .frame(width: 16, height: 14)
   }
+}
 
-  private func taperedPath() -> Path {
-    Path { path in
-      let start = CGPoint(x: 2.0, y: 12.0)
-      let tip = CGPoint(x: 14.0, y: 2.0)
-      let dx = tip.x - start.x
-      let dy = tip.y - start.y
-      let length = hypot(dx, dy)
-      let dir = CGPoint(x: dx / length, y: dy / length)
-      let perp = CGPoint(x: -dir.y, y: dir.x)
+/// 箭头自动对比描边开关图标：外层清晰描边环绕内层实心箭头，明暗模式下均可直觉识别。
+struct ArrowOutlineIcon: View {
+  let isActive: Bool
 
-      let neck = CGPoint(x: tip.x - dir.x * 5.2, y: tip.y - dir.y * 5.2)
-      let tailHalf: CGFloat = 0.7
-      let neckHalf: CGFloat = 2.0
-      let wingHalf: CGFloat = 4.3
+  var body: some View {
+    ZStack {
+      taperedArrowIconPath(
+        start: CGPoint(x: 1.8, y: 12.2),
+        tip: CGPoint(x: 14.2, y: 1.8),
+        neckDistance: 5.6,
+        tailHalf: 1.2,
+        neckHalf: 2.6,
+        wingHalf: 4.9
+      )
+      .stroke(style: StrokeStyle(lineWidth: 1.05, lineCap: .round, lineJoin: .round))
+      .opacity(isActive ? 0.95 : 0.72)
 
-      path.move(to: CGPoint(x: start.x + perp.x * tailHalf, y: start.y + perp.y * tailHalf))
-      path.addLine(to: CGPoint(x: neck.x + perp.x * neckHalf, y: neck.y + perp.y * neckHalf))
-      path.addLine(to: CGPoint(x: neck.x + perp.x * wingHalf, y: neck.y + perp.y * wingHalf))
-      path.addLine(to: tip)
-      path.addLine(to: CGPoint(x: neck.x - perp.x * wingHalf, y: neck.y - perp.y * wingHalf))
-      path.addLine(to: CGPoint(x: neck.x - perp.x * neckHalf, y: neck.y - perp.y * neckHalf))
-      path.addLine(to: CGPoint(x: start.x - perp.x * tailHalf, y: start.y - perp.y * tailHalf))
-      path.closeSubpath()
+      taperedArrowIconPath(
+        start: CGPoint(x: 3.3, y: 10.9),
+        tip: CGPoint(x: 12.2, y: 3.5),
+        neckDistance: 3.9,
+        tailHalf: 0.45,
+        neckHalf: 1.15,
+        wingHalf: 2.6
+      )
+      .fill()
+      .opacity(isActive ? 0.95 : 0.65)
     }
+    .frame(width: 16, height: 14)
+  }
+}
+
+private func taperedArrowIconPath(
+  start: CGPoint,
+  tip: CGPoint,
+  neckDistance: CGFloat,
+  tailHalf: CGFloat,
+  neckHalf: CGFloat,
+  wingHalf: CGFloat
+) -> Path {
+  Path { path in
+    let dx = tip.x - start.x
+    let dy = tip.y - start.y
+    let length = hypot(dx, dy)
+    let dir = CGPoint(x: dx / length, y: dy / length)
+    let perp = CGPoint(x: -dir.y, y: dir.x)
+
+    let neck = CGPoint(x: tip.x - dir.x * neckDistance, y: tip.y - dir.y * neckDistance)
+
+    path.move(to: CGPoint(x: start.x + perp.x * tailHalf, y: start.y + perp.y * tailHalf))
+    path.addLine(to: CGPoint(x: neck.x + perp.x * neckHalf, y: neck.y + perp.y * neckHalf))
+    path.addLine(to: CGPoint(x: neck.x + perp.x * wingHalf, y: neck.y + perp.y * wingHalf))
+    path.addLine(to: tip)
+    path.addLine(to: CGPoint(x: neck.x - perp.x * wingHalf, y: neck.y - perp.y * wingHalf))
+    path.addLine(to: CGPoint(x: neck.x - perp.x * neckHalf, y: neck.y - perp.y * neckHalf))
+    path.addLine(to: CGPoint(x: start.x - perp.x * tailHalf, y: start.y - perp.y * tailHalf))
+    path.closeSubpath()
   }
 }
 

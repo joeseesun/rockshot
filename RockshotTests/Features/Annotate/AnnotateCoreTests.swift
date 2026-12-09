@@ -4295,16 +4295,73 @@ final class AnnotateCoreTests: XCTestCase {
     let defaults = UserDefaultsFactory.make()
     let firstState = makeAnnotateState(defaults: defaults)
 
+    XCTAssertTrue(firstState.arrowOutline)
     firstState.activateTool(.arrow)
     firstState.quickArrowStyleBinding.wrappedValue = .curvedRight
-    firstState.quickArrowTypeBinding.wrappedValue = .outlined
+    firstState.quickArrowTypeBinding.wrappedValue = .classic
+    firstState.quickArrowOutlineBinding.wrappedValue = false
     firstState.quickArrowBendDirectionBinding.wrappedValue = .alternate
 
     let reloadedState = makeAnnotateState(defaults: defaults)
 
     XCTAssertEqual(reloadedState.arrowStyle, .curvedRight)
-    XCTAssertEqual(reloadedState.arrowType, .outlined)
+    XCTAssertEqual(reloadedState.arrowType, .classic)
+    XCTAssertFalse(reloadedState.arrowOutline)
     XCTAssertEqual(reloadedState.arrowBendDirection, .alternate)
+  }
+
+  @MainActor
+  func testQuickArrowOutlineToggleUpdatesSelectedArrowWithUndoAndRedo() throws {
+    let defaults = UserDefaultsFactory.make()
+    let state = makeAnnotateState(defaults: defaults)
+    let arrow = AnnotationItem(
+      type: .arrow(
+        ArrowGeometry(
+          start: CGPoint(x: 10, y: 10),
+          end: CGPoint(x: 120, y: 60),
+          style: .straight,
+          arrowType: .classic,
+          hasOutline: true
+        )
+      ),
+      bounds: CGRect(x: 10, y: 10, width: 110, height: 50),
+      properties: AnnotationProperties()
+    )
+    state.annotations = [arrow]
+    state.setSelectedAnnotationIds([arrow.id])
+
+    XCTAssertTrue(state.quickArrowOutlineBinding.wrappedValue)
+    state.quickArrowOutlineBinding.wrappedValue = false
+
+    guard case .arrow(let toggledGeometry) = try XCTUnwrap(state.annotations.first).type else {
+      return XCTFail("Expected arrow annotation")
+    }
+    XCTAssertFalse(toggledGeometry.hasOutline)
+    XCTAssertFalse(state.arrowOutline)
+
+    state.undo()
+    guard case .arrow(let undoneGeometry) = try XCTUnwrap(state.annotations.first).type else {
+      return XCTFail("Expected arrow annotation after undo")
+    }
+    XCTAssertTrue(undoneGeometry.hasOutline)
+
+    state.redo()
+    guard case .arrow(let redoneGeometry) = try XCTUnwrap(state.annotations.first).type else {
+      return XCTFail("Expected arrow annotation after redo")
+    }
+    XCTAssertFalse(redoneGeometry.hasOutline)
+  }
+
+  @MainActor
+  func testLegacyOutlinedArrowPreferenceMigratesToTaperedWithOutline() throws {
+    let defaults = UserDefaultsFactory.make()
+    let legacyData = try JSONSerialization.data(withJSONObject: ["arrowType": "outlined"])
+    defaults.set(legacyData, forKey: PreferencesKeys.annotateParameterDefaults)
+
+    let state = makeAnnotateState(defaults: defaults)
+
+    XCTAssertEqual(state.arrowType, .tapered)
+    XCTAssertTrue(state.arrowOutline)
   }
 
   @MainActor

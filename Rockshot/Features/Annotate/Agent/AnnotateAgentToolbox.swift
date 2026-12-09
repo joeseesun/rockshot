@@ -733,6 +733,7 @@ final class AnnotateAgentToolbox {
       properties: state.annotationCreationProperties(for: tool),
       arrowStyle: state.arrowStyle,
       arrowType: state.arrowType,
+      arrowOutline: state.arrowOutline,
       arrowBendDirection: state.arrowBendDirection,
       arrowStartHead: state.arrowStartHead,
       arrowEndHead: state.arrowEndHead,

@@ -14,6 +14,7 @@ enum AnnotationFactory {
     var properties: AnnotationProperties
     var arrowStyle: ArrowStyle
     var arrowType: ArrowType = .tapered
+    var arrowOutline: Bool = true
     var arrowBendDirection: ArrowBendDirection = .primary
     var arrowStartHead: ArrowEndpointStyle = .none
     var arrowEndHead: ArrowEndpointStyle = .arrow
@@ -48,6 +49,7 @@ enum AnnotationFactory {
         properties: state.annotationCreationProperties(for: tool),
         arrowStyle: state.arrowStyle,
         arrowType: state.arrowType,
+        arrowOutline: state.arrowOutline,
         arrowBendDirection: state.arrowBendDirection,
         arrowStartHead: state.arrowStartHead,
         arrowEndHead: state.arrowEndHead,
@@ -112,7 +114,8 @@ enum AnnotationFactory {
         bendDirection: resolvedDirection,
         arrowType: context.arrowType,
         startHead: context.arrowStartHead,
-        endHead: context.arrowEndHead
+        endHead: context.arrowEndHead,
+        hasOutline: context.arrowOutline
       ))
 
     case .line:

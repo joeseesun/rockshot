@@ -13,6 +13,17 @@ import Foundation
 
 nonisolated extension L10n {
   enum SuperAnnotate {
+    static let arrowOutline = L10n.string(
+      "annotate.arrow-outline",
+      defaultValue: "Outline",
+      comment: "Inspector toggle label for auto-contrast arrow outline"
+    )
+    static let arrowOutlineHelp = L10n.string(
+      "annotate.arrow-outline-help",
+      defaultValue: "Auto-contrast outline so arrows stand out on any background",
+      comment: "Tooltip explaining the auto-contrast arrow outline toggle"
+    )
+
     static let calloutCard = L10n.string(
       "annotate.super.magnifier.callout-card",
       defaultValue: "Callout Card",

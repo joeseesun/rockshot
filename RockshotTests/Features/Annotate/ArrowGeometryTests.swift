@@ -5,7 +5,9 @@
 //  Unit tests for ArrowGeometry path sampling, bounds, and transforms.
 //
 
+import AppKit
 import CoreGraphics
+import SwiftUI
 import XCTest
 @testable import Rockshot
 
@@ -178,18 +180,21 @@ final class ArrowGeometryTests: XCTestCase {
   func testArrowType_defaultsToTapered() {
     let geo = ArrowGeometry(start: CGPoint(x: 0, y: 0), end: CGPoint(x: 100, y: 100), style: .straight)
     XCTAssertEqual(geo.arrowType, .tapered)
+    XCTAssertTrue(geo.hasOutline)
   }
 
   func testArrowType_withArrowType() {
-    let geo = ArrowGeometry(start: CGPoint(x: 0, y: 0), end: CGPoint(x: 100, y: 100), style: .straight)
+    let geo = ArrowGeometry(start: CGPoint(x: 0, y: 0), end: CGPoint(x: 100, y: 100), style: .straight, hasOutline: false)
     let classic = geo.withArrowType(.classic)
     XCTAssertEqual(classic.arrowType, .classic)
     XCTAssertEqual(classic.start, geo.start)
     XCTAssertEqual(classic.end, geo.end)
     XCTAssertEqual(classic.style, geo.style)
+    XCTAssertFalse(classic.hasOutline)
 
-    let outlined = geo.withArrowType(.outlined)
-    XCTAssertEqual(outlined.arrowType, .outlined)
+    let tapered = classic.withArrowType(.tapered)
+    XCTAssertEqual(tapered.arrowType, .tapered)
+    XCTAssertFalse(tapered.hasOutline)
   }
 
   func testArrowType_translatedBy_preservesArrowType() {
@@ -214,17 +219,19 @@ final class ArrowGeometryTests: XCTestCase {
   }
 
   func testArrowType_persistence_backwardCompatibility() {
-    // A persisted geometry without arrowType (from older versions of the app)
+    // A persisted geometry without arrowType/hasOutline (from older versions of the app)
     let persisted = PersistedArrowGeometry(geometry: ArrowGeometry(start: .zero, end: .zero, style: .straight))
-    // Simulate older save where arrowType field is missing/nil
     var dictionaryRepresentation = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(persisted), options: []) as! [String: Any]
     dictionaryRepresentation.removeValue(forKey: "arrowType")
-    
+    dictionaryRepresentation.removeValue(forKey: "hasOutline")
+
     let serializedData = try! JSONSerialization.data(withJSONObject: dictionaryRepresentation, options: [])
     let decoded = try! JSONDecoder().decode(PersistedArrowGeometry.self, from: serializedData)
-    
+
     XCTAssertNil(decoded.arrowType)
-    XCTAssertEqual(decoded.arrowGeometry.arrowType, .outlined) // Backwards compatible default
+    XCTAssertNil(decoded.hasOutline)
+    XCTAssertEqual(decoded.arrowGeometry.arrowType, .tapered)
+    XCTAssertTrue(decoded.arrowGeometry.hasOutline)
   }
 
   func testWithStyle_mirrorsControlPointBetweenCurvedStyles() {
@@ -421,7 +428,8 @@ final class ArrowGeometryTests: XCTestCase {
       start: CGPoint(x: 20, y: 80),
       end: CGPoint(x: 180, y: 20),
       style: .straight,
-      arrowType: .outlined
+      arrowType: .tapered,
+      hasOutline: true
     )
     let path = geo.taperedArrowPath(strokeWidth: 4)
     let bounds = path.boundingBoxOfPath
@@ -483,11 +491,11 @@ final class ArrowGeometryTests: XCTestCase {
           XCTAssertNotNil(geo.resolvedControlPoint, "\(style): curve needs a control point")
         }
 
-        // Classic strokes the centerline path(); tapered/outlined fill taperedArrowPath.
+        // Classic strokes the centerline path(); tapered fills taperedArrowPath.
         switch type {
         case .classic:
           XCTAssertFalse(geo.path().isEmpty, "\(type)/\(style): centerline path empty")
-        case .tapered, .outlined:
+        case .tapered:
           let path = geo.taperedArrowPath(strokeWidth: 4)
           XCTAssertFalse(path.isEmpty, "\(type)/\(style): filled body empty")
         }
@@ -525,34 +533,15 @@ final class ArrowGeometryTests: XCTestCase {
 
   func testArrowType_iconForStyle() {
     for type in ArrowType.allCases {
-      // Test straight style
       switch type {
       case .classic:
         XCTAssertEqual(type.icon(for: .straight), "arrow.up.right")
-      case .tapered:
-        XCTAssertEqual(type.icon(for: .straight), "arrowshape.turn.up.right")
-      case .outlined:
-        XCTAssertEqual(type.icon(for: .straight), "arrowshape.turn.up.right.fill")
-      }
-
-      // Test curvedRight style
-      switch type {
-      case .classic:
         XCTAssertEqual(type.icon(for: .curvedRight), "arrow.turn.up.right")
-      case .tapered:
-        XCTAssertEqual(type.icon(for: .curvedRight), "arrowshape.turn.up.right")
-      case .outlined:
-        XCTAssertEqual(type.icon(for: .curvedRight), "arrowshape.turn.up.right.fill")
-      }
-
-      // Test curvedLeft style
-      switch type {
-      case .classic:
         XCTAssertEqual(type.icon(for: .curvedLeft), "arrow.turn.up.left")
       case .tapered:
+        XCTAssertEqual(type.icon(for: .straight), "arrowshape.turn.up.right")
+        XCTAssertEqual(type.icon(for: .curvedRight), "arrowshape.turn.up.right")
         XCTAssertEqual(type.icon(for: .curvedLeft), "arrowshape.turn.up.left")
-      case .outlined:
-        XCTAssertEqual(type.icon(for: .curvedLeft), "arrowshape.turn.up.left.fill")
       }
     }
   }
@@ -646,5 +635,241 @@ final class ArrowGeometryTests: XCTestCase {
     XCTAssertNil(decoded.endHead)
     XCTAssertEqual(decoded.arrowGeometry.startHead, .none)
     XCTAssertEqual(decoded.arrowGeometry.endHead, .arrow)
+  }
+
+  // MARK: - Orthogonal auto-contrast outline
+
+  func testHasOutline_preservedAcrossAllGeometryTransforms() {
+    let base = ArrowGeometry(
+      start: CGPoint(x: 10, y: 20),
+      end: CGPoint(x: 130, y: 20),
+      style: .curvedRight,
+      arrowType: .classic,
+      startHead: .circle,
+      endHead: .arrow,
+      hasOutline: false
+    )
+
+    XCTAssertTrue(base.withOutline(true).hasOutline)
+    XCTAssertFalse(base.translatedBy(dx: 5, dy: 8).hasOutline)
+    XCTAssertFalse(
+      base.remapped(
+        from: CGRect(x: 10, y: 0, width: 120, height: 60),
+        to: CGRect(x: 0, y: 0, width: 240, height: 120)
+      ).hasOutline
+    )
+    XCTAssertFalse(base.withEndpoints(start: CGPoint(x: 20, y: 30), end: CGPoint(x: 150, y: 40)).hasOutline)
+    XCTAssertFalse(base.withControlPoint(CGPoint(x: 70, y: 80)).hasOutline)
+    XCTAssertFalse(base.withStyle(.curvedLeft).hasOutline)
+    XCTAssertFalse(base.withBendDirection(.primary).hasOutline)
+    XCTAssertFalse(base.withArrowType(.tapered).hasOutline)
+    XCTAssertFalse(base.withStartHead(.none).hasOutline)
+    XCTAssertFalse(base.withEndHead(.circle).hasOutline)
+  }
+
+  func testPersistence_outlineBackwardCompatibilityAndRoundTrip() throws {
+    func decodeLegacy(arrowType: String?, hasOutline: Bool? = nil) throws -> ArrowGeometry {
+      var dict: [String: Any] = [
+        "start": [0, 0],
+        "end": [100, 0],
+        "style": "straight",
+      ]
+      if let arrowType { dict["arrowType"] = arrowType }
+      if let hasOutline { dict["hasOutline"] = hasOutline }
+      let data = try JSONSerialization.data(withJSONObject: dict)
+      return try JSONDecoder().decode(PersistedArrowGeometry.self, from: data).arrowGeometry
+    }
+
+    let legacyOutlined = try decodeLegacy(arrowType: "outlined")
+    XCTAssertEqual(legacyOutlined.arrowType, .tapered)
+    XCTAssertTrue(legacyOutlined.hasOutline)
+
+    let legacyMissingType = try decodeLegacy(arrowType: nil)
+    XCTAssertEqual(legacyMissingType.arrowType, .tapered)
+    XCTAssertTrue(legacyMissingType.hasOutline)
+
+    let legacyClassic = try decodeLegacy(arrowType: "classic")
+    XCTAssertEqual(legacyClassic.arrowType, .classic)
+    XCTAssertFalse(legacyClassic.hasOutline)
+
+    let legacyTapered = try decodeLegacy(arrowType: "tapered")
+    XCTAssertEqual(legacyTapered.arrowType, .tapered)
+    XCTAssertFalse(legacyTapered.hasOutline)
+
+    for type in ArrowType.allCases {
+      for outline in [true, false] {
+        let original = ArrowGeometry(
+          start: CGPoint(x: 12, y: 24),
+          end: CGPoint(x: 120, y: 80),
+          style: .straight,
+          arrowType: type,
+          hasOutline: outline
+        )
+        let restored = PersistedArrowGeometry(geometry: original).arrowGeometry
+        XCTAssertEqual(restored.arrowType, type)
+        XCTAssertEqual(restored.hasOutline, outline)
+      }
+    }
+  }
+
+  func testAutoContrastArrowOutlineColor() throws {
+    func srgbComponents(_ cgColor: CGColor) throws -> (r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat) {
+      let nsColor = try XCTUnwrap(NSColor(cgColor: cgColor)?.usingColorSpace(.sRGB))
+      return (nsColor.redComponent, nsColor.greenComponent, nsColor.blueComponent, nsColor.alphaComponent)
+    }
+
+    let darkAndSaturated: [Color] = [
+      Color(red: 0.96, green: 0.22, blue: 0.19),
+      Color(red: 0.04, green: 0.52, blue: 1.0),
+      Color(red: 0.20, green: 0.78, blue: 0.35),
+      Color(red: 1.0, green: 0.58, blue: 0.0),
+      Color(red: 0.0, green: 0.0, blue: 0.0),
+    ]
+    for stroke in darkAndSaturated {
+      let c = try srgbComponents(AnnotationRenderer.arrowOutlineColor(for: stroke))
+      XCTAssertGreaterThan(c.r, 0.95)
+      XCTAssertGreaterThan(c.g, 0.95)
+      XCTAssertGreaterThan(c.b, 0.95)
+    }
+
+    let brightColors: [Color] = [
+      Color(red: 1.0, green: 1.0, blue: 1.0),
+      Color(red: 1.0, green: 0.92, blue: 0.15),
+    ]
+    for stroke in brightColors {
+      let c = try srgbComponents(AnnotationRenderer.arrowOutlineColor(for: stroke))
+      XCTAssertLessThan(c.r, 0.2)
+      XCTAssertLessThan(c.g, 0.2)
+      XCTAssertLessThan(c.b, 0.25)
+    }
+  }
+
+  func testRenderTaperedArrow_redOnRed_outlineProducesCleanWhiteHalo() throws {
+    let red = Color(red: 1, green: 0, blue: 0)
+    let outlined = ArrowGeometry(
+      start: CGPoint(x: 30, y: 60),
+      end: CGPoint(x: 200, y: 60),
+      style: .straight,
+      arrowType: .tapered,
+      hasOutline: true
+    )
+    let plain = outlined.withOutline(false)
+
+    let outlinedPixels = try renderArrowBitmap(geometry: outlined, strokeColor: red, strokeWidth: 4, background: (1, 0, 0))
+    let plainPixels = try renderArrowBitmap(geometry: plain, strokeColor: red, strokeWidth: 4, background: (1, 0, 0))
+
+    let whiteCountOutlined = countPixels(in: outlinedPixels) { r, g, b in r >= 235 && g >= 235 && b >= 235 }
+    let whiteCountPlain = countPixels(in: plainPixels) { r, g, b in r >= 235 && g >= 235 && b >= 235 }
+
+    XCTAssertGreaterThan(whiteCountOutlined, 80, "Outlined tapered red arrow on red background must show crisp white halo")
+    XCTAssertEqual(whiteCountPlain, 0, "Unoutlined red arrow on red background must have no white halo pixels")
+  }
+
+  func testRenderClassicArrow_redOnRed_outlineProducesHaloAroundShaftAndEndpoints() throws {
+    let red = Color(red: 1, green: 0, blue: 0)
+    let outlined = ArrowGeometry(
+      start: CGPoint(x: 40, y: 60),
+      end: CGPoint(x: 200, y: 60),
+      style: .straight,
+      arrowType: .classic,
+      startHead: .circle,
+      endHead: .arrow,
+      hasOutline: true
+    )
+    let plain = outlined.withOutline(false)
+
+    let outlinedPixels = try renderArrowBitmap(geometry: outlined, strokeColor: red, strokeWidth: 4, background: (1, 0, 0))
+    let plainPixels = try renderArrowBitmap(geometry: plain, strokeColor: red, strokeWidth: 4, background: (1, 0, 0))
+
+    let isWhite: (UInt8, UInt8, UInt8) -> Bool = { r, g, b in r >= 235 && g >= 235 && b >= 235 }
+    // Start circle region, shaft midpoint region, and arrowhead region must all have white halo pixels.
+    XCTAssertGreaterThan(countPixels(in: outlinedPixels, region: CGRect(x: 20, y: 40, width: 40, height: 40), where: isWhite), 10)
+    XCTAssertGreaterThan(countPixels(in: outlinedPixels, region: CGRect(x: 100, y: 45, width: 40, height: 30), where: isWhite), 20)
+    XCTAssertGreaterThan(countPixels(in: outlinedPixels, region: CGRect(x: 180, y: 40, width: 40, height: 40), where: isWhite), 15)
+    XCTAssertEqual(countPixels(in: plainPixels, where: isWhite), 0)
+  }
+
+  func testRenderArrows_whiteOnWhite_outlineProducesDarkCharcoalHalo() throws {
+    let white = Color(red: 1, green: 1, blue: 1)
+    let isDarkCharcoal: (UInt8, UInt8, UInt8) -> Bool = { r, g, b in r < 85 && g < 85 && b < 95 }
+
+    for type in ArrowType.allCases {
+      let geometry = ArrowGeometry(
+        start: CGPoint(x: 30, y: 60),
+        end: CGPoint(x: 200, y: 60),
+        style: .straight,
+        arrowType: type,
+        hasOutline: true
+      )
+      let pixels = try renderArrowBitmap(geometry: geometry, strokeColor: white, strokeWidth: 4, background: (1, 1, 1))
+      let darkCount = countPixels(in: pixels, where: isDarkCharcoal)
+      XCTAssertGreaterThan(darkCount, 50, "White \(type) arrow on white background must render dark charcoal halo")
+    }
+  }
+
+  private struct RenderedBitmap {
+    let width: Int
+    let height: Int
+    let bytes: [UInt8]
+  }
+
+  private func renderArrowBitmap(
+    geometry: ArrowGeometry,
+    strokeColor: Color,
+    strokeWidth: CGFloat,
+    background: (CGFloat, CGFloat, CGFloat),
+    size: CGSize = CGSize(width: 240, height: 120)
+  ) throws -> RenderedBitmap {
+    let width = Int(size.width)
+    let height = Int(size.height)
+    var bytes = [UInt8](repeating: 0, count: width * height * 4)
+    let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+    let didRender = bytes.withUnsafeMutableBytes { rawBuffer -> Bool in
+      guard let context = CGContext(
+        data: rawBuffer.baseAddress,
+        width: width,
+        height: height,
+        bitsPerComponent: 8,
+        bytesPerRow: width * 4,
+        space: colorSpace,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+      ) else { return false }
+
+      context.setFillColor(CGColor(srgbRed: background.0, green: background.1, blue: background.2, alpha: 1))
+      context.fill(CGRect(origin: .zero, size: size))
+
+      let item = AnnotationItem(
+        type: .arrow(geometry),
+        bounds: geometry.bounds(),
+        properties: AnnotationProperties(strokeColor: strokeColor, strokeWidth: strokeWidth)
+      )
+      let renderer = AnnotationRenderer(context: context)
+      renderer.draw(item)
+      return true
+    }
+    XCTAssertTrue(didRender)
+
+    return RenderedBitmap(width: width, height: height, bytes: bytes)
+  }
+
+  private func countPixels(
+    in bitmap: RenderedBitmap,
+    region: CGRect? = nil,
+    where predicate: (UInt8, UInt8, UInt8) -> Bool
+  ) -> Int {
+    let minX = max(0, Int(region?.minX ?? 0))
+    let maxX = min(bitmap.width, Int(region?.maxX ?? CGFloat(bitmap.width)))
+    let minY = max(0, Int(region?.minY ?? 0))
+    let maxY = min(bitmap.height, Int(region?.maxY ?? CGFloat(bitmap.height)))
+    var count = 0
+    for y in minY ..< maxY {
+      for x in minX ..< maxX {
+        let idx = (y * bitmap.width + x) * 4
+        if predicate(bitmap.bytes[idx], bitmap.bytes[idx + 1], bitmap.bytes[idx + 2]) {
+          count += 1
+        }
+      }
+    }
+    return count
   }
 }

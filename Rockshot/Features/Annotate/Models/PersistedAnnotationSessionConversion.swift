@@ -17,6 +17,7 @@ struct PersistedArrowGeometry: Codable, Equatable {
   var arrowType: String?
   var startHead: String?
   var endHead: String?
+  var hasOutline: Bool?
 
   init(geometry: ArrowGeometry) {
     start = geometry.start
@@ -26,18 +27,30 @@ struct PersistedArrowGeometry: Codable, Equatable {
     arrowType = geometry.arrowType.rawValue
     startHead = geometry.startHead.rawValue
     endHead = geometry.endHead.rawValue
+    hasOutline = geometry.hasOutline
   }
 
   var arrowGeometry: ArrowGeometry {
-    ArrowGeometry(
+    let resolvedType: ArrowType
+    let resolvedOutline: Bool
+    if arrowType == nil || arrowType == "outlined" {
+      resolvedType = .tapered
+      resolvedOutline = hasOutline ?? true
+    } else {
+      resolvedType = arrowType.flatMap(ArrowType.init(rawValue:)) ?? .tapered
+      resolvedOutline = hasOutline ?? false
+    }
+
+    return ArrowGeometry(
       start: start,
       end: end,
       style: ArrowStyle(rawValue: style) ?? .straight,
       controlPoint: controlPoint,
-      arrowType: arrowType.flatMap(ArrowType.init(rawValue:)) ?? .outlined,
+      arrowType: resolvedType,
       // Older saves have no endpoint fields → keep the historical single-headed arrow.
       startHead: startHead.flatMap(ArrowEndpointStyle.init(rawValue:)) ?? .none,
-      endHead: endHead.flatMap(ArrowEndpointStyle.init(rawValue:)) ?? .arrow
+      endHead: endHead.flatMap(ArrowEndpointStyle.init(rawValue:)) ?? .arrow,
+      hasOutline: resolvedOutline
     )
   }
 }

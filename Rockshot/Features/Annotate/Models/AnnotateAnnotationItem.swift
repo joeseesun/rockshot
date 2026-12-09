@@ -457,7 +457,6 @@ nonisolated enum ArrowBendDirection: String, CaseIterable, Identifiable, Equatab
 nonisolated enum ArrowType: String, Codable, CaseIterable, Identifiable {
   case classic
   case tapered
-  case outlined
 
   var id: String { rawValue }
 
@@ -465,7 +464,6 @@ nonisolated enum ArrowType: String, Codable, CaseIterable, Identifiable {
     switch self {
     case .classic: return L10n.AnnotateUI.arrowTypeClassic
     case .tapered: return L10n.AnnotateUI.arrowTypeTapered
-    case .outlined: return L10n.AnnotateUI.arrowTypeOutlined
     }
   }
 
@@ -473,7 +471,6 @@ nonisolated enum ArrowType: String, Codable, CaseIterable, Identifiable {
     switch self {
     case .classic: return "arrow.up.right"
     case .tapered: return "arrowshape.turn.up.right"
-    case .outlined: return "arrowshape.turn.up.right.fill"
     }
   }
 
@@ -483,26 +480,23 @@ nonisolated enum ArrowType: String, Codable, CaseIterable, Identifiable {
       switch self {
       case .classic: return "arrow.up.right"
       case .tapered: return "arrowshape.turn.up.right"
-      case .outlined: return "arrowshape.turn.up.right.fill"
       }
     case .curvedRight:
       switch self {
       case .classic: return "arrow.turn.up.right"
       case .tapered: return "arrowshape.turn.up.right"
-      case .outlined: return "arrowshape.turn.up.right.fill"
       }
     case .curvedLeft:
       switch self {
       case .classic: return "arrow.turn.up.left"
       case .tapered: return "arrowshape.turn.up.left"
-      case .outlined: return "arrowshape.turn.up.left.fill"
       }
     }
   }
 }
 
 /// Decoration drawn at a single arrow endpoint (start or end).
-/// Applies to the `.classic` display type; tapered/outlined bake their head into the body.
+/// Applies to the `.classic` display type; `.tapered` bakes its head into the body.
 nonisolated enum ArrowEndpointStyle: String, CaseIterable, Identifiable, Equatable {
   case none
   case arrow
@@ -572,6 +566,7 @@ nonisolated struct ArrowGeometry: Equatable {
   var arrowType: ArrowType
   var startHead: ArrowEndpointStyle
   var endHead: ArrowEndpointStyle
+  var hasOutline: Bool
 
   struct TaperedArrowMetrics: Equatable {
     /// Shaft width at the tail (start).
@@ -582,7 +577,7 @@ nonisolated struct ArrowGeometry: Equatable {
     let headWidth: CGFloat
     /// Length of the head along the centerline.
     let headLength: CGFloat
-    /// Visible outer outline thickness for `.outlined` (true outside edge).
+    /// Visible outer outline thickness when `hasOutline` is enabled (true outside edge).
     let outlineWidth: CGFloat
     /// How far the head base is pulled back along the tangent (barb depth).
     let sweepBack: CGFloat
@@ -593,9 +588,20 @@ nonisolated struct ArrowGeometry: Equatable {
     }
   }
 
+  /// Visible outer contrast-halo thickness around the arrow body.
+  static func outlineWidth(for strokeWidth: CGFloat, arrowType: ArrowType) -> CGFloat {
+    let safeStroke = max(strokeWidth, 1)
+    switch arrowType {
+    case .tapered:
+      return max(1.5, 1.1 + safeStroke * 0.32)
+    case .classic:
+      return max(1.3, 0.95 + safeStroke * 0.25)
+    }
+  }
+
   /// Shared dimension model so geometry, rendering, and hit-testing stay in sync.
   /// Same presentation silhouette (thin tail widening to the neck, ~2× head, shallow
-  /// shoulders, white border); neck width tracks strokeWidth so visual weight matches
+  /// shoulders, optional contrast outline); neck width tracks strokeWidth so visual weight matches
   /// other tools (e.g. rectangle).
   static func taperedMetrics(strokeWidth: CGFloat, chordLength: CGFloat) -> TaperedArrowMetrics {
     let safeStroke = max(strokeWidth, 1)
@@ -613,7 +619,7 @@ nonisolated struct ArrowGeometry: Equatable {
     // Cap head so short arrows still keep a visible shaft.
     let headLength = min(max(idealHeadLength, shaftNeck * 1.1), chordLength * 0.32)
     // Outline scales with stroke; stays readable without overpowering thin bodies.
-    let outlineWidth = max(1.5, 1.1 + safeStroke * 0.32)
+    let outlineWidth = Self.outlineWidth(for: safeStroke, arrowType: .tapered)
     // Shallow sweep — soft shoulders, not deep barbs.
     let sweepBack = headLength * 0.10
 
@@ -641,7 +647,8 @@ nonisolated struct ArrowGeometry: Equatable {
     controlPoint: CGPoint? = nil,
     arrowType: ArrowType = .tapered,
     startHead: ArrowEndpointStyle = .none,
-    endHead: ArrowEndpointStyle = .arrow
+    endHead: ArrowEndpointStyle = .arrow,
+    hasOutline: Bool = true
   ) {
     self.start = start
     self.end = end
@@ -649,6 +656,7 @@ nonisolated struct ArrowGeometry: Equatable {
     self.arrowType = arrowType
     self.startHead = startHead
     self.endHead = endHead
+    self.hasOutline = hasOutline
 
     // Calculate resolvedDirection for normalizedControlPoint:
     let resolvedDirection: ArrowBendDirection = (style == .curvedLeft) ? .primary : .alternate
@@ -709,7 +717,7 @@ nonisolated struct ArrowGeometry: Equatable {
     return path
   }
 
-  /// Closed filled path for tapered / outlined arrow display types.
+  /// Closed filled path for tapered arrow display type.
   /// Shape: thin rounded tail → shaft widening toward the neck → triangular head with slight barbs.
   func taperedArrowPath(strokeWidth: CGFloat) -> CGPath {
     let path = CGMutablePath()
@@ -930,7 +938,8 @@ nonisolated struct ArrowGeometry: Equatable {
       controlPoint: resolvedControlPoint.map { CGPoint(x: $0.x + dx, y: $0.y + dy) },
       arrowType: arrowType,
       startHead: startHead,
-      endHead: endHead
+      endHead: endHead,
+      hasOutline: hasOutline
     )
   }
 
@@ -942,7 +951,8 @@ nonisolated struct ArrowGeometry: Equatable {
       controlPoint: resolvedControlPoint.map { Self.remap(point: $0, from: oldBounds, to: newBounds) },
       arrowType: arrowType,
       startHead: startHead,
-      endHead: endHead
+      endHead: endHead,
+      hasOutline: hasOutline
     )
   }
 
@@ -975,7 +985,8 @@ nonisolated struct ArrowGeometry: Equatable {
       controlPoint: newControlPoint,
       arrowType: arrowType,
       startHead: startHead,
-      endHead: endHead
+      endHead: endHead,
+      hasOutline: hasOutline
     )
   }
 
@@ -1014,7 +1025,8 @@ nonisolated struct ArrowGeometry: Equatable {
       controlPoint: newControlPoint,
       arrowType: arrowType,
       startHead: startHead,
-      endHead: endHead
+      endHead: endHead,
+      hasOutline: hasOutline
     )
   }
 
@@ -1042,7 +1054,8 @@ nonisolated struct ArrowGeometry: Equatable {
       controlPoint: newControlPoint,
       arrowType: arrowType,
       startHead: startHead,
-      endHead: endHead
+      endHead: endHead,
+      hasOutline: hasOutline
     )
   }
 
@@ -1062,19 +1075,23 @@ nonisolated struct ArrowGeometry: Equatable {
     let newControlPoint = resolvedControlPoint
       .map { Self.mirroredControlPoint($0, start: start, end: end) }
       ?? Self.defaultCurveControlPoint(start: start, end: end, bendDirection: resolvedDirection)
-    return ArrowGeometry(start: start, end: end, style: newStyle, bendDirection: resolvedDirection, controlPoint: newControlPoint, arrowType: arrowType, startHead: startHead, endHead: endHead)
+    return ArrowGeometry(start: start, end: end, style: newStyle, bendDirection: resolvedDirection, controlPoint: newControlPoint, arrowType: arrowType, startHead: startHead, endHead: endHead, hasOutline: hasOutline)
   }
 
   func withArrowType(_ newType: ArrowType) -> ArrowGeometry {
-    ArrowGeometry(start: start, end: end, style: style, bendDirection: bendDirection, controlPoint: controlPoint, arrowType: newType, startHead: startHead, endHead: endHead)
+    ArrowGeometry(start: start, end: end, style: style, bendDirection: bendDirection, controlPoint: controlPoint, arrowType: newType, startHead: startHead, endHead: endHead, hasOutline: hasOutline)
   }
 
   func withStartHead(_ newHead: ArrowEndpointStyle) -> ArrowGeometry {
-    ArrowGeometry(start: start, end: end, style: style, bendDirection: bendDirection, controlPoint: controlPoint, arrowType: arrowType, startHead: newHead, endHead: endHead)
+    ArrowGeometry(start: start, end: end, style: style, bendDirection: bendDirection, controlPoint: controlPoint, arrowType: arrowType, startHead: newHead, endHead: endHead, hasOutline: hasOutline)
   }
 
   func withEndHead(_ newHead: ArrowEndpointStyle) -> ArrowGeometry {
-    ArrowGeometry(start: start, end: end, style: style, bendDirection: bendDirection, controlPoint: controlPoint, arrowType: arrowType, startHead: startHead, endHead: newHead)
+    ArrowGeometry(start: start, end: end, style: style, bendDirection: bendDirection, controlPoint: controlPoint, arrowType: arrowType, startHead: startHead, endHead: newHead, hasOutline: hasOutline)
+  }
+
+  func withOutline(_ hasOutline: Bool) -> ArrowGeometry {
+    ArrowGeometry(start: start, end: end, style: style, bendDirection: bendDirection, controlPoint: controlPoint, arrowType: arrowType, startHead: startHead, endHead: endHead, hasOutline: hasOutline)
   }
 
   private static func normalizedControlPoint(
@@ -1526,7 +1543,7 @@ nonisolated enum AnnotationType: Equatable {
     supportsQuickPropertiesBar && toolType.supportsQuickStrokeWidth
   }
 
-  /// Dash styles apply to stroked geometry; tapered/outlined arrows are filled
+  /// Dash styles apply to stroked geometry; tapered arrows are filled
   /// silhouettes, so only the classic arrow qualifies.
   var supportsQuickLineStyle: Bool {
     switch self {
@@ -1760,7 +1777,7 @@ extension AnnotationItem {
     let normalizedDistance = hypot(dx / (badge.width / 2), dy / (badge.height / 2))
     let start = CGPoint(x: center.x + dx / normalizedDistance, y: center.y + dy / normalizedDistance)
     guard start.x.isFinite, start.y.isFinite else { return nil }
-    return ArrowGeometry(start: start, end: target, style: .straight, arrowType: .tapered)
+    return ArrowGeometry(start: start, end: target, style: .straight, arrowType: .tapered, hasOutline: true)
   }
 
   var selectionBounds: CGRect {

@@ -115,6 +115,7 @@ final class AnnotateState: ObservableObject {
     var spotlightCornerRadius: CGFloat?
     var arrowStyle: String?
     var arrowType: String?
+    var arrowOutline: Bool?
     var arrowBendDirection: String?
     var arrowStartHead: String?
     var arrowEndHead: String?
@@ -386,6 +387,7 @@ final class AnnotateState: ObservableObject {
   }
   @Published var arrowStyle: ArrowStyle = .straight
   @Published var arrowType: ArrowType = .tapered
+  @Published var arrowOutline: Bool = true
   @Published var arrowBendDirection: ArrowBendDirection = .primary
   @Published var arrowStartHead: ArrowEndpointStyle = .none
   @Published var arrowEndHead: ArrowEndpointStyle = .arrow
@@ -3952,7 +3954,8 @@ final class AnnotateState: ObservableObject {
         controlPoint: newControl,
         arrowType: geometry.arrowType,
         startHead: geometry.startHead,
-        endHead: geometry.endHead
+        endHead: geometry.endHead,
+        hasOutline: geometry.hasOutline
       )
       rotated.type = .arrow(newGeometry)
       rotated.bounds = newGeometry.bounds()
@@ -4088,7 +4091,8 @@ final class AnnotateState: ObservableObject {
         controlPoint: geometry.resolvedControlPoint.map(flipPoint),
         arrowType: geometry.arrowType,
         startHead: geometry.startHead,
-        endHead: geometry.endHead
+        endHead: geometry.endHead,
+        hasOutline: geometry.hasOutline
       )
       flipped.type = .arrow(newGeometry)
       flipped.bounds = newGeometry.bounds()
@@ -4509,7 +4513,8 @@ final class AnnotateState: ObservableObject {
           controlPoint: geometry.resolvedControlPoint.map(shiftPoint),
           arrowType: geometry.arrowType,
           startHead: geometry.startHead,
-          endHead: geometry.endHead
+          endHead: geometry.endHead,
+          hasOutline: geometry.hasOutline
         )
         moved.type = .arrow(shifted)
         moved.bounds = shifted.bounds()
@@ -5492,6 +5497,18 @@ final class AnnotateState: ObservableObject {
     hasUnsavedChanges = true
   }
 
+  func updateArrowOutline(id: UUID, hasOutline: Bool) {
+    guard let index = annotations.firstIndex(where: { $0.id == id }),
+          case .arrow(let geometry) = annotations[index].type else { return }
+
+    let updated = geometry.withOutline(hasOutline)
+    guard updated != geometry else { return }
+
+    annotations[index].type = .arrow(updated)
+    annotations[index].bounds = updated.bounds()
+    hasUnsavedChanges = true
+  }
+
   func updateArrowBendDirection(id: UUID, bendDirection: ArrowBendDirection) {
     guard let index = annotations.firstIndex(where: { $0.id == id }),
           case .arrow(let geometry) = annotations[index].type,
@@ -5924,6 +5941,31 @@ final class AnnotateState: ObservableObject {
     }
   }
 
+  var activeArrowOutline: Bool {
+    if let annotation = selectedArrowAnnotations.first,
+       case .arrow(let geometry) = annotation.type {
+      return geometry.hasOutline
+    }
+    return arrowOutline
+  }
+
+  func setActiveArrowOutline(_ enabled: Bool) {
+    arrowOutline = enabled
+    sharedAnnotationParameterDefaults.arrowOutline = enabled
+    persistSharedAnnotationParameterDefaults()
+
+    let arrowAnnotations = selectedArrowAnnotations
+    if !arrowAnnotations.isEmpty {
+      if arrowAnnotations.contains(where: {
+        guard case .arrow(let geometry) = $0.type else { return false }
+        return geometry.hasOutline != enabled
+      }) {
+        saveState()
+      }
+      arrowAnnotations.forEach { updateArrowOutline(id: $0.id, hasOutline: enabled) }
+    }
+  }
+
   var activeArrowBendDirection: ArrowBendDirection {
     if let annotation = selectedArrowAnnotations.first,
        case .arrow(let geometry) = annotation.type {
@@ -6083,9 +6125,18 @@ final class AnnotateState: ObservableObject {
        let savedStyle = ArrowStyle(rawValue: savedStyleRaw) {
       arrowStyle = savedStyle
     }
-    if let savedTypeRaw = sharedAnnotationParameterDefaults.arrowType,
-       let savedType = ArrowType(rawValue: savedTypeRaw) {
-      arrowType = savedType
+    if let savedTypeRaw = sharedAnnotationParameterDefaults.arrowType {
+      if savedTypeRaw == "outlined" {
+        arrowType = .tapered
+        if sharedAnnotationParameterDefaults.arrowOutline == nil {
+          arrowOutline = true
+        }
+      } else if let savedType = ArrowType(rawValue: savedTypeRaw) {
+        arrowType = savedType
+      }
+    }
+    if let savedOutline = sharedAnnotationParameterDefaults.arrowOutline {
+      arrowOutline = savedOutline
     }
     if let savedBendRaw = sharedAnnotationParameterDefaults.arrowBendDirection,
        let savedBend = ArrowBendDirection(rawValue: savedBendRaw) {
@@ -6118,6 +6169,7 @@ final class AnnotateState: ObservableObject {
       spotlightCornerRadius: defaults.spotlightCornerRadius.map { max(0, $0) },
       arrowStyle: defaults.arrowStyle,
       arrowType: defaults.arrowType,
+      arrowOutline: defaults.arrowOutline,
       arrowBendDirection: defaults.arrowBendDirection,
       arrowStartHead: defaults.arrowStartHead,
       arrowEndHead: defaults.arrowEndHead
@@ -6823,6 +6875,17 @@ final class AnnotateState: ObservableObject {
       },
       set: { [weak self] newType in
         self?.setActiveArrowType(newType)
+      }
+    )
+  }
+
+  var quickArrowOutlineBinding: Binding<Bool> {
+    Binding(
+      get: { [weak self] in
+        self?.activeArrowOutline ?? true
+      },
+      set: { [weak self] enabled in
+        self?.setActiveArrowOutline(enabled)
       }
     )
   }

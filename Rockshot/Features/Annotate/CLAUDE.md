@@ -18,7 +18,7 @@ Models/AnnotateOuterCorner.swift: 外框圆角公式与 CG 裁切。nil 为自�
 Components/AnnotateBackdropView.swift: SwiftUI 背景视图与侧栏色块，画布、Mockup、视频背景面板共用
 Components/AnnotateSidebarView.swift: 侧栏外壳。风格 / 调整两页、顶部平铺样式条（原图 / 最近 / 已保存预设 / 新增 + 右侧行内书签提示）、Mockup 与拼接区块
 Components/AnnotateSidebarView+Background.swift: 背景面板。来源分段（渐变 / 壁纸 / 纯色）只显示一个网格；常用项为边距、自动平衡、阴影 | 圆角；补边、外框圆角、边框、对齐、比例收进「更多选项」，标题行汇总已改的高级项
-Components/ArrowInspectorIcons.swift: 箭头检查器自定义矢量图标（路径直/左弯/右弯、线型经典/渐变实心/渐变空心、起终点指向）与端点选择浮层
+Components/ArrowInspectorIcons.swift: 箭头检查器自定义矢量图标（路径直/左弯/右弯、本体经典/渐宽、自动对比描边开关、起终点指向）与端点选择浮层
 Components/AnnotateCanvasView.swift: 画布视图。backdropLayer 在 drawingGroup 外统一外框圆角裁切以消除灰边；内层截图圆角与阴影按视口 fitScale 等比缩放以保持同心圆；AnnotateCanvasViewportLayout 为浮动检查器所在侧预留安全间距，显隐不跳动
 Models/AnnotateAnnotationToolType.swift: primaryTools 是常用工具全集，advancedTools（贴纸、测量、放大镜、水印）默认在「更多」菜单，用户可钉上工具栏
 Components/AnnotateBottomBarView.swift: 底栏。「标注 / 3D / 预览」切换默认隐藏（annotate.showsModeSwitcher）
@@ -27,7 +27,7 @@ Components/AnnotateAIDockView.swift: AI 圆钮。默认隐藏（annotate.showsAI
 浮动检查器（渐进式呈现）
 AnnotateMainView.swift: 根布局。工具栏 → 画布 → 底栏；检查器（AnnotateInspectorPlacement）支持顶/底停靠，不占布局，显隐时截图不跳动。AnnotateInspectorMotion 收口位置与动效
 AnnotateState+Inspector.swift: 检查器显隐的唯一判断。有可编辑样式才显示；选择工具空选时隐藏
-Components/AnnotateQuickPropertiesBar.swift: 检查器内容与玻璃胶囊外观（含尾部顶/底切换钮、4 款主力马赛克直出无溢出菜单、自动打码精简为「一键隐私脱敏（含人名/网址/人脸/人物轮廓下拉）」+「一键聊天头像昵称打码」与箭头 3 组紧凑控件）。ViewThatFits 按宽度降级：常规 → 紧凑 → 去提示。文字不提供「文本样式」切换：选了背景色即自动切为标签样式（精简标注栏同样处理）
+Components/AnnotateQuickPropertiesBar.swift: 检查器内容与玻璃胶囊外观（含尾部顶/底切换钮、4 款主力马赛克直出无溢出菜单、自动打码精简为「一键隐私脱敏（含人名/网址/人脸/人物轮廓下拉）」+「一键聊天头像昵称打码」与箭头路径/样式/描边紧凑控件）。ViewThatFits 按宽度降级：常规 → 紧凑 → 去提示。文字不提供「文本样式」切换：选了背景色即自动切为标签样式（精简标注栏同样处理）
 Components/BlurStyleGlyphView.swift: 10 款马赛克与脱敏样式的 14×14pt 光学矢量图标（像素格、高斯雾化、骨架条、实心遮挡、撕边胶带、日式斜纹和纸、蜂窝、晶格、点彩、半调网点）、聊天双气泡隐私图标及 BlurOverflowMenuButton 溢出菜单按钮
 AnnotateState.isCanvasPointerActive: 画布按下期间为 true，检查器淡出让位；由 AnnotateCanvasDrawingView 的 mouseDown / mouseUp 维护
 Components/AnnotateCanvasDrawingView.swift: 画布绘制与点击命中。除序号（.counter）保持空白处连续点选落号外，其余绘制工具（含贴纸）在已有选中项时点空白画布或外围背景区均取消选中；文本编辑态下先记录编辑状态再切换焦点，确保失焦提交后文字保持选中移动态

@@ -10189,13 +10189,6 @@ nonisolated enum L10n {
         comment: "Label for the tapered arrow type"
       )
     }
-    static var arrowTypeOutlined: String {
-      string(
-        "annotate.arrow-type-outlined",
-        defaultValue: "Outlined",
-        comment: "Label for the outlined tapered arrow type"
-      )
-    }
     static var arrowStartHead: String {
       string(
         "annotate.arrow-start-head",
@@ -13974,6 +13967,58 @@ nonisolated enum L10n {
         "system-shortcuts.macos-screenshot-options",
         defaultValue: "macOS Screenshot & Recording Options",
         comment: "Human-readable label for the macOS system shortcut that opens the screenshot and recording options"
+      )
+    }
+    static var takeOverAction: String {
+      string(
+        "system-shortcuts.take-over-action",
+        defaultValue: "Take Over",
+        comment: "Toast action button to disable conflicting macOS screenshot shortcuts in one click"
+      )
+    }
+    static var openSettingsAction: String {
+      string(
+        "system-shortcuts.open-settings-action",
+        defaultValue: "Open Settings",
+        comment: "Toast action button to open macOS Keyboard Screenshot shortcut settings"
+      )
+    }
+    static func conflictBlockedToast(_ shortcut: String) -> String {
+      format(
+        "system-shortcuts.conflict-blocked-toast",
+        defaultValue: "%@ conflicts with macOS Screenshot. Press Esc, then click Take Over.",
+        comment: "Warning toast shown when a triggered global shortcut collides with an enabled macOS screenshot hotkey. %@ is the shortcut display string.",
+        shortcut
+      )
+    }
+    static func conflictOpenSettingsToast(_ shortcut: String) -> String {
+      format(
+        "system-shortcuts.conflict-open-settings-toast",
+        defaultValue: "%@ conflicts with macOS Screenshot. Disable it in System Settings.",
+        comment: "Fallback warning toast when one-click takeover is unavailable and the user must disable the system screenshot shortcut manually. %@ is the shortcut display string.",
+        shortcut
+      )
+    }
+    static func takeOverSuccessToast(_ shortcut: String) -> String {
+      format(
+        "system-shortcuts.take-over-success-toast",
+        defaultValue: "System screenshot shortcuts disabled. Press %@ to capture.",
+        comment: "Confirmation toast after disabling conflicting macOS screenshot shortcuts from a conflict warning. %@ is the shortcut display string.",
+        shortcut
+      )
+    }
+    static var takeOverAllSuccessToast: String {
+      string(
+        "system-shortcuts.take-over-all-success-toast",
+        defaultValue: "System screenshot shortcuts disabled.",
+        comment: "Confirmation toast after disabling all conflicting macOS screenshot shortcuts from the startup check"
+      )
+    }
+    static var startupConflictToast: String {
+      string(
+        "system-shortcuts.startup-conflict-toast",
+        defaultValue: "Screenshot shortcut conflicts with macOS Screenshot and may freeze selection.",
+        comment: "Warning toast shown shortly after launch when an active Rockshot shortcut conflicts with an enabled macOS screenshot hotkey"
       )
     }
   }

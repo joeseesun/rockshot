@@ -393,6 +393,9 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
   // MARK: - KeyboardShortcutDelegate
 
   func shortcutTriggered(_ action: ShortcutAction) {
+    if SystemScreenshotConflictGuard.shared.blockIfConflicting(action: action) {
+      return
+    }
     // The ruler's opaque frozen overlay would sit on top of any other capture or recording.
     if action != .measureScreen, ScreenRulerController.shared.isActive {
       ScreenRulerController.shared.cancel()

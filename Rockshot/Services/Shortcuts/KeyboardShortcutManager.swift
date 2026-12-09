@@ -646,6 +646,71 @@ enum ShortcutAction: Equatable {
   case runAutomation(UUID)
 }
 
+extension GlobalShortcutKind {
+  init?(action: ShortcutAction) {
+    switch action {
+    case .captureFullscreen:
+      self = .fullscreen
+    case .captureArea:
+      self = .area
+    case .captureRepeatArea:
+      self = .repeatArea
+    case .captureAreaAnnotate:
+      self = .areaAnnotate
+    case .capturePin:
+      self = .capturePin
+    case .pinClipboard:
+      self = .pinClipboard
+    case .openBento:
+      self = .composeBento
+    case .captureActiveWindow:
+      self = .activeWindow
+    case .captureScrolling:
+      self = .scrollingCapture
+    case .recordVideo:
+      self = .recording
+    case .pauseResumeRecording:
+      self = .pauseResumeRecording
+    case .togglePenRecording:
+      self = .togglePenRecording
+    case .restartRecording:
+      self = .restartRecording
+    case .deleteRecording:
+      self = .deleteRecording
+    case .captureDelayed:
+      self = .delayedCapture
+    case .captureDelayedFullscreen:
+      self = .delayedFullscreen
+    case .openAnnotate:
+      self = .annotate
+    case .openVideoEditor:
+      self = .videoEditor
+    case .openCloudUploads:
+      self = .cloudUploads
+    case .openShortcutList:
+      self = .shortcutList
+    case .captureOCR:
+      self = .ocr
+    case .captureTranslate:
+      self = .translate
+    case .captureSmartElement:
+      self = .smartElement
+    case .captureObjectCutout:
+      self = .objectCutout
+    case .openHistory:
+      self = .history
+    case .openClipboard:
+      self = .clipboard
+    case .pickColor:
+      self = .pickColor
+    case .measureScreen:
+      self = .measureScreen
+    case .captureApplication, .recordApplication, .runAutomation:
+      return nil
+    }
+  }
+}
+
 /// Protocol for handling shortcut events
 protocol KeyboardShortcutDelegate: AnyObject {
   func shortcutTriggered(_ action: ShortcutAction)

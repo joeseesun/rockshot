@@ -2052,6 +2052,7 @@ private struct InlineAreaPropertiesBar: View {
             InlineAreaArrowStyleControls(
               selectedStyle: state.quickArrowStyleBinding,
               selectedType: state.quickArrowTypeBinding,
+              hasOutline: state.quickArrowOutlineBinding,
               startHead: state.quickArrowStartHeadBinding,
               endHead: state.quickArrowEndHeadBinding,
               showsEndpoints: state.quickPropertiesSupportsArrowEndpoints
@@ -3017,6 +3018,7 @@ private struct InlineAreaAutoRedactControl: View {
 private struct InlineAreaArrowStyleControls: View {
   @Binding var selectedStyle: ArrowStyle
   @Binding var selectedType: ArrowType
+  @Binding var hasOutline: Bool
   @Binding var startHead: ArrowEndpointStyle
   @Binding var endHead: ArrowEndpointStyle
   let showsEndpoints: Bool
@@ -3054,6 +3056,21 @@ private struct InlineAreaArrowStyleControls: View {
           .tip(type.displayName)
         }
       }
+    }
+
+    InlineAreaPropertyGroup(title: L10n.SuperAnnotate.arrowOutline) {
+      Button {
+        hasOutline.toggle()
+      } label: {
+        ArrowOutlineIcon(isActive: hasOutline)
+          .foregroundColor(hasOutline ? Color.primary : InlineAreaChrome.secondaryText)
+          .frame(width: 25, height: InlineAreaChrome.propertyControlHeight)
+          .liquidGlassControl(isActive: hasOutline, activeGlassTint: nil)
+      }
+      .buttonStyle(.plain)
+      .tip(L10n.SuperAnnotate.arrowOutlineHelp)
+      .accessibilityLabel(L10n.SuperAnnotate.arrowOutline)
+      .accessibilityValue(hasOutline ? L10n.Common.on : L10n.Common.off)
     }
 
     if showsEndpoints {

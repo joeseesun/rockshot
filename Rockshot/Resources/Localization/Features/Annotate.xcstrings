@@ -13128,6 +13128,54 @@
         }
       }
     },
+    "annotate.arrow-outline": {
+      "comment": "Inspector toggle label for auto-contrast arrow outline",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outline"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "描边"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "描邊"
+          }
+        }
+      }
+    },
+    "annotate.arrow-outline-help": {
+      "comment": "Tooltip explaining the auto-contrast arrow outline toggle",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-contrast outline so arrows stand out on any background"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动对比描边，防止箭头与背景融在一起"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動對比描邊，防止箭頭與背景融在一起"
+          }
+        }
+      }
+    },
     "annotate.arrow-path": {
       "comment": "Inspector group label for arrow path shape (straight, curved left, curved right)",
       "extractionState": "manual",
