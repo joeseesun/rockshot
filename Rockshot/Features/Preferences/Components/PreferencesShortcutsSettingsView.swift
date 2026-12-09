@@ -439,7 +439,7 @@ struct ShortcutsSettingsView: View {
   @ViewBuilder
   private func coreShortcutRow(for kind: GlobalShortcutKind) -> some View {
     let binding: Binding<ShortcutConfig?> = Binding(
-      get: { manager.shortcut(for: kind) },
+      get: { localGlobalState(for: kind) },
       set: { assignLocalGlobalState($0, for: kind) }
     )
     ShortcutRecorderView(
@@ -453,6 +453,41 @@ struct ShortcutsSettingsView: View {
       onSwap: swapAction(for: .global(kind)),
       onShortcutChanged: { handleGlobalShortcutChange($0, for: kind) }
     )
+  }
+
+  /// Reads the view's `@State` slot for `kind` so SwiftUI tracks mutations from
+  /// per-row reset, section reset, and conflict swaps even while lower cards stay collapsed.
+  private func localGlobalState(for kind: GlobalShortcutKind) -> ShortcutConfig? {
+    switch kind {
+    case .fullscreen: return fullscreenShortcut
+    case .area: return areaShortcut
+    case .repeatArea: return repeatAreaShortcut
+    case .delayedCapture: return delayedCaptureShortcut
+    case .delayedFullscreen: return delayedFullscreenShortcut
+    case .areaAnnotate: return areaAnnotateShortcut
+    case .capturePin: return capturePinShortcut
+    case .pinClipboard: return pinClipboardShortcut
+    case .composeBento: return composeBentoShortcut
+    case .activeWindow: return activeWindowShortcut
+    case .scrollingCapture: return scrollingCaptureShortcut
+    case .objectCutout: return objectCutoutShortcut
+    case .ocr: return ocrShortcut
+    case .translate: return translateShortcut
+    case .smartElement: return smartElementShortcut
+    case .recording: return recordingShortcut
+    case .pauseResumeRecording: return pauseResumeRecordingShortcut
+    case .togglePenRecording: return togglePenRecordingShortcut
+    case .restartRecording: return restartRecordingShortcut
+    case .deleteRecording: return deleteRecordingShortcut
+    case .annotate: return annotateShortcut
+    case .videoEditor: return videoEditorShortcut
+    case .cloudUploads: return cloudUploadsShortcut
+    case .shortcutList: return shortcutListShortcut
+    case .pickColor: return pickColorShortcut
+    case .measureScreen: return measureScreenShortcut
+    case .history: return historyShortcut
+    case .clipboard: return clipboardShortcut
+    }
   }
 
   private func assignLocalGlobalState(_ config: ShortcutConfig?, for kind: GlobalShortcutKind) {
@@ -1036,7 +1071,7 @@ struct ShortcutsSettingsView: View {
     scrollingCaptureShortcut = .defaultScrollingCapture
     objectCutoutShortcut = .defaultObjectCutout
     ocrShortcut = .defaultOCR
-    translateShortcut = nil
+    translateShortcut = .defaultTranslate
     smartElementShortcut = nil
 
     let captureKinds: [GlobalShortcutKind] = [
@@ -1061,7 +1096,7 @@ struct ShortcutsSettingsView: View {
     manager.setScrollingCaptureShortcut(.defaultScrollingCapture)
     manager.setObjectCutoutShortcut(.defaultObjectCutout)
     manager.setOCRShortcut(.defaultOCR)
-    manager.setTranslateShortcut(nil)
+    manager.setTranslateShortcut(.defaultTranslate)
     manager.setSmartElementShortcut(nil)
     CaptureOverlayShortcutSettings.resetApplicationCaptureShortcut()
 
@@ -1219,6 +1254,7 @@ struct ShortcutsSettingsView: View {
     resetCaptureSection(refresh: false)
     resetRecordingSection(refresh: false)
     resetToolsSection(refresh: false)
+    resetHistorySection(refresh: false)
     resetQuickAccessSection()
     resetAnnotateActionsSection()
     resetAnnotateToolKeysSection()

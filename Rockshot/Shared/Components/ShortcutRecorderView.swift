@@ -207,7 +207,15 @@ struct ShortcutOptionsMenuButton: View {
   var body: some View {
     Menu {
       if let isEnabled {
-        Toggle(L10n.Common.enabled, isOn: isEnabled)
+        Button {
+          isEnabled.wrappedValue.toggle()
+        } label: {
+          if isEnabled.wrappedValue {
+            Label(L10n.Common.enabled, systemImage: "checkmark")
+          } else {
+            Text(L10n.Common.enabled)
+          }
+        }
         Divider()
       }
       Button {
