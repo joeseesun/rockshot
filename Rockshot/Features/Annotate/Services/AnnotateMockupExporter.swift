@@ -45,7 +45,7 @@ struct MockupExporter {
                 do {
                     try data.write(to: url)
                 } catch {
-                    print("Failed to save mockup: \(error)")
+                    DiagnosticLogger.shared.logError(.export, error, "Failed to save mockup")
                 }
             }
         }

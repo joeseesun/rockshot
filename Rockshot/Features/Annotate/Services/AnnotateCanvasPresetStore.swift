@@ -40,7 +40,7 @@ final class AnnotateCanvasPresetStore {
       defaults.set(data, forKey: PreferencesKeys.annotateCanvasPresets)
       pruneDefaultPresetIfNeeded(validPresetIds: Set(presets.map(\.id)))
     } catch {
-      print("Failed to save annotate canvas presets: \(error.localizedDescription)")
+      DiagnosticLogger.shared.logError(.annotate, error, "Failed to save annotate canvas presets")
     }
   }
 

@@ -139,8 +139,7 @@ final class DragHandleNSView: NSView {
     // Start drag session once the pasteboard writer can satisfy both promises and file URLs.
     let session = beginDraggingSession(with: [dragItem], event: event, source: self)
     session.animatesToStartingPositionsOnCancelOrFail = true
-
-    print("[AnnotateDrag] Session started (promise + file-url fallback)")
+    DiagnosticLogger.shared.log(.debug, .annotate, "Annotate drag session started")
   }
 }
 
@@ -170,7 +169,12 @@ extension DragHandleNSView: NSDraggingSource {
     }
     let sourceWindow = draggingWindow
     draggingWindow = nil
-    print("[AnnotateDrag] Drag ended — success=\(success), op=\(operation.rawValue)")
+    DiagnosticLogger.shared.log(
+      .debug,
+      .annotate,
+      "Annotate drag session ended",
+      context: ["success": "\(success)", "operation": "\(operation.rawValue)"]
+    )
     Task { @MainActor in
       NotificationCenter.default.post(
         name: .annotateDragEnded,
@@ -214,7 +218,12 @@ extension DragHandleNSView: NSFilePromiseProviderDelegate {
           let data = try Data(contentsOf: fallbackFileURL)
           try data.write(to: url, options: .atomic)
           completionHandler(nil)
-          print("[AnnotateDrag] Promise fulfilled from fallback: \(url.lastPathComponent)")
+          DiagnosticLogger.shared.log(
+            .debug,
+            .annotate,
+            "Annotate drag promise fulfilled from fallback",
+            context: ["fileName": url.lastPathComponent]
+          )
         } catch {
           completionHandler(error)
         }
@@ -241,7 +250,12 @@ extension DragHandleNSView: NSFilePromiseProviderDelegate {
         do {
           try data.write(to: url, options: .atomic)
           completionHandler(nil)
-          print("[AnnotateDrag] Promise fulfilled: \(url.lastPathComponent) (\(ext))")
+          DiagnosticLogger.shared.log(
+            .debug,
+            .annotate,
+            "Annotate drag promise fulfilled",
+            context: ["fileName": url.lastPathComponent, "ext": ext]
+          )
         } catch {
           completionHandler(error)
         }

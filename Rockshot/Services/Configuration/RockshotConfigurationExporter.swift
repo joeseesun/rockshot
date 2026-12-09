@@ -266,6 +266,7 @@ enum RockshotConfigurationExporter {
     writer.value("show_ai_button", defaults.boolValue(PreferencesKeys.annotateShowsAIDock, default: false))
     writer.value("show_mode_switcher", defaults.boolValue(PreferencesKeys.annotateShowsModeSwitcher, default: false))
     writer.value("show_sidebar_on_open", defaults.boolValue(PreferencesKeys.annotateShowsSidebarOnOpen, default: true))
+    writer.value("close_after_inline_copy", defaults.boolValue(PreferencesKeys.annotateCloseAfterInlineCopy, default: true))
     writer.value("close_after_drag", defaults.boolValue(PreferencesKeys.annotateCloseAfterDrag, default: true))
     writer.value("bring_forward_after_drag", defaults.boolValue(PreferencesKeys.annotateBringForwardAfterDrag, default: false))
     writer.value("quick_properties_sync", AnnotateQuickPropertiesSyncPreference.isEnabled(userDefaults: defaults))

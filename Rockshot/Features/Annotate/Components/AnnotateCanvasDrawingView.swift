@@ -1475,6 +1475,18 @@ final class DrawingCanvasNSView: NSView {
       }
     }
 
+    // Snipaste-style quick confirm: double-clicking the canvas in Selection mode
+    // (not on a text/translation box or resize handle) triggers Capture Markup copy & exit.
+    if event.clickCount == 2,
+       !startedOutside,
+       state.selectedTool == .selection,
+       let onDoubleClick = state.onSelectionCanvasDoubleClick {
+      state.isCanvasPointerActive = false
+      state.endCanvasGesture()
+      onDoubleClick()
+      return
+    }
+
     // Handle crop tool
     if state.selectedTool == .crop {
       handleCropMouseDown(at: imagePoint, displayPoint: displayPoint)
@@ -2279,6 +2291,15 @@ final class DrawingCanvasNSView: NSView {
         // been deleted while the button was held, hence the existence check.
         state.setSelectedAnnotationIds([textId])
         state.beginTextEditing(id: textId)
+      } else if !gestureDidMutate,
+                activeIds.count > 1,
+                let anchorId = draggingAnnotationId,
+                !event.modifierFlags.contains(.shift),
+                !event.modifierFlags.contains(.command),
+                state.annotations.contains(where: { $0.id == anchorId }) {
+        // Standard vector-editor behavior: clicking one item inside a multi-selection
+        // without dragging narrows selection to that single item so Delete removes only it.
+        state.setSelectedAnnotationIds([anchorId])
       }
       isDraggingAnnotation = false
       draggingAnnotationId = nil

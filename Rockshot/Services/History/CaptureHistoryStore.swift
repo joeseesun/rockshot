@@ -8,6 +8,7 @@
 import Combine
 import Foundation
 import GRDB
+import ImageIO
 import os.log
 
 private let logger = Logger(subsystem: "Rockshot", category: "CaptureHistoryStore")
@@ -142,6 +143,53 @@ final class CaptureHistoryStore: ObservableObject {
         context: ["fileName": record.fileName, "type": record.captureType.rawValue]
       )
     }
+  }
+
+  /// Asynchronously add a new capture record off the MainActor using GRDB `asyncWrite`.
+  /// Under XCTest, falls back to synchronous `add(_:)` for deterministic assertions.
+  func addAsync(_ record: CaptureHistoryRecord) {
+    if DatabaseManager.isRunningUnderXCTest {
+      add(record)
+      return
+    }
+    guard let dbPool = requireDatabase(for: "add capture history record") else { return }
+    guard userDefaults.rockshotHistoryEnabled else {
+      logger.debug("History disabled, skipping record for \(record.fileName)")
+      DiagnosticLogger.shared.log(
+        .debug,
+        .history,
+        "Capture history add skipped; history disabled",
+        context: ["fileName": record.fileName, "type": record.captureType.rawValue]
+      )
+      return
+    }
+
+    dbPool.asyncWrite({ db in
+      try record.insert(db)
+    }, completion: { _, result in
+      switch result {
+      case .success:
+        logger.info("Capture history record added: \(record.fileName)")
+        DiagnosticLogger.shared.log(
+          .info,
+          .history,
+          "Capture history record added",
+          context: [
+            "fileName": record.fileName,
+            "type": record.captureType.rawValue,
+            "fileSize": "\(record.fileSize)",
+          ]
+        )
+      case .failure(let error):
+        logger.error("Failed to add capture history record: \(error.localizedDescription)")
+        DiagnosticLogger.shared.logError(
+          .history,
+          error,
+          "Capture history record add failed",
+          context: ["fileName": record.fileName, "type": record.captureType.rawValue]
+        )
+      }
+    })
   }
 
   /// Remove a record by ID and delete its thumbnail if present
@@ -636,19 +684,73 @@ final class CaptureHistoryStore: ObservableObject {
     add(record)
   }
 
-  /// Clear all thumbnail paths without deleting records
+  /// Off-main convenience: reads file attributes (and optional image pixel dimensions) on a
+  /// background task and inserts into GRDB via `asyncWrite` so post-capture UI never stalls.
+  func addCaptureAsync(
+    url: URL,
+    captureType: CaptureHistoryType,
+    duration: TimeInterval? = nil,
+    width: Int? = nil,
+    height: Int? = nil
+  ) {
+    if DatabaseManager.isRunningUnderXCTest {
+      addCapture(url: url, captureType: captureType, duration: duration, width: width, height: height)
+      return
+    }
+    guard userDefaults.rockshotHistoryEnabled else { return }
+    Task.detached(priority: .utility) {
+      let fileSize: Int64
+      do {
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        fileSize = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+      } catch {
+        fileSize = 0
+        DiagnosticLogger.shared.logError(
+          .history,
+          error,
+          "Capture history file attributes unavailable",
+          context: ["fileName": url.lastPathComponent, "type": captureType.rawValue]
+        )
+      }
+
+      var resolvedWidth = width
+      var resolvedHeight = height
+      if resolvedWidth == nil || resolvedHeight == nil, captureType == .screenshot,
+         let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] {
+        resolvedWidth = resolvedWidth ?? (properties[kCGImagePropertyPixelWidth as String] as? Int)
+        resolvedHeight = resolvedHeight ?? (properties[kCGImagePropertyPixelHeight as String] as? Int)
+      }
+
+      let record = CaptureHistoryRecord(
+        id: UUID(),
+        filePath: url.path,
+        fileName: url.lastPathComponent,
+        captureType: captureType,
+        fileSize: fileSize,
+        capturedAt: Date(),
+        width: resolvedWidth,
+        height: resolvedHeight,
+        duration: duration,
+        thumbnailPath: nil,
+        isDeleted: false
+      )
+
+      await MainActor.run {
+        CaptureHistoryStore.shared.addAsync(record)
+      }
+    }
+  }
+
+  /// Clear all thumbnail paths without deleting records (single O(1) SQL statement)
   func clearAllThumbnailPaths() {
     guard let dbPool = requireDatabase(for: "clear capture history thumbnail paths") else { return }
 
     do {
-      let allRecords = try dbPool.read { db in
-        try CaptureHistoryRecord.fetchAll(db)
-      }
       try dbPool.write { db in
-        for var record in allRecords {
-          record.thumbnailPath = nil
-          try record.update(db)
-        }
+        try CaptureHistoryRecord
+          .filter(Column("thumbnailPath") != nil)
+          .updateAll(db, Column("thumbnailPath").set(to: nil))
       }
     } catch {
       logger.error("Failed to clear thumbnail paths: \(error.localizedDescription)")

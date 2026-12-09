@@ -469,8 +469,103 @@ final class InlineAreaAnnotateSessionTests: XCTestCase {
     session.cancel()
   }
 
+  func testClosesAfterCopyDefaultsToTrueAndRespectsPreference() {
+    let suite = "InlineAreaAnnotateSessionTests.closesAfterCopy.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    XCTAssertTrue(InlineAreaAnnotateSession.closesAfterCopy(defaults: defaults))
+    defaults.set(false, forKey: PreferencesKeys.annotateCloseAfterInlineCopy)
+    XCTAssertFalse(InlineAreaAnnotateSession.closesAfterCopy(defaults: defaults))
+    defaults.set(true, forKey: PreferencesKeys.annotateCloseAfterInlineCopy)
+    XCTAssertTrue(InlineAreaAnnotateSession.closesAfterCopy(defaults: defaults))
+  }
+
   @MainActor
-  private func makeSelectionSession() throws -> InlineAreaAnnotateSession {
+  func testCopyCurrentImageExitsSessionByDefaultAndRespectsDisabledOrKeepOpen() throws {
+    let suite = "InlineAreaAnnotateSessionTests.copyExit.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    var completions: [CaptureResult] = []
+    let defaultSession = try makeSelectionSession(defaults: defaults) { completions.append($0) }
+    defaultSession.beginAnnotating(with: CGRect(x: 10, y: 10, width: 200, height: 100))
+    defaultSession.copyCurrentImage()
+    XCTAssertEqual(completions.count, 1)
+    if case .failure(.cancelled) = completions.first {
+      // Expected silent exit without saving a file or triggering QuickAccess.
+    } else {
+      XCTFail("Expected .failure(.cancelled), got \(String(describing: completions.first))")
+    }
+
+    var keepOpenCompletions: [CaptureResult] = []
+    let keepOpenSession = try makeSelectionSession(defaults: defaults) { keepOpenCompletions.append($0) }
+    keepOpenSession.beginAnnotating(with: CGRect(x: 10, y: 10, width: 200, height: 100))
+    keepOpenSession.copyCurrentImage(keepOpen: true)
+    XCTAssertTrue(keepOpenCompletions.isEmpty, "Holding Option (keepOpen: true) should keep the overlay open")
+    keepOpenSession.cancel()
+
+    defaults.set(false, forKey: PreferencesKeys.annotateCloseAfterInlineCopy)
+    var disabledCompletions: [CaptureResult] = []
+    let disabledSession = try makeSelectionSession(defaults: defaults) { disabledCompletions.append($0) }
+    disabledSession.beginAnnotating(with: CGRect(x: 10, y: 10, width: 200, height: 100))
+    disabledSession.copyCurrentImage()
+    XCTAssertTrue(disabledCompletions.isEmpty, "When preference is disabled, Copy should keep the overlay open")
+    disabledSession.cancel()
+  }
+
+  @MainActor
+  func testInlineInitialToolDefaultsToSelectionAndRespectsRememberPreference() throws {
+    let suite = "InlineAreaAnnotateSessionTests.inlineTool.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    defaults.set(AnnotationToolType.arrow.rawValue, forKey: PreferencesKeys.annotateLastUsedTool)
+
+    // Default behavior: unified startup tool starts in Selection mode (`rememberLastTool == false`).
+    XCTAssertEqual(AnnotateToolPreference.initialTool(userDefaults: defaults), .selection)
+
+    let defaultSession = try makeSelectionSession(defaults: defaults)
+    defaultSession.beginAnnotating(with: CGRect(x: 10, y: 10, width: 200, height: 100))
+    XCTAssertEqual(defaultSession.state.selectedTool, .selection)
+    defaultSession.cancel()
+
+    // Opt-in: turning on the unified "Remember last tool" switch restores the last drawing tool.
+    defaults.set(true, forKey: PreferencesKeys.annotateRememberLastTool)
+    let rememberSession = try makeSelectionSession(defaults: defaults)
+    rememberSession.beginAnnotating(with: CGRect(x: 10, y: 10, width: 200, height: 100))
+    XCTAssertEqual(rememberSession.state.selectedTool, .arrow)
+    rememberSession.state.onToolActivated?(.blur)
+    XCTAssertEqual(defaults.string(forKey: PreferencesKeys.annotateLastUsedTool), AnnotationToolType.blur.rawValue)
+    rememberSession.cancel()
+  }
+
+  @MainActor
+  func testSelectionCanvasDoubleClickCopiesAndExitsEvenWhenCloseAfterCopyIsDisabled() throws {
+    let suite = "InlineAreaAnnotateSessionTests.doubleClick.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    defaults.set(false, forKey: PreferencesKeys.annotateCloseAfterInlineCopy)
+    var completions: [CaptureResult] = []
+    let session = try makeSelectionSession(defaults: defaults) { completions.append($0) }
+    session.beginAnnotating(with: CGRect(x: 10, y: 10, width: 200, height: 100))
+    XCTAssertEqual(session.state.selectedTool, .selection)
+
+    session.state.onSelectionCanvasDoubleClick?()
+    XCTAssertEqual(completions.count, 1)
+    if case .failure(.cancelled) = completions.first {
+      // Expected clean exit after copying.
+    } else {
+      XCTFail("Expected .failure(.cancelled), got \(String(describing: completions.first))")
+    }
+  }
+
+  @MainActor
+  private func makeSelectionSession(
+    defaults: UserDefaults? = nil,
+    onComplete: @escaping (CaptureResult) -> Void = { _ in }
+  ) throws -> InlineAreaAnnotateSession {
     // Fake display ID: the session hides the cursor per display at init — a nonexistent
     // display keeps that a harmless no-op instead of hiding the test runner's cursor.
     let displayID: CGDirectDisplayID = 999_999_999
@@ -486,6 +581,7 @@ final class InlineAreaAnnotateSessionTests: XCTestCase {
       backdropImage: NSImage(cgImage: image, size: screenFrame.size),
       backdropCGImage: image
     )
+    let resolvedDefaults = try defaults ?? XCTUnwrap(UserDefaults(suiteName: "InlineAreaAnnotateSessionTests.pointer"))
     return InlineAreaAnnotateSession(
       primaryDisplayID: displayID,
       desktopFrame: screenFrame,
@@ -499,8 +595,8 @@ final class InlineAreaAnnotateSessionTests: XCTestCase {
       )),
       saveDirectory: FileManager.default.temporaryDirectory,
       outputFormat: .png,
-      defaults: try XCTUnwrap(UserDefaults(suiteName: "InlineAreaAnnotateSessionTests.pointer")),
-      onComplete: { _ in }
+      defaults: resolvedDefaults,
+      onComplete: onComplete
     )
   }
 }

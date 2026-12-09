@@ -4,7 +4,7 @@
 //
 //  [INPUT]: 依赖 PreferencesKeys 的标注偏好键；依赖 AnnotateToolbarCustomizeSheet 与 InlineAreaVerticalSide
 //  [OUTPUT]: 提供 AnnotateSettingsView（偏好设置「标注」页）
-//  [POS]: 标注编辑器行为的设置页。工具分组里可打开工具栏自定义面板、选择截图并标注工具条的位置
+//  [POS]: 标注编辑器行为的设置页。工具分组里可打开工具栏自定义面板、选择截图并标注工具条的位置，以及控制截图并标注复制后是否自动退出
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -14,9 +14,11 @@ struct AnnotateSettingsView: View {
   @AppStorage(PreferencesKeys.annotateClipboardImageOpenBehavior)
   private var annotateClipboardImageOpenBehavior = AnnotateClipboardImageBehavior.ask.rawValue
   @AppStorage(PreferencesKeys.annotateDefaultTool)
-  private var annotateDefaultTool = AnnotationToolType.rectangle.rawValue
+  private var annotateDefaultTool = AnnotationToolType.selection.rawValue
   @AppStorage(PreferencesKeys.annotateRememberLastTool)
-  private var annotateRememberLastTool = true
+  private var annotateRememberLastTool = false
+  @AppStorage(PreferencesKeys.annotateCloseAfterInlineCopy)
+  private var annotateCloseAfterInlineCopy = true
   @AppStorage(PreferencesKeys.annotateCloseAfterDrag) private var annotateCloseAfterDrag = true
   @AppStorage(PreferencesKeys.annotateBringForwardAfterDrag)
   private var annotateBringForwardAfterDrag = false
@@ -185,6 +187,8 @@ struct AnnotateSettingsView: View {
           .pickerStyle(.menu)
           .fixedSize()
           .frame(width: 180, alignment: .trailing)
+          .disabled(annotateRememberLastTool)
+          .opacity(annotateRememberLastTool ? 0.55 : 1)
         }
 
         SettingRow(
@@ -206,6 +210,14 @@ struct AnnotateSettingsView: View {
           .pickerStyle(.menu)
           .fixedSize()
           .frame(width: 180, alignment: .trailing)
+        }
+
+        SettingRow(
+          title: L10n.PreferencesAnnotate.closeAfterInlineCopyTitle,
+          description: L10n.PreferencesAnnotate.closeAfterInlineCopyDescription
+        ) {
+          Toggle("", isOn: $annotateCloseAfterInlineCopy)
+            .labelsHidden()
         }
 
         SettingRow(

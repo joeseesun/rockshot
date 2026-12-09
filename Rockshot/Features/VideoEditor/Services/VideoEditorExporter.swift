@@ -110,7 +110,6 @@ enum VideoEditorExporter {
   ) async throws {
     let timeRange = CMTimeRange(start: state.trimStart, end: state.trimEnd)
 
-    print("📹 [Export] Standard export starting")
     DiagnosticLogger.shared.log(.info, .export, "Standard export", context: [
       "trim": "\(String(format: "%.1f", CMTimeGetSeconds(state.trimStart)))s-\(String(format: "%.1f", CMTimeGetSeconds(state.trimEnd)))s",
       "output": outputURL.lastPathComponent,
@@ -176,7 +175,6 @@ enum VideoEditorExporter {
         videoComposition.instructions = [instruction]
 
         exportSession.videoComposition = videoComposition
-        print("📹 [Export] Applied custom dimensions: \(targetSize)")
         DiagnosticLogger.shared.log(
           .debug,
           .export,
@@ -197,7 +195,6 @@ enum VideoEditorExporter {
     await exportSession.export()
     progressTask.cancel()
 
-    print("📹 [Export] Export status: \(exportSession.status.rawValue)")
     DiagnosticLogger.shared.log(
       .debug,
       .export,
@@ -205,7 +202,6 @@ enum VideoEditorExporter {
       context: ["status": "\(exportSession.status.rawValue)"]
     )
     if let error = exportSession.error {
-      print("📹 [Export] Export error: \(error)")
       DiagnosticLogger.shared.logError(.export, error, "Standard export failed")
     }
 
@@ -215,7 +211,6 @@ enum VideoEditorExporter {
 
     // Verify exported file exists
     let fileExists = FileManager.default.fileExists(atPath: outputURL.path)
-    print("📹 [Export] Exported file exists: \(fileExists)")
     DiagnosticLogger.shared.log(
       fileExists ? .info : .error,
       .export,
@@ -235,14 +230,6 @@ enum VideoEditorExporter {
       "trim": "\(String(format: "%.1f", CMTimeGetSeconds(state.trimStart)))s-\(String(format: "%.1f", CMTimeGetSeconds(state.trimEnd)))s",
       "size": "\(Int(state.naturalSize.width))x\(Int(state.naturalSize.height))",
     ])
-    print("🔍 [ZoomExport] Starting export with zooms")
-    print("🔍 [ZoomExport] Output URL: \(outputURL)")
-    print("🔍 [ZoomExport] Video duration: \(CMTimeGetSeconds(state.duration))s")
-    print("🔍 [ZoomExport] Trim START: \(CMTimeGetSeconds(state.trimStart))s")
-    print("🔍 [ZoomExport] Trim END: \(CMTimeGetSeconds(state.trimEnd))s")
-    print("🔍 [ZoomExport] Trimmed duration: \(CMTimeGetSeconds(state.trimmedDuration))s")
-    print("🔍 [ZoomExport] Natural size: \(state.naturalSize)")
-    print("🔍 [ZoomExport] Total zoom segments: \(state.zoomSegments.count)")
 
     // Validate trim range
     let trimStartSeconds = CMTimeGetSeconds(state.trimStart)
@@ -250,7 +237,6 @@ enum VideoEditorExporter {
     let fullDuration = CMTimeGetSeconds(state.duration)
 
     let hasTrimChanges = trimStartSeconds > 0.1 || (fullDuration - trimEndSeconds) > 0.1
-    print("🔍 [ZoomExport] Has trim changes: \(hasTrimChanges)")
 
     // The sequence is inserted clip by clip; composition time == SEQUENCE time before
     // speed scaling, then OUTPUT time after it.
@@ -263,9 +249,6 @@ enum VideoEditorExporter {
     let placements = state.playbackPlacements
     let sequenceMap = state.sequenceMap
     let speedMap: TimelineSequenceMap? = state.hasSpeedSegments ? sequenceMap : nil
-    print(
-      "🔍 [ZoomExport] Sequence: \(clips.count) clip(s), \(String(format: "%.2f", sequenceMap.sequenceDuration))s → output \(String(format: "%.2f", sequenceMap.outputDuration))s"
-    )
 
     // Zoom segments are authored on the independent structural timeline. Project
     // their ranges onto active playable material only at export time, then apply
@@ -309,35 +292,26 @@ enum VideoEditorExporter {
         }
     )
 
-    print("🔍 [ZoomExport] Adjusted zooms count: \(adjustedZooms.count)")
     for (index, zoom) in adjustedZooms.enumerated() {
-      print(
-        "🔍 [ZoomExport] Zoom[\(index)]: start=\(zoom.startTime)s, duration=\(zoom.duration)s, level=\(zoom.zoomLevel)x, enabled=\(zoom.isEnabled)"
-      )
     }
 
     // Create composition
     let composition = AVMutableComposition()
-    print("🔍 [ZoomExport] Created AVMutableComposition")
 
     // Add video track
     guard let sourceVideoTrack = try await state.asset.loadTracks(withMediaType: .video).first else {
-      print("❌ [ZoomExport] ERROR: No video track found in source asset")
       DiagnosticLogger.shared.log(.error, .export, "No video track in source asset")
       throw ExportError.exportFailed
     }
-    print("🔍 [ZoomExport] Source video track ID: \(sourceVideoTrack.trackID)")
     let sourceFrameDuration = try await sourceFrameDuration(for: sourceVideoTrack)
 
     guard let compositionVideoTrack = composition.addMutableTrack(
       withMediaType: .video,
       preferredTrackID: kCMPersistentTrackID_Invalid
     ) else {
-      print("❌ [ZoomExport] ERROR: Failed to add video track to composition")
       DiagnosticLogger.shared.log(.error, .export, "Zoom export failed to add video track to composition")
       throw ExportError.exportFailed
     }
-    print("🔍 [ZoomExport] Composition video track ID: \(compositionVideoTrack.trackID)")
 
     do {
       // One pass over the sequence: each clip contributes its own source window from its
@@ -368,9 +342,7 @@ enum VideoEditorExporter {
         try compositionVideoTrack.insertTimeRange(sourceRange, of: track, at: cursor)
         cursor = CMTimeAdd(cursor, clipDuration)
       }
-      print("🔍 [ZoomExport] Inserted \(clips.count) clip(s); composition duration \(CMTimeGetSeconds(cursor))s")
     } catch {
-      print("❌ [ZoomExport] ERROR inserting video time range: \(error)")
       DiagnosticLogger.shared.logError(.export, error, "Failed to insert video time range")
       throw error
     }
@@ -378,7 +350,6 @@ enum VideoEditorExporter {
     // Copy video track transform
     let transform = try await sourceVideoTrack.load(.preferredTransform)
     compositionVideoTrack.preferredTransform = transform
-    print("🔍 [ZoomExport] Applied video transform: \(transform)")
 
     // Apply per-segment speed scaling to the video track (reverse order so earlier ranges
     // are not shifted by later scaling). Composition time is already trim-relative, so the
@@ -404,29 +375,23 @@ enum VideoEditorExporter {
     }
 
     // Verify composition duration
-    print("🔍 [ZoomExport] Composition duration: \(CMTimeGetSeconds(composition.duration))s")
 
     // Verify composition has video tracks before proceeding
     guard let composedVideoTrack = composition.tracks(withMediaType: .video).first else {
-      print("❌ [ZoomExport] ERROR: Composition has no video tracks after insertion")
       DiagnosticLogger.shared.log(.error, .export, "Zoom export composition has no video tracks after insertion")
       throw ExportError.exportFailed
     }
-    print("🔍 [ZoomExport] Verified composed video track ID: \(composedVideoTrack.trackID)")
 
     // Calculate target render size BEFORE creating compositor
     // This prevents AVFoundation from recalculating frame boundaries after composition is created
     let baseRenderSize: CGSize
     if state.exportSettings.dimensionPreset != .original {
       baseRenderSize = state.exportSettings.exportSize(from: state.naturalSize)
-      print("🔍 [ZoomExport] Using custom dimensions: \(baseRenderSize)")
     } else {
       baseRenderSize = state.naturalSize
-      print("🔍 [ZoomExport] Using original dimensions: \(baseRenderSize)")
     }
 
     // Create zoom compositor with correct render size from the start
-    print("🔍 [ZoomExport] Creating ZoomCompositor with renderSize: \(baseRenderSize)")
     let zoomCompositor = ZoomCompositor(
       zooms: adjustedZooms,
       autoFocusPaths: adjustedAutoFocusPaths,
@@ -448,9 +413,6 @@ enum VideoEditorExporter {
     // Use actual composition duration to prevent frame boundary issues
     let actualCompositionDuration = composition.duration
     let compositionTimeRange = CMTimeRange(start: .zero, duration: actualCompositionDuration)
-    print(
-      "🔍 [ZoomExport] Composition time range: start=\(CMTimeGetSeconds(compositionTimeRange.start))s, duration=\(CMTimeGetSeconds(compositionTimeRange.duration))s"
-    )
 
     // Validate the scaled composition duration matches the expected output length.
     if let speedMap {
@@ -462,7 +424,6 @@ enum VideoEditorExporter {
           "actual": String(format: "%.3f", actualSeconds),
           "expected": String(format: "%.3f", expectedSeconds),
         ])
-        print("⚠️ [ZoomExport] Scaled duration mismatch: actual=\(actualSeconds)s expected=\(expectedSeconds)s")
       }
     }
 
@@ -476,12 +437,7 @@ enum VideoEditorExporter {
       )
       // RenderSize is already set correctly in ZoomCompositor, just use paddedRenderSize for background
       videoComposition.renderSize = zoomCompositor.paddedRenderSize
-      print("🔍 [ZoomExport] Created video composition successfully")
-      print("🔍 [ZoomExport] Video composition render size: \(videoComposition.renderSize)")
-      print("🔍 [ZoomExport] Video composition frame duration: \(videoComposition.frameDuration)")
-      print("🔍 [ZoomExport] Video composition instructions count: \(videoComposition.instructions.count)")
     } catch {
-      print("❌ [ZoomExport] ERROR creating video composition: \(error)")
       DiagnosticLogger.shared.logError(.export, error, "Failed to create video composition")
       throw error
     }
@@ -491,12 +447,9 @@ enum VideoEditorExporter {
       asset: composition,
       presetName: state.exportSettings.quality.exportPreset
     ) else {
-      print("❌ [ZoomExport] ERROR: Failed to create export session")
       DiagnosticLogger.shared.log(.error, .export, "Zoom export session creation failed")
       throw ExportError.sessionCreationFailed
     }
-    print("🔍 [ZoomExport] Created export session")
-    print("🔍 [ZoomExport] Supported file types: \(exportSession.supportedFileTypes)")
 
     try? FileManager.default.removeItem(at: outputURL)
     exportSession.outputURL = outputURL
@@ -505,26 +458,18 @@ enum VideoEditorExporter {
     if let audioMix {
       exportSession.audioMix = audioMix
     }
-    print(
-      "🔍 [ZoomExport] Export session configured with output type: \(exportSession.outputFileType?.rawValue ?? "nil")"
-    )
 
     let progressTask = Task {
       while !Task.isCancelled, exportSession.status == .exporting {
         progress(exportSession.progress)
-        print("🔍 [ZoomExport] Export progress: \(Int(exportSession.progress * 100))%")
         try? await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds for less spam
       }
     }
 
-    print("🔍 [ZoomExport] Starting export...")
     await exportSession.export()
     progressTask.cancel()
 
-    print("🔍 [ZoomExport] Export finished with status: \(exportSession.status.rawValue)")
     if let error = exportSession.error {
-      print("❌ [ZoomExport] Export error: \(error)")
-      print("❌ [ZoomExport] Error localized: \(error.localizedDescription)")
       DiagnosticLogger.shared.logError(
         .export,
         error,
@@ -532,14 +477,10 @@ enum VideoEditorExporter {
         context: ["status": "\(exportSession.status.rawValue)"]
       )
       if let nsError = error as NSError? {
-        print("❌ [ZoomExport] Error domain: \(nsError.domain)")
-        print("❌ [ZoomExport] Error code: \(nsError.code)")
-        print("❌ [ZoomExport] Error userInfo: \(nsError.userInfo)")
       }
     }
 
     guard exportSession.status == .completed else {
-      print("❌ [ZoomExport] Export failed with status: \(exportSession.status.rawValue)")
       DiagnosticLogger.shared.log(
         .error,
         .export,
@@ -549,7 +490,6 @@ enum VideoEditorExporter {
       throw exportSession.error ?? ExportError.exportFailed
     }
 
-    print("✅ [ZoomExport] Export completed successfully!")
     DiagnosticLogger.shared.log(
       .info,
       .export,
@@ -624,7 +564,6 @@ enum VideoEditorExporter {
       composition.instructions = [instruction]
 
       videoComposition = composition
-      print("📹 [Export] Video-only: Applied custom dimensions: \(targetSize)")
     }
 
     // Export composition
@@ -680,9 +619,6 @@ enum VideoEditorExporter {
       .appendingPathComponent(UUID().uuidString)
       .appendingPathExtension(state.fileExtension)
 
-    print("📹 [ReplaceOriginal] Temp URL: \(tempURL)")
-    print("📹 [ReplaceOriginal] Source URL: \(state.sourceURL)")
-    print("📹 [ReplaceOriginal] Original URL (target): \(state.originalURL)")
     DiagnosticLogger.shared.log(
       .info,
       .export,
@@ -694,15 +630,9 @@ enum VideoEditorExporter {
 
     // Verify temp file was created
     guard FileManager.default.fileExists(atPath: tempURL.path) else {
-      print("❌ [ReplaceOriginal] Temp file not found after export!")
       DiagnosticLogger.shared.log(.error, .export, "Temp file missing after export")
       throw ExportError.exportFailed
     }
-
-    // Get temp file size for verification
-    let tempAttributes = try? FileManager.default.attributesOfItem(atPath: tempURL.path)
-    let tempSize = tempAttributes?[.size] as? Int64 ?? 0
-    print("📹 [ReplaceOriginal] Temp file size: \(tempSize) bytes")
 
     // Replace original with temp file - use originalURL for correct target
     let targetDirectoryAccess = SandboxFileAccessManager.shared.beginAccessingURL(
@@ -722,22 +652,18 @@ enum VideoEditorExporter {
 
       // Move original to backup
       try FileManager.default.moveItem(at: targetURL, to: backupURL)
-      print("📹 [ReplaceOriginal] Moved original to backup")
       DiagnosticLogger.shared.log(.debug, .export, "Original video moved to backup before replacement")
 
       // Move temp to original location
       try FileManager.default.moveItem(at: tempURL, to: targetURL)
-      print("📹 [ReplaceOriginal] Moved temp to original location")
       DiagnosticLogger.shared.log(.debug, .export, "Trimmed video moved to original location")
 
       try? RecordingMetadataStore.delete(for: targetURL)
 
       // Remove backup
       try? FileManager.default.removeItem(at: backupURL)
-      print("📹 [ReplaceOriginal] Cleanup complete")
 
     } catch {
-      print("❌ [ReplaceOriginal] Error during replacement: \(error)")
       DiagnosticLogger.shared.logError(.export, error, "File replacement failed")
       // Try to restore from backup if something went wrong
       if FileManager.default.fileExists(atPath: backupURL.path) {
@@ -749,8 +675,6 @@ enum VideoEditorExporter {
     // Verify final file
     let finalAttributes = try? FileManager.default.attributesOfItem(atPath: targetURL.path)
     let finalSize = finalAttributes?[.size] as? Int64 ?? 0
-    print("📹 [ReplaceOriginal] Final file size: \(finalSize) bytes")
-    print("✅ [ReplaceOriginal] Replacement complete!")
     DiagnosticLogger.shared.log(.info, .export, "Replace original completed", context: ["size": "\(finalSize) bytes"])
   }
 
@@ -775,13 +699,11 @@ enum VideoEditorExporter {
     logPrefix: String
   ) async throws -> AVMutableAudioMix? {
     guard settings.shouldIncludeAudio else {
-      print("\(logPrefix) Audio muted, skipping audio tracks")
       return nil
     }
 
     let sourceAudioTracks = try await asset.loadTracks(withMediaType: .audio)
     guard !sourceAudioTracks.isEmpty else {
-      print("\(logPrefix) No audio tracks in source")
       return nil
     }
 
@@ -836,7 +758,6 @@ enum VideoEditorExporter {
       }
     }
 
-    print("\(logPrefix) Added \(compositionAudioTracks.count) audio track(s)")
     let baseMix = makeAudioMix(
       for: compositionAudioTracks,
       settings: settings,
@@ -933,7 +854,6 @@ enum VideoEditorExporter {
       let newDuration = CMTime(seconds: span.scaledDuration, preferredTimescale: 600)
       track.scaleTimeRange(range, toDuration: newDuration)
     }
-    print("\(logPrefix) scaled → duration \(CMTimeGetSeconds(track.timeRange.duration))s")
   }
 
   /// Ensure scaled audio keeps its original pitch. Sets `.spectral` on the audio-mix input
@@ -959,7 +879,6 @@ enum VideoEditorExporter {
       params.audioTimePitchAlgorithm = .spectral
       return params
     }
-    print("\(logPrefix) Applied .spectral pitch preservation to \(tracks.count) audio track(s)")
     return mix
   }
 
@@ -973,7 +892,6 @@ enum VideoEditorExporter {
 
     let audioTracks = try await asset.loadTracks(withMediaType: .audio)
     guard !audioTracks.isEmpty else {
-      print("\(logPrefix) Custom volume requested, but source has no audio tracks")
       return nil
     }
 
@@ -1005,7 +923,6 @@ enum VideoEditorExporter {
     )
     for (_, role) in zip(audioTracks, resolvedRoles) {
       let volume = settings.effectiveVolume(for: role)
-      print("\(logPrefix) Applied \(role.localizedLabel) volume: \(volume)")
     }
     return mix
   }

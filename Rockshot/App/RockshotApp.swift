@@ -26,7 +26,6 @@ struct RockshotApp: App {
       let granted = CGPreflightScreenCaptureAccess()
       exit(granted ? 0 : 1)
     }
-    AppIdentityManager.shared.refresh()
   }
 
   var body: some Scene {
@@ -121,8 +120,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // 第一道关：从安装盘或「下载」打开时，先移到「应用程序」再继续，权限和更新才稳定。
     // 放在 didFinishLaunching：此时 app 才能可靠地抢到前台，弹窗不会压在别的窗口后面。
     AppInstallLocationService.moveToApplicationsIfNeeded()
-
-    AppIdentityManager.shared.refresh()
 
     guard ensureSandboxOffDataMigrationReadyForLaunch() else {
       return

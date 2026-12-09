@@ -139,6 +139,8 @@ enum PreferencesKeys {
   nonisolated static let annotateToolbarPinnedSlots = "annotate.toolbar.pinnedSlots.v1"
   /// Preferred side of the selection for the Capture Markup toolbar (`InlineAreaVerticalSide`).
   nonisolated static let annotateInlineToolbarSide = "annotate.inlineToolbarSide"
+  /// Automatically exit Capture Markup after copying the rendered image to clipboard. Default on.
+  nonisolated static let annotateCloseAfterInlineCopy = "annotate.closeAfterInlineCopy"
   static let annotateCloseAfterDrag = "annotate.closeAfterDrag"
   static let annotateBringForwardAfterDrag = "annotate.bringForwardAfterDrag"
   static let annotatePrimaryColor = "annotate.primaryColor.v1"

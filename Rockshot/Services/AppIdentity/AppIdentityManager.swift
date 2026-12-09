@@ -29,12 +29,13 @@ nonisolated enum AppBundleIdentity {
   }
 }
 
-enum AppIdentityIssue: Equatable, Hashable {
+nonisolated enum AppIdentityIssue: Equatable, Hashable, Sendable {
   case unexpectedBundleIdentifier(String?)
   case invalidBundleSignature
   case outsideApplications(URL)
   case quarantined
 
+  @MainActor
   var description: String {
     switch self {
     case .unexpectedBundleIdentifier(let bundleIdentifier):
@@ -50,7 +51,7 @@ enum AppIdentityIssue: Equatable, Hashable {
   }
 }
 
-struct AppIdentityHealth: Equatable {
+nonisolated struct AppIdentityHealth: Equatable, Sendable {
   let bundleURL: URL
   let issues: [AppIdentityIssue]
 
@@ -58,6 +59,7 @@ struct AppIdentityHealth: Equatable {
     issues.isEmpty
   }
 
+  @MainActor
   var summary: String {
     if issues.isEmpty {
       return L10n.AppIdentity.healthy
@@ -81,25 +83,32 @@ final class AppIdentityManager: ObservableObject {
   static let shared = AppIdentityManager()
 
   @Published private(set) var health = AppIdentityHealth(
-    bundleURL: Bundle.main.bundleURL,
+    bundleURL: Bundle.main.bundleURL.standardizedFileURL,
     issues: []
   )
 
   private var evaluatedSignature: AppBundleSignature?
+  private var validationGeneration: UInt64 = 0
+  private var backgroundRefreshTask: Task<Void, Never>?
 
-  private init() {
-    refresh(force: true)
-  }
+  private init() {}
 
-  /// Re-reads the bundle health. Without `force`, an unchanged bundle is served
-  /// from the previous evaluation instead of re-validating nested code.
+  /// Re-reads the bundle health synchronously. Without `force`, an unchanged bundle is served
+  /// from the previous evaluation instead of re-validating nested code, and an in-flight
+  /// background refresh is allowed to finish instead of blocking MainActor.
   func refresh(force: Bool = false) {
+    if !force && backgroundRefreshTask != nil {
+      return
+    }
     let bundleURL = Bundle.main.bundleURL.standardizedFileURL
     let signature = Self.signature(for: bundleURL)
     guard force || Self.needsRevalidation(previous: evaluatedSignature, current: signature) else {
       return
     }
 
+    backgroundRefreshTask?.cancel()
+    backgroundRefreshTask = nil
+    validationGeneration &+= 1
     let startedAt = Date()
     health = Self.evaluate()
     evaluatedSignature = signature
@@ -108,6 +117,36 @@ final class AppIdentityManager: ObservableObject {
       "forced": "\(force)",
       "issues": "\(health.issues.count)",
     ])
+  }
+
+  /// Off-main startup validation so strict nested-code signature checks never stall app launch.
+  func refreshInBackground(force: Bool = false) {
+    let bundleURL = Bundle.main.bundleURL.standardizedFileURL
+    let signature = Self.signature(for: bundleURL)
+    guard force || Self.needsRevalidation(previous: evaluatedSignature, current: signature) else {
+      return
+    }
+
+    backgroundRefreshTask?.cancel()
+    validationGeneration &+= 1
+    let generation = validationGeneration
+    backgroundRefreshTask = Task.detached(priority: .utility) { [weak self] in
+      let startedAt = Date()
+      let evaluatedHealth = Self.evaluate()
+      let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
+      await MainActor.run {
+        guard let self, self.validationGeneration == generation else { return }
+        self.health = evaluatedHealth
+        self.evaluatedSignature = signature
+        self.backgroundRefreshTask = nil
+        DiagnosticLogger.shared.log(.info, .system, "App identity revalidated", context: [
+          "duration_ms": "\(elapsedMs)",
+          "forced": "\(force)",
+          "background": "true",
+          "issues": "\(evaluatedHealth.issues.count)",
+        ])
+      }
+    }
   }
 
   nonisolated static func needsRevalidation(
@@ -137,7 +176,7 @@ final class AppIdentityManager: ObservableObject {
     )
   }
 
-  private static func evaluate() -> AppIdentityHealth {
+  nonisolated private static func evaluate() -> AppIdentityHealth {
     let bundleURL = Bundle.main.bundleURL.standardizedFileURL
     var issues: [AppIdentityIssue] = []
     let quarantined = isQuarantined(bundleURL)
@@ -176,12 +215,12 @@ final class AppIdentityManager: ObservableObject {
     return AppIdentityHealth(bundleURL: bundleURL, issues: issues)
   }
 
-  private static func isQuarantined(_ bundleURL: URL) -> Bool {
+  nonisolated private static func isQuarantined(_ bundleURL: URL) -> Bool {
     let values = try? bundleURL.resourceValues(forKeys: [.quarantinePropertiesKey])
     return values?.quarantineProperties != nil
   }
 
-  private static func hasValidBundleSignature(_ bundleURL: URL) -> Bool {
+  nonisolated private static func hasValidBundleSignature(_ bundleURL: URL) -> Bool {
     var staticCode: SecStaticCode?
     let createStatus = SecStaticCodeCreateWithPath(bundleURL as CFURL, SecCSFlags(), &staticCode)
     guard createStatus == errSecSuccess, let staticCode else {

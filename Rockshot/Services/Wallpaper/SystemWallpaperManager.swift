@@ -453,4 +453,12 @@ class SystemWallpaperManager: ObservableObject {
 
     return nil
   }
+
+  /// Releases decoded wallpaper caches under memory pressure or idle reclaim.
+  func clearMemoryCaches(aggressive: Bool) {
+    previewCache.removeAllObjects()
+    if aggressive {
+      thumbnailCache.removeAllObjects()
+    }
+  }
 }

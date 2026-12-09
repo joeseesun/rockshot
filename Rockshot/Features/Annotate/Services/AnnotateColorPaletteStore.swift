@@ -250,7 +250,7 @@ final class AnnotateColorPaletteStore: ObservableObject {
       let data = try encoder.encode(storedColors)
       defaults.set(data, forKey: PreferencesKeys.annotateCustomColors)
     } catch {
-      print("Failed to save annotate custom colors: \(error.localizedDescription)")
+      DiagnosticLogger.shared.logError(.annotate, error, "Failed to save annotate custom colors")
     }
   }
 
@@ -348,7 +348,7 @@ final class AnnotateColorPaletteStore: ObservableObject {
       let data = try encoder.encode(encodableValues)
       defaults.set(data, forKey: PreferencesKeys.annotateFavoriteColors)
     } catch {
-      print("Failed to save annotate favorite colors: \(error.localizedDescription)")
+      DiagnosticLogger.shared.logError(.annotate, error, "Failed to save annotate favorite colors")
     }
   }
 

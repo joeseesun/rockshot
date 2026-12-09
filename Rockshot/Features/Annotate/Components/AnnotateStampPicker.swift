@@ -38,6 +38,10 @@ enum AnnotateStampThumbnail {
     cache.setObject(image, forKey: cacheKey)
     return image
   }
+
+  static func clearCache() {
+    cache.removeAllObjects()
+  }
 }
 
 struct AnnotateStampThumbnailView: View {

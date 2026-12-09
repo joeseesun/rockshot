@@ -3240,7 +3240,7 @@ private struct InlineAreaActionRail: View {
         icon: "doc.on.doc",
         tooltip: L10n.Common.withShortcut(L10n.AnnotateUI.copyToClipboard, "⌘C")
       ) {
-        session.copyCurrentImage()
+        session.copyCurrentImage(keepOpen: NSEvent.modifierFlags.contains(.option))
       }
 
       InlineAreaIconButton(

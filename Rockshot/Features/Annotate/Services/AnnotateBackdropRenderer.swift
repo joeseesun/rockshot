@@ -259,6 +259,14 @@ nonisolated enum AnnotateBackdropRenderer {
     return image
   }
 
+  /// 清除所有缓存的渲染位图（内存压力或应用长驻空闲时调用）。
+  static func clearCache() {
+    cache.lock.lock()
+    cache.images.removeAll()
+    cache.order.removeAll()
+    cache.lock.unlock()
+  }
+
   /// 预览用尺寸：按 24pt 取整并限制最长边，避免拖动滑杆时逐帧重画。
   /// 背景是柔和渐变，轻微拉伸看不出差别。
   static func previewPixelSize(for pointSize: CGSize, scale: CGFloat, maxPixels: CGFloat = 1600) -> CGSize {

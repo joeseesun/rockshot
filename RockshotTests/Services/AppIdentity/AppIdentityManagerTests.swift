@@ -99,6 +99,33 @@ final class AppIdentityManagerTests: XCTestCase {
     )
   }
 
+  func testRefreshInBackgroundPublishesBundleHealthAndEvictsMemoryPressureBackdropCache() async {
+    let manager = AppIdentityManager.shared
+    let expectation = expectation(description: "Background identity refresh publishes health")
+    let cancellable = manager.$health
+      .dropFirst()
+      .first()
+      .sink { health in
+        XCTAssertEqual(health.bundleURL, Bundle.main.bundleURL.standardizedFileURL)
+        expectation.fulfill()
+      }
+    defer { cancellable.cancel() }
+
+    manager.refreshInBackground(force: true)
+    await fulfillment(of: [expectation], timeout: 5.0)
+
+    let spec = GradientPreset.glacier.spec
+    let size = CGSize(width: 96, height: 64)
+    _ = AnnotateBackdropRenderer.image(spec, pixelSize: size)
+    XCTAssertNotNil(AnnotateBackdropRenderer.cachedImage(spec, pixelSize: size))
+
+    MemoryPressureCoordinator.shared.reclaimMemory(aggressive: true)
+    XCTAssertNil(
+      AnnotateBackdropRenderer.cachedImage(spec, pixelSize: size),
+      "MemoryPressureCoordinator must evict AnnotateBackdropRenderer cache on aggressive reclaim"
+    )
+  }
+
   // MARK: - Helpers
 
   private func makeBundle(named name: String, executableContents: Data) throws -> URL {

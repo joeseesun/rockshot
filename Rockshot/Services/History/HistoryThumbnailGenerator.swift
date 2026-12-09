@@ -204,6 +204,11 @@ final class HistoryThumbnailGenerator {
     }
   }
 
+  /// Evicts only the in-memory thumbnail cache (leaving disk thumbnails intact).
+  func clearMemoryCache() {
+    memoryCache.removeAllObjects()
+  }
+
   /// Delete thumbnail for a specific record ID
   func deleteThumbnail(for recordId: UUID) {
     deleteThumbnailFiles(for: recordId)

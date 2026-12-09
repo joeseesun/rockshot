@@ -5533,6 +5533,148 @@
         }
       }
     },
+    "preferences-capture.annotate-close-after-inline-copy-description": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufnehmen & Markieren nach dem Kopieren in die Zwischenablage automatisch beenden (beim Klicken ⌥ gedrückt halten, um geöffnet zu bleiben)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically exit Capture Markup after copying the image to clipboard (hold ⌥ while clicking Copy to keep open)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salir automáticamente de Capturar y anotar tras copiar la imagen al portapapeles (mantén ⌥ al hacer clic en Copiar para mantenerla abierta)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitter automatiquement Capturer et annoter après la copie dans le presse-papiers (maintenez ⌥ en cliquant sur Copier pour rester ouvert)"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יציאה אוטומטית מצילום וסימון לאחר העתקת התמונה ללוח (החזקת ⌥ בעת לחיצה על העתקה תשאיר פתוח)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像をクリップボードにコピーした後、キャプチャ＆マークアップを自動で終了する（⌥を押しながらコピーすると開いたままになります）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미지를 클립보드에 복사한 후 캡처 및 마크업을 자동으로 종료합니다 (⌥ 키를 누른 채 복사 클릭 시 계속 열림)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматически выходить из «Снимок и разметка» после копирования в буфер обмена (удерживайте ⌥ при нажатии «Копировать», чтобы оставить открытым)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tự động thoát Chụp & Chú thích sau khi sao chép ảnh vào bảng nhớ tạm (giữ ⌥ khi nhấn Sao chép để giữ mở)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在截图并标注中复制图片后自动退出（点击复制时按住 ⌥ 可保持打开）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在截圖並標註中複製圖片後自動退出（點擊複製時按住 ⌥ 可保持開啟）"
+          }
+        }
+      }
+    },
+    "preferences-capture.annotate-close-after-inline-copy-title": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufnehmen & Markieren nach Kopieren beenden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close Capture Markup after copy"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salir de Capturar y anotar tras copiar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermer Capturer et annoter après copie"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יציאה מצילום וסימון אחרי העתקה"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コピー後にキャプチャ＆マークアップを終了"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "복사 후 캡처 및 마크업 종료"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрывать «Снимок и разметка» после копирования"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đóng Chụp & Chú thích sau khi sao chép"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图并标注复制后退出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截圖並標註複製後退出"
+          }
+        }
+      }
+    },
     "preferences-capture.annotate-default-tool-description": {
       "comment": "Annotate preferences setting description for the initial screenshot annotation tool",
       "extractionState": "manual",

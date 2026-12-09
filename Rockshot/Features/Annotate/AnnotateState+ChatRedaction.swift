@@ -68,7 +68,10 @@ extension AnnotateState {
     }
 
     annotations.append(contentsOf: newAnnotations)
-    setSelectedAnnotationIds(Set(newAnnotations.map(\.id)))
+    // Leave items unselected so clicking any single redaction block selects only that block
+    // for one-key Delete/Backspace removal (e.g. uncovering your own avatar/nickname), while
+    // ⌘Z still reverts the whole batch in a single step.
+    setSelectedAnnotationIds([])
     selectedTool = .selection
     hasUnsavedChanges = true
     finishTextEditing()

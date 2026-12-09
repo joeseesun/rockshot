@@ -243,6 +243,10 @@ nonisolated enum StampRasterCache {
     return image
   }
 
+  static func clearCache() {
+    cache.removeAllObjects()
+  }
+
   static func emoji(_ emoji: String, pixelSize: Int) -> CGImage? {
     cached("emoji|\(emoji)|\(pixelSize)") {
       guard let context = makeContext(width: pixelSize, height: pixelSize) else { return nil }

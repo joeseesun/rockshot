@@ -17,7 +17,7 @@ enum RockshotRecommendedDefaults {
   static func recommendedValues() -> [String: Any] {
     [
       // Annotate
-      PreferencesKeys.annotateRememberLastTool: true,
+      PreferencesKeys.annotateRememberLastTool: false,
       PreferencesKeys.annotateDefaultTool: AnnotateToolPreference.fallbackTool.rawValue,
       PreferencesKeys.annotateQuickPropertiesSyncEnabled: true,
       PreferencesKeys.annotateCombineSaveAsEdit: true,
@@ -70,19 +70,6 @@ enum RockshotRecommendedDefaults {
     }
 
     var didMigrate = false
-
-    // Upgrade untouched legacy Annotate defaults (`rememberLastTool == false` + `.selection`)
-    // without overwriting users who intentionally configured a custom non-selection default tool.
-    if userDefaults.object(forKey: PreferencesKeys.annotateRememberLastTool) as? Bool == false {
-      let persistedDefault = userDefaults.string(forKey: PreferencesKeys.annotateDefaultTool)
-      let isUntouchedLegacyTool = persistedDefault == nil || persistedDefault == AnnotationToolType.selection.rawValue
-      let hasNoLastUsedTool = userDefaults.string(forKey: PreferencesKeys.annotateLastUsedTool) == nil
-      if isUntouchedLegacyTool && hasNoLastUsedTool {
-        userDefaults.set(true, forKey: PreferencesKeys.annotateRememberLastTool)
-        userDefaults.set(AnnotationToolType.rectangle.rawValue, forKey: PreferencesKeys.annotateDefaultTool)
-        didMigrate = true
-      }
-    }
 
     if userDefaults.object(forKey: PreferencesKeys.screenshotAutoDetectWindowUnderCursor) == nil {
       userDefaults.set(true, forKey: PreferencesKeys.screenshotAutoDetectWindowUnderCursor)

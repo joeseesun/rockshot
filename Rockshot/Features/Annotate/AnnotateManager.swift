@@ -86,6 +86,9 @@ struct AnnotationSessionData {
   var cropBaselineFootprints: [UUID: CGRect]? = nil
   /// Non-destructive tone sliders + filter preset over the source image.
   var imageAdjustments: ImageAdjustments = .identity
+  /// Optional already-decoded original image carried in memory from capture/preset application
+  /// so opening Annotate avoids decoding `originalImageData` a second time.
+  var predecodedSourceImage: NSImage? = nil
 }
 
 /// Manages annotation window instances

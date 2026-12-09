@@ -175,6 +175,10 @@ final class InlineAreaAnnotateSession: ObservableObject {
     self.state.onToolActivated = { tool in
       AnnotateToolPreference.remember(tool, userDefaults: defaults)
     }
+    self.state.onSelectionCanvasDoubleClick = { [weak self] in
+      guard let self, !self.isIntelligenceBusy else { return }
+      self.copyCurrentImage(forceClose: true)
+    }
     self.stateChangeCancellable = state.objectWillChange.sink { [weak self] _ in
       Task { @MainActor in
         self?.objectWillChange.send()
@@ -768,11 +772,25 @@ final class InlineAreaAnnotateSession: ObservableObject {
     }
   }
 
-  func copyCurrentImage() {
+  nonisolated static func closesAfterCopy(defaults: UserDefaults = .standard) -> Bool {
+    defaults.object(forKey: PreferencesKeys.annotateCloseAfterInlineCopy) as? Bool ?? true
+  }
+
+  func copyCurrentImage(keepOpen: Bool = false, forceClose: Bool = false) {
+    guard phase == .annotating else { return }
     state.commitTextEditing()
     guard let image = AnnotateExporter.renderFinalImage(state: state) else { return }
     ClipboardHelper.copyImage(image)
     SoundManager.playCopy()
+    if forceClose || (!keepOpen && Self.closesAfterCopy(defaults: defaults)) {
+      complete(.failure(.cancelled))
+    }
+    _ = AppToastManager.shared.show(
+      message: L10n.Common.copiedToClipboard,
+      style: .success,
+      duration: 1.5,
+      variant: .compact
+    )
   }
 
   private func cropImage(for localRect: CGRect) -> InlineAreaCrop? {

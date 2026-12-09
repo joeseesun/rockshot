@@ -79,14 +79,14 @@ enum AnnotateQuickPropertiesSyncPreference {
 }
 
 enum AnnotateToolPreference {
-  static let fallbackTool: AnnotationToolType = .rectangle
+  static let fallbackTool: AnnotationToolType = .selection
 
   static func defaultTool(userDefaults: UserDefaults = .standard) -> AnnotationToolType {
     storedTool(forKey: PreferencesKeys.annotateDefaultTool, userDefaults: userDefaults) ?? fallbackTool
   }
 
   static func remembersLastTool(userDefaults: UserDefaults = .standard) -> Bool {
-    userDefaults.object(forKey: PreferencesKeys.annotateRememberLastTool) as? Bool ?? true
+    userDefaults.object(forKey: PreferencesKeys.annotateRememberLastTool) as? Bool ?? false
   }
 
   static func initialTool(userDefaults: UserDefaults = .standard) -> AnnotationToolType {

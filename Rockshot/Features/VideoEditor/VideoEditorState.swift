@@ -1298,7 +1298,6 @@ final class VideoEditorState: ObservableObject {
       recalculateEstimatedFileSize()
     } catch {
       DiagnosticLogger.shared.logError(.editor, error, "Failed to load video metadata")
-      print("Failed to load video metadata: \(error)")
     }
   }
 
@@ -2542,7 +2541,6 @@ final class VideoEditorState: ObservableObject {
       try RecordingMetadataStore.moveAssociation(from: oldSourceURL, to: newURL)
     } catch {
       DiagnosticLogger.shared.logError(.editor, error, "Metadata association move failed during rename")
-      print("[RecordingMetadata] Failed to move metadata association during rename: \(error.localizedDescription)")
     }
 
     sourceURL = newURL

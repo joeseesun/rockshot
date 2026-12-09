@@ -217,7 +217,7 @@ final class ScreenCaptureManager: ObservableObject {
 
   /// Check if screen recording permission is granted
   func checkPermission() async {
-    AppIdentityManager.shared.refresh()
+    AppIdentityManager.shared.refreshInBackground()
     if CGPreflightScreenCaptureAccess() {
       requiresRelaunchToActivate = false
       updatePermissionStatus(systemGranted: true)

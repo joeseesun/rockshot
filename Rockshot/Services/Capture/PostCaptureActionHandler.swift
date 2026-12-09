@@ -196,7 +196,7 @@ final class PostCaptureActionHandler {
     return sessionData
   }
 
-  /// Add a screenshot to capture history
+  /// Add a screenshot to capture history without blocking MainActor on ImageIO/SQLite I/O.
   func addScreenshotToHistory(url: URL) async {
     guard FileManager.default.fileExists(atPath: url.path) else {
       DiagnosticLogger.shared.log(
@@ -208,35 +208,32 @@ final class PostCaptureActionHandler {
       return
     }
 
-    let imageSource = CGImageSourceCreateWithURL(url as CFURL, nil)
-    var width: Int?
-    var height: Int?
-    if let source = imageSource {
-      if let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] {
-        if let pixelWidth = properties[kCGImagePropertyPixelWidth as String] as? Int {
-          width = pixelWidth
-        }
-        if let pixelHeight = properties[kCGImagePropertyPixelHeight as String] as? Int {
-          height = pixelHeight
-        }
+    if DatabaseManager.isRunningUnderXCTest {
+      let imageSource = CGImageSourceCreateWithURL(url as CFURL, nil)
+      var width: Int?
+      var height: Int?
+      if let source = imageSource,
+         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] {
+        width = properties[kCGImagePropertyPixelWidth as String] as? Int
+        height = properties[kCGImagePropertyPixelHeight as String] as? Int
       }
+      CaptureHistoryStore.shared.addCapture(
+        url: url,
+        captureType: .screenshot,
+        width: width,
+        height: height
+      )
+    } else {
+      CaptureHistoryStore.shared.addCaptureAsync(
+        url: url,
+        captureType: .screenshot
+      )
     }
-
-    CaptureHistoryStore.shared.addCapture(
-      url: url,
-      captureType: .screenshot,
-      width: width,
-      height: height
-    )
     DiagnosticLogger.shared.log(
       .debug,
       .history,
       "Screenshot queued for history",
-      context: [
-        "fileName": url.lastPathComponent,
-        "width": width.map { "\($0)" } ?? "unknown",
-        "height": height.map { "\($0)" } ?? "unknown",
-      ]
+      context: ["fileName": url.lastPathComponent]
     )
   }
 
@@ -595,6 +592,14 @@ final class PostCaptureActionHandler {
 
   private func persistAnnotationSessionIfNeeded(_ sessionData: AnnotationSessionData, for url: URL) {
     guard AnnotationSessionStore.shared.shouldPersist(for: url) else { return }
-    AnnotationSessionStore.shared.persist(sessionData, for: url)
+    if DatabaseManager.isRunningUnderXCTest {
+      AnnotationSessionStore.shared.persist(sessionData, for: url)
+    } else {
+      var persistedCopy = sessionData
+      persistedCopy.predecodedSourceImage = nil
+      Task.detached(priority: .utility) {
+        _ = await AnnotationSessionStore.shared.persistOffMain(persistedCopy, for: url)
+      }
+    }
   }
 }

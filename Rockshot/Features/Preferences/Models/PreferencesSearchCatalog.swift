@@ -235,6 +235,24 @@ enum PreferencesSearchCatalog {
         settingTitle: nil,
         keywords: ["标注", "工具栏", "自定义工具栏", "工具条位置", "上方", "下方", "字体", "马赛克", "打码", "水印", "annotate", "markup", "toolbar", "watermark"]
       ),
+      PreferencesSearchItem(
+        id: "annotate.rememberLastTool",
+        title: L10n.PreferencesAnnotate.rememberLastToolTitle,
+        subtitle: L10n.Preferences.annotateTab,
+        tab: .annotate,
+        pane: nil,
+        settingTitle: L10n.PreferencesAnnotate.rememberLastToolTitle,
+        keywords: ["截图并标注", "选择模式", "记住上次工具", "默认工具", "双击复制", "snipaste", "capture markup", "selection mode", "remember last tool", "double click"]
+      ),
+      PreferencesSearchItem(
+        id: "annotate.closeAfterInlineCopy",
+        title: L10n.PreferencesAnnotate.closeAfterInlineCopyTitle,
+        subtitle: L10n.Preferences.annotateTab,
+        tab: .annotate,
+        pane: nil,
+        settingTitle: L10n.PreferencesAnnotate.closeAfterInlineCopyTitle,
+        keywords: ["截图并标注", "复制", "复制后退出", "自动退出", "关闭", "capture markup", "close after copy", "copy", "inline"]
+      ),
     ])
 
     // 5. 快捷键

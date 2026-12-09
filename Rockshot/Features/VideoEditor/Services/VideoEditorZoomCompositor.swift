@@ -98,10 +98,15 @@ class ZoomCompositor {
     screenTrackID: CMPersistentTrackID? = nil,
     auxiliaryTrackIDs: [VideoEditorStudioAuxiliaryTrack: CMPersistentTrackID] = [:]
   ) async throws -> AVMutableVideoComposition {
-    print("🎬 [ZoomCompositor] Creating video composition")
-    print("🎬 [ZoomCompositor] Render size: \(renderSize)")
-    print("🎬 [ZoomCompositor] Time range: \(CMTimeGetSeconds(timeRange.start))s - \(CMTimeGetSeconds(timeRange.end))s")
-    print("🎬 [ZoomCompositor] Zooms to apply: \(zooms.count)")
+    DiagnosticLogger.shared.log(
+      .debug,
+      .export,
+      "Creating zoom video composition",
+      context: [
+        "renderSize": "\(Int(renderSize.width))x\(Int(renderSize.height))",
+        "zoomCount": "\(zooms.count)",
+      ]
+    )
 
     let videoComposition = AVMutableVideoComposition()
     videoComposition.renderSize = renderSize
@@ -113,7 +118,6 @@ class ZoomCompositor {
       available: videoTracks.map(\.trackID),
       auxiliary: Array(auxiliaryTrackIDs.values)
     )
-    print("🎬 [ZoomCompositor] Video track ID: \(resolvedScreenTrackID)")
 
     // Create instruction covering the entire time range
     let frameDurationSeconds = CMTimeGetSeconds(frameDuration)
@@ -141,11 +145,9 @@ class ZoomCompositor {
       motionBlur: motionBlur,
       frameDurationSeconds: resolvedFrameDuration
     )
-    print("🎬 [ZoomCompositor] Created instruction with trackID: \(resolvedScreenTrackID)")
 
     videoComposition.instructions = [instruction]
     videoComposition.customVideoCompositorClass = ZoomVideoCompositorClass.self
-    print("🎬 [ZoomCompositor] Set custom compositor class: ZoomVideoCompositorClass")
 
     return videoComposition
   }
@@ -171,7 +173,6 @@ class ZoomCompositor {
       throw ZoomCompositorError.trackMismatch(expected: kCMPersistentTrackID_Invalid, available: available)
     }
     guard let first = available.first else {
-      print("❌ [ZoomCompositor] ERROR: No video track found")
       DiagnosticLogger.shared.log(.error, .export, "Zoom compositor failed; source video track missing")
       throw ZoomCompositorError.noVideoTrack
     }
@@ -372,7 +373,6 @@ class ZoomVideoCompositorClass: NSObject, AVVideoCompositing {
         cachedScaledWallpaper = nil
         cachedBlurredWallpaper = nil
       }
-      print("🎥 [Compositor] Render context changed - size: \(newRenderContext.size)")
     }
   }
 
@@ -395,7 +395,6 @@ class ZoomVideoCompositorClass: NSObject, AVVideoCompositing {
     let currentTime = CMTimeGetSeconds(request.compositionTime)
 
     guard let instruction = request.videoCompositionInstruction as? ZoomVideoCompositionInstruction else {
-      print("❌ [Compositor] Frame \(frameCount): Invalid instruction type")
       DiagnosticLogger.shared.log(
         .error,
         .export,
@@ -409,8 +408,6 @@ class ZoomVideoCompositorClass: NSObject, AVVideoCompositing {
     guard let sourceBuffer = request.sourceFrame(byTrackID: instruction.trackID) else {
       // Try to find any available source frame as fallback
       let availableTrackIDs = request.sourceTrackIDs.map(\.int32Value)
-      print("❌ [Compositor] Frame \(frameCount): No source frame for trackID \(instruction.trackID)")
-      print("❌ [Compositor] Available track IDs: \(availableTrackIDs)")
       DiagnosticLogger.shared.log(
         .error,
         .export,
@@ -427,7 +424,6 @@ class ZoomVideoCompositorClass: NSObject, AVVideoCompositing {
       let auxiliaryIDs = Set(instruction.auxiliaryTrackIDs.values)
       if let firstTrackID = availableTrackIDs.first(where: { !auxiliaryIDs.contains($0) }),
          let fallbackBuffer = request.sourceFrame(byTrackID: firstTrackID) {
-        print("🔄 [Compositor] Frame \(frameCount): Using fallback trackID \(firstTrackID)")
         request.finish(withComposedVideoFrame: fallbackBuffer)
         return
       }
@@ -437,10 +433,6 @@ class ZoomVideoCompositorClass: NSObject, AVVideoCompositing {
         available: availableTrackIDs
       ))
       return
-    }
-
-    if frameCount == 1 || frameCount % 30 == 0 {
-      print("🎥 [Compositor] Processing frame \(frameCount) at time \(String(format: "%.2f", currentTime))s")
     }
 
     let cameraState = VideoEditorAutoFocusEngine.resolvedCameraState(
@@ -488,7 +480,6 @@ class ZoomVideoCompositorClass: NSObject, AVVideoCompositing {
       outputTime: currentTime,
       auxiliaryFrames: auxiliaryFrames(for: instruction, request: request)
     ) else {
-      print("❌ [Compositor] Frame \(frameCount): applyEffects returned nil, passing through")
       if frameCount == 1 || frameCount % 30 == 0 {
         DiagnosticLogger.shared.log(
           .warning,

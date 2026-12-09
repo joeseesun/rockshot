@@ -40,11 +40,12 @@ final class ScreenshotPresetAutoApplier {
 
   /// The preset to bake into a new screenshot: the saved default preset, or "Recent backdrop"
   /// (the editor's last backdrop, sized to this capture). Nil when neither is set.
-  private func defaultPreset(forImageSize size: CGSize) -> AnnotateCanvasPreset? {
-    let presets = presetStore.loadPresets()
-    if let id = presetStore.loadDefaultPresetId(validating: presets),
-       let preset = presets.first(where: { $0.id == id }) {
-      return preset
+  private func resolvedPreset(
+    from savedPreset: AnnotateCanvasPreset?,
+    forImageSize size: CGSize
+  ) -> AnnotateCanvasPreset? {
+    if let savedPreset {
+      return savedPreset
     }
     guard presetStore.autoAppliesRecentBackdrop else { return nil }
     return AnnotateCanvasPreset(
@@ -58,8 +59,13 @@ final class ScreenshotPresetAutoApplier {
   private static let recentBackdropPresetID = UUID(uuidString: "00000000-0000-0000-0000-0000000BEA07")!
 
   func applyDefaultPresetIfNeeded(to url: URL) -> AnnotationSessionData? {
-    guard presetStore.autoAppliesRecentBackdrop
-      || presetStore.loadDefaultPresetId(validating: presetStore.loadPresets()) != nil else {
+    let savedDefaultPreset: AnnotateCanvasPreset? = {
+      let presets = presetStore.loadPresets()
+      guard let id = presetStore.loadDefaultPresetId(validating: presets) else { return nil }
+      return presets.first(where: { $0.id == id })
+    }()
+
+    guard savedDefaultPreset != nil || presetStore.autoAppliesRecentBackdrop else {
       return nil
     }
 
@@ -88,7 +94,7 @@ final class ScreenshotPresetAutoApplier {
       return nil
     }
 
-    guard let sourceImage = AnnotateState.loadImageWithCorrectScale(from: url) else {
+    guard let sourceImage = AnnotateState.loadImageWithCorrectScale(from: originalImageData) else {
       DiagnosticLogger.shared.log(
         .warning,
         .annotate,
@@ -98,7 +104,7 @@ final class ScreenshotPresetAutoApplier {
       return nil
     }
 
-    guard let preset = defaultPreset(forImageSize: sourceImage.size) else { return nil }
+    guard let preset = resolvedPreset(from: savedDefaultPreset, forImageSize: sourceImage.size) else { return nil }
     let effects = preset.payload.canvasEffects
 
     guard Self.defaultPresetChangesCanvas(preset.payload) else {
@@ -150,7 +156,9 @@ final class ScreenshotPresetAutoApplier {
       // The synthetic recent-backdrop preset is not in the editor's preset list.
       selectedCanvasPresetId: preset.id == Self.recentBackdropPresetID ? nil : preset.id,
       isSelectedCanvasPresetDirty: false,
-      cropRect: nil
+      cropRect: nil,
+      sourceLogicalSize: sourceImage.size,
+      predecodedSourceImage: sourceImage
     )
   }
 
@@ -171,7 +179,7 @@ final class ScreenshotPresetAutoApplier {
     let originalImageData = try fileAccess.withScopedAccess(to: source) {
       try Data(contentsOf: source)
     }
-    guard let sourceImage = AnnotateState.loadImageWithCorrectScale(from: source) else {
+    guard let sourceImage = AnnotateState.loadImageWithCorrectScale(from: originalImageData) else {
       throw AutomationStepError.noFile
     }
     let effects = preset.payload.canvasEffects
@@ -193,7 +201,9 @@ final class ScreenshotPresetAutoApplier {
       canvasEffects: effects,
       selectedCanvasPresetId: preset.id,
       isSelectedCanvasPresetDirty: false,
-      cropRect: nil
+      cropRect: nil,
+      sourceLogicalSize: sourceImage.size,
+      predecodedSourceImage: sourceImage
     )
   }
 

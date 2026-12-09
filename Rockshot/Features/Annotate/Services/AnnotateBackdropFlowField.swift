@@ -302,4 +302,11 @@ nonisolated enum AnnotateBackdropFlowField {
 
   private static let cacheLimit = 96
   private static let cache = CacheBox()
+
+  static func clearCache() {
+    cache.lock.lock()
+    cache.images.removeAll()
+    cache.order.removeAll()
+    cache.lock.unlock()
+  }
 }

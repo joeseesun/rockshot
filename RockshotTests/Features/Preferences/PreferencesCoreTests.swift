@@ -86,9 +86,9 @@ final class PreferencesCoreTests: XCTestCase {
 
   func testAnnotateToolPreference_usesDefaultAndRemembersDrawingTools() throws {
     let defaults = try makeDefaults()
-    XCTAssertTrue(AnnotateToolPreference.remembersLastTool(userDefaults: defaults))
-    XCTAssertEqual(AnnotateToolPreference.defaultTool(userDefaults: defaults), .rectangle)
-    XCTAssertEqual(AnnotateToolPreference.initialTool(userDefaults: defaults), .rectangle)
+    XCTAssertFalse(AnnotateToolPreference.remembersLastTool(userDefaults: defaults))
+    XCTAssertEqual(AnnotateToolPreference.defaultTool(userDefaults: defaults), .selection)
+    XCTAssertEqual(AnnotateToolPreference.initialTool(userDefaults: defaults), .selection)
 
     // When remembering is off, explicit fallback default tool takes precedence.
     defaults.set(false, forKey: PreferencesKeys.annotateRememberLastTool)
@@ -115,9 +115,9 @@ final class PreferencesCoreTests: XCTestCase {
       defaults.integer(forKey: PreferencesKeys.recommendedDefaultsProfileVersion),
       RockshotRecommendedDefaults.currentProfileVersion
     )
-    XCTAssertTrue(AnnotateToolPreference.remembersLastTool(userDefaults: defaults))
-    XCTAssertEqual(AnnotateToolPreference.defaultTool(userDefaults: defaults), .rectangle)
-    XCTAssertEqual(AnnotateToolPreference.initialTool(userDefaults: defaults), .rectangle)
+    XCTAssertFalse(AnnotateToolPreference.remembersLastTool(userDefaults: defaults))
+    XCTAssertEqual(AnnotateToolPreference.defaultTool(userDefaults: defaults), .selection)
+    XCTAssertEqual(AnnotateToolPreference.initialTool(userDefaults: defaults), .selection)
     XCTAssertEqual(
       defaults.string(forKey: PreferencesKeys.recordingGIFQuality),
       GIFQualityPreset.wechat.rawValue
@@ -125,18 +125,18 @@ final class PreferencesCoreTests: XCTestCase {
     XCTAssertTrue(defaults.bool(forKey: PreferencesKeys.screenshotAutoDetectWindowUnderCursor))
   }
 
-  func testRecommendedDefaultsBootstrap_upgradesLegacySelectionFactoryDefaultsOnceAndIsIdempotent() throws {
+  func testRecommendedDefaultsBootstrap_preservesSelectionDefaultAndRemembersWhenOptedIn() throws {
     let defaults = try makeDefaults()
     defaults.set(false, forKey: PreferencesKeys.annotateRememberLastTool)
     defaults.set(AnnotationToolType.selection.rawValue, forKey: PreferencesKeys.annotateDefaultTool)
 
-    let didMigrate = RockshotRecommendedDefaults.bootstrap(userDefaults: defaults)
-    XCTAssertTrue(didMigrate)
-    XCTAssertTrue(AnnotateToolPreference.remembersLastTool(userDefaults: defaults))
-    XCTAssertEqual(AnnotateToolPreference.defaultTool(userDefaults: defaults), .rectangle)
-    XCTAssertEqual(AnnotateToolPreference.initialTool(userDefaults: defaults), .rectangle)
+    _ = RockshotRecommendedDefaults.bootstrap(userDefaults: defaults)
+    XCTAssertFalse(AnnotateToolPreference.remembersLastTool(userDefaults: defaults))
+    XCTAssertEqual(AnnotateToolPreference.defaultTool(userDefaults: defaults), .selection)
+    XCTAssertEqual(AnnotateToolPreference.initialTool(userDefaults: defaults), .selection)
 
-    // Subsequent tool use persists even after briefly returning to Selection.
+    // When opted in, tool use persists even after briefly returning to Selection.
+    defaults.set(true, forKey: PreferencesKeys.annotateRememberLastTool)
     AnnotateToolPreference.remember(.arrow, userDefaults: defaults)
     AnnotateToolPreference.remember(.selection, userDefaults: defaults)
     XCTAssertEqual(AnnotateToolPreference.initialTool(userDefaults: defaults), .arrow)
@@ -184,7 +184,7 @@ final class PreferencesCoreTests: XCTestCase {
   func testAnnotateToolPreference_rejectsUnsupportedAndInvalidValues() throws {
     let defaults = try makeDefaults()
     defaults.set(AnnotationToolType.crop.rawValue, forKey: PreferencesKeys.annotateDefaultTool)
-    XCTAssertEqual(AnnotateToolPreference.defaultTool(userDefaults: defaults), .rectangle)
+    XCTAssertEqual(AnnotateToolPreference.defaultTool(userDefaults: defaults), .selection)
 
     defaults.set(AnnotationToolType.arrow.rawValue, forKey: PreferencesKeys.annotateDefaultTool)
     defaults.set(true, forKey: PreferencesKeys.annotateRememberLastTool)
@@ -223,11 +223,12 @@ final class PreferencesCoreTests: XCTestCase {
       .commandLine,
       .cloud,
       .advanced,
+      .dropShelf,
       .about,
     ]
 
-    XCTAssertEqual(tabs.count, 16)
-    XCTAssertEqual(PreferencesTab.allCases.count, 16)
+    XCTAssertEqual(tabs.count, 17)
+    XCTAssertEqual(PreferencesTab.allCases.count, 17)
   }
 
   func testPreferencesSections_coverAllTabsExactlyOnce() {
@@ -235,7 +236,7 @@ final class PreferencesCoreTests: XCTestCase {
     let visibleTabs = PreferencesTab.allCases.filter { $0 != .history }
     XCTAssertEqual(orderedTabs.count, visibleTabs.count)
     XCTAssertEqual(Set(orderedTabs).count, visibleTabs.count)
-    XCTAssertEqual(PreferencesSection.allCases.count, 7)
+    XCTAssertEqual(PreferencesSection.allCases.count, 8)
     XCTAssertEqual(PreferencesSection.allCases.last, .about)
     XCTAssertEqual(PreferencesTab.history.section, .clipboard)
     XCTAssertFalse(PreferencesSection.clipboard.tabs.contains(.history))

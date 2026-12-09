@@ -41,6 +41,26 @@ final class PreferencesSearchCatalogTests: XCTestCase {
       )
     }
 
+    for query in ["复制后退出", "close after copy"] {
+      let copyHits = PreferencesSearchCatalog.search(query)
+      XCTAssertEqual(copyHits.first?.tab, .annotate, "Query '\(query)' should route to Annotate settings")
+      XCTAssertEqual(
+        copyHits.first?.settingTitle,
+        L10n.PreferencesAnnotate.closeAfterInlineCopyTitle,
+        "Query '\(query)' should highlight Close Capture Markup after copy"
+      )
+    }
+
+    for query in ["选择模式", "双击复制", "selection mode"] {
+      let inlineToolHits = PreferencesSearchCatalog.search(query)
+      XCTAssertEqual(inlineToolHits.first?.tab, .annotate, "Query '\(query)' should route to Annotate settings")
+      XCTAssertEqual(
+        inlineToolHits.first?.settingTitle,
+        L10n.PreferencesAnnotate.rememberLastToolTitle,
+        "Query '\(query)' should highlight Remember last tool"
+      )
+    }
+
     XCTAssertTrue(PreferencesSearchCatalog.search("   ").isEmpty)
   }
 

@@ -6171,6 +6171,20 @@ nonisolated enum L10n {
         comment: "Picker option for not loading a clipboard image into Annotate"
       )
     }
+    static var closeAfterInlineCopyTitle: String {
+      string(
+        "preferences-capture.annotate-close-after-inline-copy-title",
+        defaultValue: "Close Capture Markup after copy",
+        comment: "Annotate preferences setting title for exiting Capture Markup after copying the image"
+      )
+    }
+    static var closeAfterInlineCopyDescription: String {
+      string(
+        "preferences-capture.annotate-close-after-inline-copy-description",
+        defaultValue: "Automatically exit Capture Markup after copying the image to clipboard (hold ⌥ while clicking Copy to keep open)",
+        comment: "Annotate preferences setting description for exiting Capture Markup after copying the image"
+      )
+    }
     static var closeAfterDragTitle: String {
       string(
         "preferences-capture.annotate-close-after-drag-title",

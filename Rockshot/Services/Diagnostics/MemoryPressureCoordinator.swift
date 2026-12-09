@@ -76,10 +76,17 @@ final class MemoryPressureCoordinator {
     AppToastManager.shared.reclaimIdlePanelIfNeeded()
     ClipboardPanelController.shared.reclaimIdleResourcesIfHidden(aggressive: aggressive)
     ClipThumbnailCache.shared.trimMemory(aggressive: aggressive)
+    SystemWallpaperManager.shared.clearMemoryCaches(aggressive: aggressive)
     VisionOCRWorker.terminateIdleHelper()
     if aggressive {
+      AnnotateBackdropRenderer.clearCache()
+      AnnotateBackdropFlowField.clearCache()
+      StampRasterCache.clearCache()
+      AnnotateStampThumbnail.clearCache()
+      HistoryThumbnailGenerator.shared.clearMemoryCache()
       OCRStructuredCache.shared.purgeExpired(forceAll: true)
     } else {
+      AnnotateBackdropRenderer.clearCache()
       OCRStructuredCache.shared.purgeExpired(forceAll: false)
     }
     NotificationCenter.default.post(name: .rockshotMemoryPressureDidFire, object: nil)

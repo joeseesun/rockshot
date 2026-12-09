@@ -342,4 +342,62 @@ final class ChatRedactionServiceTests: XCTestCase {
     XCTAssertNil(state.chatRedactionRuntime.operationID)
     XCTAssertNil(state.chatRedactionRuntime.task)
   }
+
+  func testApplyChatRedactionResult_leavesBlocksUnselectedSoSingleBlockCanBeDeletedIndependently() throws {
+    let fixture = try makeSyntheticWeChatGroupChat()
+    let state = makeState()
+    state.loadImage(fixture.image)
+
+    let regions = [
+      AnnotateChatRedactionRegion(kind: .avatar, bounds: CGRect(x: 20, y: 20, width: 40, height: 40), confidence: 0.95),
+      AnnotateChatRedactionRegion(kind: .avatar, bounds: CGRect(x: 340, y: 20, width: 40, height: 40), confidence: 0.95),
+      AnnotateChatRedactionRegion(kind: .nickname, bounds: CGRect(x: 70, y: 40, width: 60, height: 16), confidence: 0.90),
+    ]
+    let inserted = state.applyChatRedactionResult(AnnotateChatRedactionResult(regions: regions))
+    XCTAssertEqual(inserted, 3)
+    XCTAssertEqual(state.selectedTool, .selection)
+    XCTAssertTrue(
+      state.selectedAnnotationIds.isEmpty,
+      "Auto-applied chat redactions must not start multi-selected so clicking one block deletes only that block"
+    )
+
+    // User selects their own avatar block and deletes only that one block.
+    let ownAvatarBlock = try XCTUnwrap(state.annotations.first(where: { $0.bounds.minX > 300 }))
+    state.setSelectedAnnotationIds([ownAvatarBlock.id])
+    state.deleteSelectedAnnotation()
+
+    XCTAssertEqual(state.annotations.count, 2, "Deleting one selected redaction block must preserve all other blocks")
+    XCTAssertFalse(state.annotations.contains(where: { $0.id == ownAvatarBlock.id }))
+  }
+
+  func testDetectInlineConversationNames_coversMentionsSystemNoticesQuotesAndKnownNicknames() {
+    let pane = CGRect(x: 0, y: 0, width: 420, height: 600)
+    let size = CGSize(width: 420, height: 600)
+    let lines: [AnnotateChatRedactionService.OCRLine] = [
+      .init(text: "@向阳乔木 下午三点一起评审", topLeftBounds: CGRect(x: 70, y: 100, width: 220, height: 18), confidence: 0.96),
+      .init(text: "张三撤回了一条消息", topLeftBounds: CGRect(x: 130, y: 150, width: 160, height: 16), confidence: 0.95),
+      .init(text: "你拍了拍\"李四\"的肩膀", topLeftBounds: CGRect(x: 120, y: 190, width: 180, height: 16), confidence: 0.95),
+      .init(text: "王明：昨天那个方案已经发你了", topLeftBounds: CGRect(x: 70, y: 240, width: 240, height: 18), confidence: 0.94),
+      .init(text: "刚才问过刘聪，他也同意这个设计", topLeftBounds: CGRect(x: 70, y: 290, width: 260, height: 18), confidence: 0.94),
+      .init(text: "提示：明天准时上线", topLeftBounds: CGRect(x: 70, y: 340, width: 180, height: 18), confidence: 0.94),
+      .init(text: "昨天 00:07", topLeftBounds: CGRect(x: 170, y: 390, width: 80, height: 16), confidence: 0.99),
+    ]
+
+    let matches = AnnotateChatRedactionService.detectInlineConversationNames(
+      ocrLines: lines,
+      claimedLineIndices: [],
+      knownNicknames: ["刘聪 NLP"],
+      chatPane: pane,
+      imageSize: size
+    )
+
+    // Expect hits on: @向阳乔木, 张三, 李四, 王明, 刘聪 — and NO hit on `提示：明天准时上线` or `昨天 00:07`.
+    XCTAssertTrue(matches.contains { abs($0.rect.minY - 100) < 2 && $0.rect.width < 120 }, "@mention should be redacted as a sub-range")
+    XCTAssertTrue(matches.contains { abs($0.rect.minY - 150) < 2 }, "Recalled message sender name should be redacted")
+    XCTAssertTrue(matches.contains { abs($0.rect.minY - 190) < 2 }, "Poked target name should be redacted")
+    XCTAssertTrue(matches.contains { abs($0.rect.minY - 240) < 2 && $0.rect.width < 100 }, "Quoted reply sender prefix should be redacted")
+    XCTAssertTrue(matches.contains { abs($0.rect.minY - 290) < 2 && $0.rect.width < 120 }, "Known sender nickname recurrence should be redacted")
+    XCTAssertFalse(matches.contains { abs($0.rect.minY - 340) < 2 }, "Generic label prefix '提示：' must not be redacted")
+    XCTAssertFalse(matches.contains { abs($0.rect.minY - 390) < 2 }, "Timestamp must never be redacted")
+  }
 }

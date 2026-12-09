@@ -375,6 +375,10 @@ final class AnnotateState: ObservableObject {
     }
   }
   var onToolActivated: ((AnnotationToolType) -> Void)?
+  /// Fired when the user double-clicks inside the canvas while in Selection mode
+  /// (and not on a text/translation annotation or resize handle). Used by Capture Markup
+  /// for Snipaste-style double-click copy & close.
+  var onSelectionCanvasDoubleClick: (() -> Void)?
   @Published var strokeWidth: CGFloat = 3
   @Published var strokeColor: Color = .red
   @Published var fillColor: Color = .clear
@@ -2952,7 +2956,7 @@ final class AnnotateState: ObservableObject {
     }
 
     annotations.append(contentsOf: newAnnotations)
-    setSelectedAnnotationIds(Set(newAnnotations.map(\.id)))
+    setSelectedAnnotationIds([])
     selectedTool = .selection
     finishTextEditing()
     return newAnnotations.count
@@ -3189,15 +3193,22 @@ final class AnnotateState: ObservableObject {
 
   /// Load image and adjust logical size for the density recorded in the file itself.
   static func loadImageWithCorrectScale(from url: URL) -> NSImage? {
-    guard let image = SandboxFileAccessManager.shared.withScopedAccess(to: url, {
-      NSImage(contentsOf: url)
+    guard let data = SandboxFileAccessManager.shared.withScopedAccess(to: url, {
+      try? Data(contentsOf: url)
     }) else { return nil }
+    return loadImageWithCorrectScale(from: data)
+  }
+
+  /// Decodes an image from already-read file bytes and applies its DPI density metadata
+  /// without re-reading the file from disk.
+  static func loadImageWithCorrectScale(from data: Data) -> NSImage? {
+    guard let image = NSImage(data: data) else { return nil }
 
     // Prefer the file's own DPI metadata (Rockshot writes scale × 72 DPI on save) so
     // native-density (1×) captures keep their authored logical size on any display
     // arrangement. Files without usable DPI (e.g. WebP) fall back to the legacy
     // main-screen heuristic.
-    let scaleFactor = fileDensityScaleFactor(from: url)
+    let scaleFactor = fileDensityScaleFactor(from: data)
       ?? NSScreen.main?.backingScaleFactor ?? 2.0
     if let normalizedSize = normalizedRetinaLogicalSizeIfNeeded(for: image, scaleFactor: scaleFactor) {
       image.size = normalizedSize
@@ -3211,17 +3222,26 @@ final class AnnotateState: ObservableObject {
   /// callers apply a fallback heuristic.
   static func fileDensityScaleFactor(from url: URL) -> CGFloat? {
     SandboxFileAccessManager.shared.withScopedAccess(to: url) {
-      guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-            let dpiWidth = (properties[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue,
-            let dpiHeight = (properties[kCGImagePropertyDPIHeight] as? NSNumber)?.doubleValue,
-            dpiWidth > 0, dpiHeight > 0 else {
-        return nil
-      }
-      let scale = max(dpiWidth, dpiHeight) / 72.0
-      guard scale.isFinite, scale > 0 else { return nil }
-      return CGFloat(scale)
+      guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+      return densityScaleFactor(from: source)
     }
+  }
+
+  static func fileDensityScaleFactor(from data: Data) -> CGFloat? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+    return densityScaleFactor(from: source)
+  }
+
+  private static func densityScaleFactor(from source: CGImageSource) -> CGFloat? {
+    guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+          let dpiWidth = (properties[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue,
+          let dpiHeight = (properties[kCGImagePropertyDPIHeight] as? NSNumber)?.doubleValue,
+          dpiWidth > 0, dpiHeight > 0 else {
+      return nil
+    }
+    let scale = max(dpiWidth, dpiHeight) / 72.0
+    guard scale.isFinite, scale > 0 else { return nil }
+    return CGFloat(scale)
   }
 
   /// Exposed (internal) for unit-testing the density-normalization branches.

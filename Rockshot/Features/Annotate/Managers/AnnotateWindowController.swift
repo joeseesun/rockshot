@@ -71,9 +71,11 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
     self.sourceFileAccess = fileAccessManager.beginAccessingURL(item.url)
 
     if let sessionData = sessionData {
-      // Restore from cache: decompress original image + editable annotations
-      let image = NSImage(data: sessionData.originalImageData)
+      // Restore from cache: reuse predecoded image when available, otherwise decompress original image
+      let image = sessionData.predecodedSourceImage
         .map({ img in Self.restoredSessionImage(img, sourceLogicalSize: sessionData.sourceLogicalSize) })
+        ?? NSImage(data: sessionData.originalImageData)
+          .map({ img in Self.restoredSessionImage(img, sourceLogicalSize: sessionData.sourceLogicalSize) })
         ?? item.thumbnail
       self.originalImageData = sessionData.originalImageData
       self.state = AnnotateState(
@@ -107,9 +109,10 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
       }
       self.state.includesTranslationsInExport = !sessionData.excludesTranslationsFromExport
     } else {
-      // First open: load image from disk and capture raw file bytes (fast, no re-encoding)
-      let image = Self.loadImageWithCorrectScale(from: item.url) ?? item.thumbnail
-      self.originalImageData = Self.readFileData(from: item.url)
+      // First open: read file bytes once and decode from memory (no double disk read)
+      let fileData = Self.readFileData(from: item.url)
+      let image = fileData.flatMap(AnnotateState.loadImageWithCorrectScale(from:)) ?? item.thumbnail
+      self.originalImageData = fileData
       self.state = AnnotateState(image: image, url: item.url, quickAccessItemId: item.id, cloudURL: item.cloudURL, cloudKey: item.cloudKey, isCloudStale: item.isCloudStale)
     }
 
@@ -188,8 +191,10 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
     self.sourceFileAccess = SandboxFileAccessManager.shared.beginAccessingURL(url)
 
     if let sessionData {
-      let image = NSImage(data: sessionData.originalImageData)
+      let image = sessionData.predecodedSourceImage
         .map({ img in Self.restoredSessionImage(img, sourceLogicalSize: sessionData.sourceLogicalSize) })
+        ?? NSImage(data: sessionData.originalImageData)
+          .map({ img in Self.restoredSessionImage(img, sourceLogicalSize: sessionData.sourceLogicalSize) })
         ?? Self.loadImageWithCorrectScale(from: url)
         ?? NSImage(size: NSSize(width: 400, height: 300))
       self.originalImageData = sessionData.originalImageData
@@ -220,9 +225,10 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
       }
       self.state.includesTranslationsInExport = !sessionData.excludesTranslationsFromExport
     } else {
-      let image = Self.loadImageWithCorrectScale(from: url)
+      let fileData = Self.readFileData(from: url)
+      let image = fileData.flatMap(AnnotateState.loadImageWithCorrectScale(from:))
         ?? NSImage(size: NSSize(width: 400, height: 300))
-      self.originalImageData = Self.readFileData(from: url)
+      self.originalImageData = fileData
       self.state = AnnotateState(image: image, url: url)
     }
 
@@ -886,7 +892,7 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
     guard let window = self.window else { return }
     savedWindowFrame = window.frame
     window.orderOut(nil) // Hide without closing
-    print("[AnnotateDrag] Window hidden for drag session")
+    DiagnosticLogger.shared.log(.debug, .annotate, "Annotate window hidden for drag session")
   }
 
   private func handleDragEnded(success: Bool) {
@@ -902,15 +908,15 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
       if let itemId = quickAccessItemId {
         QuickAccessManager.shared.dismissCard(id: itemId)
       }
-      print("[AnnotateDrag] Drag succeeded — window + QA card dismissed")
+      DiagnosticLogger.shared.log(.debug, .annotate, "Annotate drag succeeded; window and card dismissed")
 
     case .restore(let presentation):
       restoreWindowAfterDrag(presentation: presentation)
-      if success {
-        print("[AnnotateDrag] Drag succeeded — editor preserved")
-      } else {
-        print("[AnnotateDrag] Drag cancelled — window restored")
-      }
+      DiagnosticLogger.shared.log(
+        .debug,
+        .annotate,
+        success ? "Annotate drag succeeded; editor preserved" : "Annotate drag cancelled; window restored"
+      )
     }
     savedWindowFrame = nil
   }

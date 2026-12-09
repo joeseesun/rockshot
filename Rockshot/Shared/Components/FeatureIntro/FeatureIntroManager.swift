@@ -26,7 +26,7 @@ public final class FeatureIntroManager {
     do {
       return try JSONDecoder().decode(FeatureIntroRootConfig.self, from: data)
     } catch {
-      print("Failed to decode whats_new.json: \(error)")
+      DiagnosticLogger.shared.logError(.system, error, "Failed to decode whats_new.json")
       return nil
     }
   }

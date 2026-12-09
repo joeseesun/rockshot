@@ -968,4 +968,25 @@ final class RockshotConfigurationImporterTests: XCTestCase {
   func testDefaultDocumentEnablesCLI() {
     XCTAssertTrue(RockshotConfigurationDefaultDocument.toml().contains("cli_enabled = true"))
   }
+
+  func testCloseAfterInlineCopyRoundTripsAndDefaultsTrue() {
+    XCTAssertTrue(RockshotConfigurationDefaultDocument.toml().contains("close_after_inline_copy = true"))
+
+    let defaults = UserDefaultsFactory.make()
+    defaults.set(false, forKey: PreferencesKeys.annotateCloseAfterInlineCopy)
+
+    let exported = RockshotConfigurationExporter.exportTOML(defaults: defaults)
+    XCTAssertTrue(exported.contains("close_after_inline_copy = false"), exported)
+
+    let target = UserDefaultsFactory.make()
+    let result = RockshotConfigurationImporter.importTOML(exported, defaults: target)
+    XCTAssertFalse(result.hasErrors)
+    XCTAssertEqual(target.object(forKey: PreferencesKeys.annotateCloseAfterInlineCopy) as? Bool, false)
+  }
+
+  func testUnifiedRememberLastToolDefaultsFalseAndSelectionTool() {
+    let defaultDoc = RockshotConfigurationDefaultDocument.toml()
+    XCTAssertTrue(defaultDoc.contains("remember_last_tool = false"))
+    XCTAssertTrue(defaultDoc.contains("default_tool = \"selection\""))
+  }
 }
