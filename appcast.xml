@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.9.4</title>
+      <sparkle:version>267</sparkle:version>
+      <sparkle:shortVersionString>2.9.4</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Wed, 09 Dec 2026 15:47:16 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>截图并标注效率闭环 · 微信打码覆盖对话人名与单块点删 · 启动与截后提速（v2.9.4）</h3><ul><li><strong>「截图并标注」默认选择模式 + 双击复制退出 + 轻提示</strong>：统一「记住上次使用的工具」（默认关）与「默认标注工具」（默认选择模式）；选择模式下双击截图区域零延迟复制并退出，点击复制或 <code>⌘C</code> 默认复制后自动退出（按住 <code>⌥</code> 点复制可临时保持打开），同时弹出紧凑「已复制到剪贴板」提示。</li><li><strong>微信/飞书聊天一键打码覆盖对话内人名与昵称</strong>：除头像、发送者昵称与群标题外，新增 Vision 子串级精准识别 <code>@昵称</code>、系统提示人名（撤回/拍了拍/邀请入群/修改群名）、引用回复昵称前缀、发送者昵称正文复现、对话人名实体与私聊顶栏对象名，不误伤正文与时间戳。</li><li><strong>聊天与敏感打码支持单块直选删除</strong>：打码后不再强行全选整批，单击任意单个遮盖块即可选中并按 <code>Delete</code> 单独删除（如保留自己的头像/昵称）；画布多选状态下纯单击也自动收窄为单选，<code>⌘Z</code> 仍可单步撤销整批。</li><li><strong>冷启动、截后管线与长驻内存专项提速</strong>：启动期应用签名校验移出主线程后台执行；默认预设自动应用消除重复读盘解码并异步落盘 Sidecar 与历史库；背景/流场/印章/历史缩略图与壁纸缓存全面接入内存压力自动回收，并清理视频导出逐帧调试输出。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.9.4/Rockshot-v2.9.4.dmg"
+        sparkle:edSignature="3zdQx+55BGnPLj1bmiND/b7Qb/wc8tgp4l/BfqxXXBkzpHC9MzcA1du9ftzh23LpSm+Rxn/DCH/FLCaKEa90CA=="
+        length="92518192"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.9.4/Rockshot-266-to-267.delta"
+          sparkle:deltaFrom="266"
+          length="23696638"
+          type="application/octet-stream"
+          sparkle:edSignature="wiqkb7m17L6FiLagFzoHaEMDGi/YAloCuXfcBzgZxcSC2+TuCgkut0LEDz28eiiIsGmANm9l+KtsvJuLD6LRBw=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.9.3</title>
       <sparkle:version>266</sparkle:version>
       <sparkle:shortVersionString>2.9.3</sparkle:shortVersionString>
