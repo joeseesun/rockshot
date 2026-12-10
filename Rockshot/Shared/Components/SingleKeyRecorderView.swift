@@ -84,26 +84,35 @@ struct SingleKeyRecorderView: View {
           .foregroundColor(.orange)
       }
 
-      Button {
-        startRecording()
-      } label: {
-        if isRecording {
-          KeyCapRecordingView(minWidth: 72)
-        } else if let key = shortcut {
-          KeyCapView(symbol: String(key).uppercased())
-        } else {
-          KeyCapPlaceholderView(title: L10n.PreferencesShortcuts.setKey, minWidth: 72)
+      HStack(spacing: 6) {
+        Button {
+          startRecording()
+        } label: {
+          if isRecording {
+            KeyCapRecordingView(minWidth: 72)
+          } else if let key = shortcut {
+            KeyCapView(symbol: String(key).uppercased())
+          } else {
+            KeyCapPlaceholderView(title: ShortcutClearL10n.unsetPlaceholder, minWidth: 72)
+          }
         }
+        .buttonStyle(ShortcutButtonStyle(isRecording: isRecording))
+        .shortcutValidationHighlight(issue: validationIssue, onSwap: onSwap)
+        .disabled(!isEnabled)
+        .tip(isEnabled ? ShortcutClearL10n.clickToRecordTip : L10n.ShortcutRecorder.turnOnToEdit)
+
+        ShortcutClearInlineButton(
+          isVisible: shortcut != nil && !isRecording && isEnabled,
+          action: clearShortcut
+        )
       }
-      .buttonStyle(ShortcutButtonStyle(isRecording: isRecording))
-      .shortcutValidationHighlight(issue: validationIssue, onSwap: onSwap)
-      .disabled(!isEnabled)
-      .tip(isEnabled ? L10n.ShortcutRecorder.clickToRecord : L10n.ShortcutRecorder.turnOnToEdit)
 
       ShortcutOptionsMenuButton(
         isEnabled: $isEnabled,
+        canClear: shortcut != nil,
         isDefault: shortcut == defaultShortcut,
         isBusy: isRecording,
+        onClear: clearShortcut,
         onReset: resetToDefault
       )
     }
@@ -122,6 +131,13 @@ struct SingleKeyRecorderView: View {
     }
   }
 
+  private func clearShortcut() {
+    guard shortcut != nil else { return }
+    if onChanged(nil) {
+      shortcut = nil
+    }
+  }
+
   private func startRecording() {
     guard !isRecording, isEnabled else { return }
     isRecording = true
@@ -137,7 +153,9 @@ struct SingleKeyRecorderView: View {
 
       // Backspace/Delete clears only the shortcut value. The row toggle is independent.
       if isClearShortcutEvent(event) {
-        _ = onChanged(nil)
+        if onChanged(nil) {
+          shortcut = nil
+        }
         stopRecording()
         return nil
       }
@@ -145,7 +163,9 @@ struct SingleKeyRecorderView: View {
       // Get character (lowercase for consistency)
       if let char = event.charactersIgnoringModifiers?.lowercased().first,
          char.isLetter || char.isNumber || char.isPunctuation || char.isSymbol {
-        _ = onChanged(char)
+        if onChanged(char) {
+          shortcut = char
+        }
         stopRecording()
         return nil
       }

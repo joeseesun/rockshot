@@ -1711,12 +1711,20 @@ private struct CaptureOverlayShortcutRecorderRow: View {
 
       Spacer()
 
-      shortcutRecorderButton
+      HStack(spacing: 6) {
+        shortcutRecorderButton
+        ShortcutClearInlineButton(
+          isVisible: shortcut != nil && !isRecording && isEnabled.wrappedValue,
+          action: clearShortcut
+        )
+      }
 
       ShortcutOptionsMenuButton(
         isEnabled: isEnabled,
+        canClear: shortcut != nil,
         isDefault: shortcut == defaultShortcut,
         isBusy: isRecording,
+        onClear: clearShortcut,
         onReset: resetToDefault
       )
     }
@@ -1740,13 +1748,13 @@ private struct CaptureOverlayShortcutRecorderRow: View {
         } else if let shortcut {
           KeyCapGroupView(parts: shortcut.displayParts)
         } else {
-          KeyCapPlaceholderView(title: L10n.PreferencesShortcuts.setKey, minWidth: 72)
+          KeyCapPlaceholderView(title: ShortcutClearL10n.unsetPlaceholder, minWidth: 72)
         }
     }
     .buttonStyle(ShortcutKeycapButtonStyle(isRecording: isRecording))
     .shortcutValidationHighlight(issue: validationIssue)
     .disabled(!isEnabled.wrappedValue)
-    .tip(isEnabled.wrappedValue ? L10n.ShortcutRecorder.clickToRecord : L10n.ShortcutRecorder.turnOnToEdit)
+    .tip(isEnabled.wrappedValue ? ShortcutClearL10n.clickToRecordTip : L10n.ShortcutRecorder.turnOnToEdit)
   }
 
   private var rowOpacity: Double {
@@ -1756,6 +1764,13 @@ private struct CaptureOverlayShortcutRecorderRow: View {
   private func resetToDefault() {
     if onShortcutChanged(defaultShortcut) {
       shortcut = defaultShortcut
+    }
+  }
+
+  private func clearShortcut() {
+    guard shortcut != nil else { return }
+    if onShortcutChanged(nil) {
+      shortcut = nil
     }
   }
 

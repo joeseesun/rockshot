@@ -676,6 +676,155 @@ final class InlineAreaAnnotateSessionTests: XCTestCase {
   }
 
   @MainActor
+  func testDrawingCanvasInlineDoubleClickConfirmsWithActiveDragTool() throws {
+    let state = AnnotateState()
+    state.sourceImage = NSImage(size: CGSize(width: 400, height: 300))
+    state.selectedTool = .arrow
+    var confirmCount = 0
+    state.onSelectionCanvasDoubleClick = { confirmCount += 1 }
+
+    let canvas = DrawingCanvasNSView(state: state, acceptsFirstMouse: true)
+    canvas.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+    canvas.displayScale = 1
+    canvas.canvasBounds = CGRect(x: 0, y: 0, width: 400, height: 300)
+
+    let point = CGPoint(x: 180, y: 150)
+    canvas.mouseDown(with: try makeMouseEvent(type: .leftMouseDown, location: point, clickCount: 1, timestamp: 10.0))
+    canvas.mouseUp(with: try makeMouseEvent(type: .leftMouseUp, location: point, clickCount: 1, timestamp: 10.04))
+    canvas.mouseDown(with: try makeMouseEvent(type: .leftMouseDown, location: point, clickCount: 2, timestamp: 10.12))
+    canvas.mouseUp(with: try makeMouseEvent(type: .leftMouseUp, location: point, clickCount: 2, timestamp: 10.16))
+
+    XCTAssertEqual(confirmCount, 1)
+    XCTAssertTrue(state.annotations.isEmpty)
+  }
+
+  @MainActor
+  func testDrawingCanvasInlineDoubleClickWithCounterRollsBackTransientClickAndConfirms() throws {
+    let state = AnnotateState()
+    state.sourceImage = NSImage(size: CGSize(width: 400, height: 300))
+    state.selectedTool = .counter
+    var confirmCount = 0
+    state.onSelectionCanvasDoubleClick = { confirmCount += 1 }
+
+    let canvas = DrawingCanvasNSView(state: state, acceptsFirstMouse: true)
+    canvas.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+    canvas.displayScale = 1
+    canvas.canvasBounds = CGRect(x: 0, y: 0, width: 400, height: 300)
+
+    let point = CGPoint(x: 180, y: 150)
+    canvas.mouseDown(with: try makeMouseEvent(type: .leftMouseDown, location: point, clickCount: 1, timestamp: 20.0))
+    canvas.mouseUp(with: try makeMouseEvent(type: .leftMouseUp, location: point, clickCount: 1, timestamp: 20.04))
+    XCTAssertEqual(state.annotations.count, 1)
+
+    canvas.mouseDown(with: try makeMouseEvent(type: .leftMouseDown, location: point, clickCount: 2, timestamp: 20.12))
+    canvas.mouseUp(with: try makeMouseEvent(type: .leftMouseUp, location: point, clickCount: 2, timestamp: 20.16))
+
+    XCTAssertEqual(confirmCount, 1)
+    XCTAssertTrue(state.annotations.isEmpty)
+  }
+
+  @MainActor
+  func testDrawingCanvasInlineRapidClicksAtDifferentPointsWithCounterDoNotConfirm() throws {
+    let state = AnnotateState()
+    state.sourceImage = NSImage(size: CGSize(width: 400, height: 300))
+    state.selectedTool = .counter
+    var confirmCount = 0
+    state.onSelectionCanvasDoubleClick = { confirmCount += 1 }
+
+    let canvas = DrawingCanvasNSView(state: state, acceptsFirstMouse: true)
+    canvas.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+    canvas.displayScale = 1
+    canvas.canvasBounds = CGRect(x: 0, y: 0, width: 400, height: 300)
+
+    let p1 = CGPoint(x: 100, y: 100)
+    let p2 = CGPoint(x: 240, y: 190)
+    canvas.mouseDown(with: try makeMouseEvent(type: .leftMouseDown, location: p1, clickCount: 1, timestamp: 30.0))
+    canvas.mouseUp(with: try makeMouseEvent(type: .leftMouseUp, location: p1, clickCount: 1, timestamp: 30.03))
+    canvas.mouseDown(with: try makeMouseEvent(type: .leftMouseDown, location: p2, clickCount: 2, timestamp: 30.12))
+    canvas.mouseUp(with: try makeMouseEvent(type: .leftMouseUp, location: p2, clickCount: 2, timestamp: 30.15))
+
+    XCTAssertEqual(confirmCount, 0)
+    XCTAssertEqual(state.annotations.count, 2)
+  }
+
+  @MainActor
+  func testDrawingCanvasInlineDoubleClickWithTextToolRollsBackEmptyTextAndConfirms() async throws {
+    let state = AnnotateState()
+    state.sourceImage = NSImage(size: CGSize(width: 400, height: 300))
+    state.selectedTool = .text
+    var confirmCount = 0
+    state.onSelectionCanvasDoubleClick = { confirmCount += 1 }
+
+    let canvas = DrawingCanvasNSView(state: state, acceptsFirstMouse: true)
+    canvas.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+    canvas.displayScale = 1
+    canvas.canvasBounds = CGRect(x: 0, y: 0, width: 400, height: 300)
+
+    let point = CGPoint(x: 160, y: 140)
+    canvas.mouseDown(with: try makeMouseEvent(type: .leftMouseDown, location: point, clickCount: 1, timestamp: 40.0))
+    canvas.mouseUp(with: try makeMouseEvent(type: .leftMouseUp, location: point, clickCount: 1, timestamp: 40.03))
+    await Task.yield()
+    await Task.yield()
+    XCTAssertNotNil(state.editingTextAnnotationId)
+
+    canvas.mouseDown(with: try makeMouseEvent(type: .leftMouseDown, location: point, clickCount: 2, timestamp: 40.12))
+    canvas.mouseUp(with: try makeMouseEvent(type: .leftMouseUp, location: point, clickCount: 2, timestamp: 40.16))
+
+    XCTAssertEqual(confirmCount, 1)
+    XCTAssertNil(state.editingTextAnnotationId)
+    XCTAssertTrue(state.annotations.isEmpty)
+  }
+
+  @MainActor
+  func testDrawingCanvasInlineDoubleClickOnExistingTextWithArrowToolEditsInsteadOfConfirming() async throws {
+    let state = AnnotateState()
+    state.sourceImage = NSImage(size: CGSize(width: 400, height: 300))
+    let existingText = AnnotationItem(
+      type: .text("Hello"),
+      bounds: CGRect(x: 120, y: 120, width: 100, height: 36),
+      properties: AnnotationProperties()
+    )
+    state.annotations = [existingText]
+    state.selectedTool = .arrow
+    var confirmCount = 0
+    state.onSelectionCanvasDoubleClick = { confirmCount += 1 }
+
+    let canvas = DrawingCanvasNSView(state: state, acceptsFirstMouse: true)
+    canvas.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+    canvas.displayScale = 1
+    canvas.canvasBounds = CGRect(x: 0, y: 0, width: 400, height: 300)
+
+    let hitPoint = CGPoint(x: 160, y: 138)
+    canvas.mouseDown(with: try makeMouseEvent(type: .leftMouseDown, location: hitPoint, clickCount: 2, timestamp: 50.12))
+    await Task.yield()
+    await Task.yield()
+
+    XCTAssertEqual(confirmCount, 0)
+    XCTAssertEqual(state.editingTextAnnotationId, existingText.id)
+  }
+
+  private func makeMouseEvent(
+    type: NSEvent.EventType,
+    location: CGPoint,
+    clickCount: Int,
+    timestamp: TimeInterval
+  ) throws -> NSEvent {
+    try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: type,
+        location: location,
+        modifierFlags: [],
+        timestamp: timestamp,
+        windowNumber: 0,
+        context: nil,
+        eventNumber: 0,
+        clickCount: clickCount,
+        pressure: type == .leftMouseDown ? 1.0 : 0.0
+      )
+    )
+  }
+
+  @MainActor
   private func makeSelectionSession(
     defaults: UserDefaults? = nil,
     onComplete: @escaping (CaptureResult) -> Void = { _ in }

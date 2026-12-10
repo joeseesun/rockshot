@@ -368,6 +368,47 @@ final class DrawingCanvasNSView: NSView {
   private var autoSelectedAnnotationId: UUID?
   private var drawingCounterValue: Int?
 
+  /// Captures a stationary first click inside Capture Markup so a same-point double-click
+  /// confirms & copies consistently across all drawing tools, rolling back any transient
+  /// single-click item (e.g. counter/stamp/magnifier/measure/pencil dot/empty text) first.
+  private struct InlineFirstClickCandidate {
+    let displayPoint: CGPoint
+    let timestamp: TimeInterval
+    let tool: AnnotationToolType
+    let preAnnotationIDs: Set<UUID>
+  }
+
+  private struct InlineFirstClickRecord {
+    let displayPoint: CGPoint
+    let timestamp: TimeInterval
+    let tool: AnnotationToolType
+    let createdAnnotationIDs: Set<UUID>
+    let didPushUndoSnapshot: Bool
+    let wasTextCreation: Bool
+  }
+
+  private static let inlineDoubleClickMaxDrift: CGFloat = 6.0
+  private var inlineFirstClickCandidate: InlineFirstClickCandidate?
+  private var inlineFirstClickRecord: InlineFirstClickRecord?
+  private var inlineTextCreationGeneration: UInt64 = 0
+
+  static func supportsInlineDoubleClickConfirm(tool: AnnotationToolType) -> Bool {
+    switch tool {
+    case .crop, .cutOut, .mockup:
+      return false
+    default:
+      return true
+    }
+  }
+
+  static func isInlineDoubleClickWithinDrift(
+    from firstPoint: CGPoint,
+    to secondPoint: CGPoint,
+    maxDrift: CGFloat = inlineDoubleClickMaxDrift
+  ) -> Bool {
+    hypot(secondPoint.x - firstPoint.x, secondPoint.y - firstPoint.y) <= maxDrift
+  }
+
   /// A drawing-tool press: its routing and how far the pointer has moved.
   private struct DrawingToolGesture {
     let intent: DrawingToolPressIntent
@@ -1366,8 +1407,24 @@ final class DrawingCanvasNSView: NSView {
       let displayPoint = convert(event.locationInWindow, from: nil)
       let imagePoint = interactionPoint(from: displayPoint)
       if event.clickCount == 2,
+         let onDoubleClick = state.onSelectionCanvasDoubleClick,
+         let recent = inlineFirstClickRecord,
+         recent.wasTextCreation,
+         recent.createdAnnotationIDs.contains(editingTextId),
+         Self.isInlineDoubleClickWithinDrift(from: recent.displayPoint, to: displayPoint),
+         (event.timestamp - recent.timestamp) <= max(NSEvent.doubleClickInterval, 0.5),
+         let editingAnnotation = state.annotations.first(where: { $0.id == editingTextId }),
+         case .text(let currentText) = editingAnnotation.type,
+         currentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        rollbackTransientInlineFirstClickIfNeeded()
+        invalidateDrawing()
+        onDoubleClick()
+        return
+      }
+      if event.clickCount == 2,
          let hit = hitTestAnnotation(at: imagePoint),
          hit.id == editingTextId {
+        inlineFirstClickRecord = nil
         state.selectedAnnotationId = editingTextId
         state.beginTextEditing(id: editingTextId, recordsUndo: false)
         invalidateDrawing()
@@ -1377,6 +1434,18 @@ final class DrawingCanvasNSView: NSView {
       // (which synchronously clears `editingTextAnnotationId` in `textDidEndEditing`), so the
       // committed text stays selected in move/scale/rotate mode instead of falling through to `.draw`.
       state.commitTextEditing(selectsCommittedText: true)
+      if event.clickCount == 1, state.onSelectionCanvasDoubleClick != nil {
+        inlineFirstClickRecord = InlineFirstClickRecord(
+          displayPoint: displayPoint,
+          timestamp: event.timestamp,
+          tool: state.selectedTool,
+          createdAnnotationIDs: [],
+          didPushUndoSnapshot: false,
+          wasTextCreation: false
+        )
+      } else {
+        inlineFirstClickRecord = nil
+      }
       invalidateDrawing()
       return
     }
@@ -1390,6 +1459,23 @@ final class DrawingCanvasNSView: NSView {
     outsideRawDragStart = startedOutside ? rawImagePoint : nil
     outsideClampedDragEnteredCanvas = !startedOutside
     let imagePoint = interactionPoint(from: displayPoint)
+    if event.clickCount == 1 {
+      inlineFirstClickRecord = nil
+      if state.onSelectionCanvasDoubleClick != nil,
+         !startedOutside,
+         Self.supportsInlineDoubleClickConfirm(tool: state.selectedTool) {
+        inlineFirstClickCandidate = InlineFirstClickCandidate(
+          displayPoint: displayPoint,
+          timestamp: event.timestamp,
+          tool: state.selectedTool,
+          preAnnotationIDs: Set(state.annotations.map(\.id))
+        )
+      } else {
+        inlineFirstClickCandidate = nil
+      }
+    } else {
+      inlineFirstClickCandidate = nil
+    }
     // Translate Area owns the press: the drag picks the area, nothing else reacts.
     if state.updateTranslateAreaDrag(from: imagePoint, to: imagePoint) {
       return
@@ -1404,21 +1490,27 @@ final class DrawingCanvasNSView: NSView {
     autoSelectedAnnotationId = nil
     drawingToolGesture = nil
 
+    let transientFirstClickIDs = inlineFirstClickRecord?.createdAnnotationIDs ?? []
+
     // Double-clicking the rotation handle straightens the item.
     if event.clickCount == 2,
        !Self.drawingToolOptionDraws(tool: state.selectedTool, optionHeld: event.modifierFlags.contains(.option)),
        let selectedId = state.selectedAnnotationId,
+       !transientFirstClickIDs.contains(selectedId),
        let annotation = state.annotations.first(where: { $0.id == selectedId }),
        hitTestHandle(at: displayPoint, for: annotation, in: .canvas) == .rotation {
+      inlineFirstClickRecord = nil
       state.updateAnnotationProperties(id: selectedId, rotationDegrees: 0, recordsUndo: true)
       invalidateDrawing()
       return
     }
 
-    // Handle double-click on text annotations to enter edit mode
+    // Handle double-click on existing text/translation annotations to enter edit mode.
     if event.clickCount == 2 {
       if let annotation = hitTestAnnotation(at: imagePoint),
+         !transientFirstClickIDs.contains(annotation.id),
          case .text = annotation.type {
+        inlineFirstClickRecord = nil
         Task { @MainActor in
           state.selectedAnnotationId = annotation.id
           state.beginTextEditing(id: annotation.id)
@@ -1427,7 +1519,9 @@ final class DrawingCanvasNSView: NSView {
         return
       }
       if let annotation = hitTestAnnotation(at: imagePoint),
+         !transientFirstClickIDs.contains(annotation.id),
          case .translation = annotation.type {
+        inlineFirstClickRecord = nil
         Task { @MainActor in
           state.setSelectedAnnotationIds([annotation.id])
           state.translationEditorID = annotation.id
@@ -1452,10 +1546,12 @@ final class DrawingCanvasNSView: NSView {
     // handle, so a new stroke can start exactly at an endpoint.
     if !Self.drawingToolOptionDraws(tool: state.selectedTool, optionHeld: event.modifierFlags.contains(.option)),
        let selectedId = state.selectedAnnotationId,
+       !(event.clickCount == 2 && transientFirstClickIDs.contains(selectedId)),
        let annotation = state.annotations.first(where: { $0.id == selectedId }),
        annotation.supportsResize,
        canResizeAnnotation(annotation) {
       if let handle = hitTestHandle(at: displayPoint, for: annotation, in: .canvas) {
+        inlineFirstClickRecord = nil
         isResizingAnnotation = true
         resizingAnnotationId = selectedId
         activeResizeHandle = handle
@@ -1475,16 +1571,28 @@ final class DrawingCanvasNSView: NSView {
       }
     }
 
-    // Snipaste-style quick confirm: double-clicking the canvas in Selection mode
-    // (not on a text/translation box or resize handle) triggers Capture Markup copy & exit.
+    // Snipaste-style quick confirm: double-clicking the canvas in Capture Markup
+    // (consistent across Selection and active drawing tools, while preserving
+    // double-click on existing text/translation boxes and resize/rotation handles)
+    // rolls back any transient single-click item created by click #1, then copies & exits.
     if event.clickCount == 2,
        !startedOutside,
-       state.selectedTool == .selection,
+       Self.supportsInlineDoubleClickConfirm(tool: state.selectedTool),
        let onDoubleClick = state.onSelectionCanvasDoubleClick {
-      state.isCanvasPointerActive = false
-      state.endCanvasGesture()
-      onDoubleClick()
-      return
+      let withinDriftAndWindow: Bool = {
+        guard let recent = inlineFirstClickRecord else { return true }
+        return Self.isInlineDoubleClickWithinDrift(from: recent.displayPoint, to: displayPoint)
+          && (event.timestamp - recent.timestamp) <= max(NSEvent.doubleClickInterval, 0.5)
+      }()
+      if withinDriftAndWindow {
+        rollbackTransientInlineFirstClickIfNeeded()
+        state.isCanvasPointerActive = false
+        state.endCanvasGesture()
+        invalidateDrawing()
+        onDoubleClick()
+        return
+      }
+      inlineFirstClickRecord = nil
     }
 
     // Handle crop tool
@@ -1579,9 +1687,26 @@ final class DrawingCanvasNSView: NSView {
     case .text:
       // Only create new text annotation when not already editing one
       // (if we were editing, commitTextEditing() above already handled it)
-      Task { @MainActor in
-        state.saveState()
-        createTextAnnotation(at: imagePoint)
+      let expectedGeneration = inlineTextCreationGeneration
+      let firstClickCandidate = inlineFirstClickCandidate
+      inlineFirstClickCandidate = nil
+      Task { @MainActor [weak self] in
+        guard let self, self.inlineTextCreationGeneration == expectedGeneration else { return }
+        let beforeIDs = Set(self.state.annotations.map(\.id))
+        self.state.saveState()
+        self.createTextAnnotation(at: imagePoint)
+        let afterIDs = Set(self.state.annotations.map(\.id))
+        let createdIDs = afterIDs.subtracting(beforeIDs)
+        if let firstClickCandidate, !createdIDs.isEmpty {
+          self.inlineFirstClickRecord = InlineFirstClickRecord(
+            displayPoint: firstClickCandidate.displayPoint,
+            timestamp: firstClickCandidate.timestamp,
+            tool: firstClickCandidate.tool,
+            createdAnnotationIDs: createdIDs,
+            didPushUndoSnapshot: true,
+            wasTextCreation: true
+          )
+        }
       }
       resetDrawingInteraction()
     default:
@@ -2140,7 +2265,31 @@ final class DrawingCanvasNSView: NSView {
     // bounds the drag used.
     let displayPoint = convert(event.locationInWindow, from: nil)
     let imagePoint = interactionPoint(from: displayPoint)
+    let firstClickCandidate = inlineFirstClickCandidate
+    inlineFirstClickCandidate = nil
     defer {
+      if let candidate = firstClickCandidate {
+        let releaseDrift = hypot(
+          displayPoint.x - candidate.displayPoint.x,
+          displayPoint.y - candidate.displayPoint.y
+        )
+        let movedDuringGesture = gestureDidMutate
+          || drawingDragDistance >= Self.inlineDoubleClickMaxDrift
+          || releaseDrift > Self.inlineDoubleClickMaxDrift
+        if !movedDuringGesture {
+          let createdIDs = Set(state.annotations.map(\.id)).subtracting(candidate.preAnnotationIDs)
+          inlineFirstClickRecord = InlineFirstClickRecord(
+            displayPoint: candidate.displayPoint,
+            timestamp: candidate.timestamp,
+            tool: candidate.tool,
+            createdAnnotationIDs: createdIDs,
+            didPushUndoSnapshot: !createdIDs.isEmpty,
+            wasTextCreation: false
+          )
+        } else {
+          inlineFirstClickRecord = nil
+        }
+      }
       state.endCanvasGesture()
       state.isCanvasPointerActive = false
     }
@@ -2537,6 +2686,25 @@ final class DrawingCanvasNSView: NSView {
     drawingCounterValue = nil
     snappedHighlightSegments = []
     clearGestureState()
+  }
+
+  private func rollbackTransientInlineFirstClickIfNeeded() {
+    inlineTextCreationGeneration &+= 1
+    guard let recent = inlineFirstClickRecord else { return }
+    inlineFirstClickRecord = nil
+    guard !recent.createdAnnotationIDs.isEmpty else { return }
+    let stillPresent = recent.createdAnnotationIDs.contains { id in
+      state.annotations.contains(where: { $0.id == id })
+    }
+    guard stillPresent else { return }
+    if recent.wasTextCreation {
+      state.finishTextEditing()
+    }
+    if recent.didPushUndoSnapshot {
+      state.undo()
+    } else {
+      state.annotations.removeAll { recent.createdAnnotationIDs.contains($0.id) }
+    }
   }
 
   /// Drops gesture-local copies. Called when any gesture ends so the next

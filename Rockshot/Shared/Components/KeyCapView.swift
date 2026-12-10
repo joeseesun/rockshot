@@ -116,7 +116,7 @@ struct KeyCapRecordingView: View {
         .frame(width: 7, height: 7)
         .opacity(isPulsing ? 0.25 : 1)
 
-      Text(L10n.ShortcutRecorder.pressKeys)
+      Text(ShortcutClearL10n.pressKeysHint)
         .font(.system(size: 13, weight: .semibold, design: .rounded))
         .foregroundStyle(LiquidGlassTokens.inkOnAccent)
         .lineLimit(1)
