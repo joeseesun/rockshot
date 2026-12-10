@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.9.5</title>
+      <sparkle:version>268</sparkle:version>
+      <sparkle:shortVersionString>2.9.5</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Thu, 10 Dec 2026 07:48:00 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>截图并标注竖排栏直达 OCR/翻译与防重叠 · 0ms 翻译卡与 ⇧⌘1 快捷键 · 自动吸附 5 项根因修复（v2.9.5）</h3><ul><li><strong>「截图并标注」竖排操作栏新增 OCR 与截图翻译 + 小选区防重叠</strong>：右侧竖排栏直接集成「识别文字」与「截图翻译」，并在小选区下自动检测与横向工具栏/属性条的碰撞区间，优先停靠至最近的无遮挡区域（保留 8pt 间距），彻底消除两栏叠加遮挡。</li><li><strong>截图翻译 0ms 即时识别卡片 + 快捷键升级为 <code>⇧⌘1</code></strong>：松手 0ms 即刻以非激活浮窗弹出「正在识别文字…」骨架卡片，OCR 完成无缝衔接多引擎译文，并根治旧版后台标注编辑窗抢焦点导致翻译卡一闪而过的问题；收纳「提取主体截图」，将默认快捷键 <code>⇧⌘1</code> 正式让渡给截图翻译（旧版 <code>⌥⇧2</code> 自动迁移）。</li><li><strong>截屏框选自动吸附窗口与 UI 元素 5 项根因修复</strong>：首帧 <code>&lt;2ms</code> 同步获取 WindowServer 窗口快照并支持异常回退；元素异步查询改串行队列 + 单调代次令牌防乱序覆写；修复异步快照到达不刷新、跨屏/移出残留高亮与仅命中元素漏吸附。</li><li><strong>选区左下角 1–2 条快捷键轻提示 &amp; 悬浮预览卡自动关闭直达</strong>：截图选区左下角轮换轻提示 1–2 条上下文快捷键（拖拽后自动退让，可在「设置 → 截图」关闭）；统一「悬浮预览卡」术语并修复「%d 秒后自动关闭」文案，同时在「截图后动作」下方补齐自动关闭开关与秒数直达入口。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.9.5/Rockshot-v2.9.5.dmg"
+        sparkle:edSignature="PPTAX348hH4Arjo+zrToleFcpT59h8eL4M2efJmOEqzyHEzONMGXiXAIrYfJdNQ2Zi1CgZaXf0w5ZDPnz46RBQ=="
+        length="92631068"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.9.5/Rockshot-267-to-268.delta"
+          sparkle:deltaFrom="267"
+          length="4718878"
+          type="application/octet-stream"
+          sparkle:edSignature="R43iCVvikk9b14r4w9esSmW2j3m2VO8MKqX7VDdwye1+VcvCQAiwoAaelkXghzlrgMJ95v3csCLclNEX9L8ICQ=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.9.4</title>
       <sparkle:version>267</sparkle:version>
       <sparkle:shortVersionString>2.9.4</sparkle:shortVersionString>
