@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.9.6</title>
+      <sparkle:version>269</sparkle:version>
+      <sparkle:shortVersionString>2.9.6</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Thu, 10 Dec 2026 08:54:00 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>截图并标注全工具一致支持双击复制退出 · 快捷键一键清空置空（v2.9.6）</h3><ul><li><strong>「截图并标注」全工具一致支持同点双击完成复制</strong>：无论当前处于选择模式还是已选中箭头、矩形、椭圆、打码、聚光灯、画笔、序号、贴纸、放大镜、测量或文字工具，在画布同点（<code>≤ 6pt</code>）双击即可直接完成截图复制并退出，无需先切回选择模式或点击完成按钮。</li><li><strong>单击落物型工具自动静默回滚</strong>：使用序号、贴纸、放大镜、测量、画笔或文字工具触发双击确认时，自动回滚第 1 下产生的临时对象保证成品图零残留；同时完整保留不同位置快速连点序号（<code>① ② ③</code>）、双击已有文字/翻译框编辑以及双击旋转/缩放手柄的原有操作。</li><li><strong>快捷键支持显性一键清空置空</strong>：所有快捷键录入行右侧新增固定槽位零抖动 <code>×</code> 清空按钮，齿轮菜单同步新增「清空快捷键」，录制态提示「按键 · ⌫ 清空」，置空后清晰显示「未设置」并彻底解绑全局热键。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.9.6/Rockshot-v2.9.6.dmg"
+        sparkle:edSignature="Kr0W5M6qtGMtkA/1SnEcIvm6YW4rjs/9kqdVbyxmUU+CVT7XdvFzEiDtykV9hphMeoknWCfsUiq1gKIruf+sCQ=="
+        length="92624648"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.9.6/Rockshot-268-to-269.delta"
+          sparkle:deltaFrom="268"
+          length="3979026"
+          type="application/octet-stream"
+          sparkle:edSignature="ykxsZyPItLosgBv7OPgesL+7s9Wv2oRT2ytmmyBalDux3DL2ZWbw4GbNRQbInzkmLdk9ATcLo3SfYH4sOvHoBw=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.9.5</title>
       <sparkle:version>268</sparkle:version>
       <sparkle:shortVersionString>2.9.5</sparkle:shortVersionString>
