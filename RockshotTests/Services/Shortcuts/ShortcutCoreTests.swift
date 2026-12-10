@@ -71,21 +71,26 @@ final class ShortcutCoreTests: XCTestCase {
   }
 
   @MainActor
-  func testOccamGlobalShortcutDefaults_keepsElevenCoreWithTranslateAndUnbindsSeventeenOptional() {
+  func testOccamGlobalShortcutDefaults_keepsTenCoreWithTranslateOnCmdShift1AndRetiresObjectCutout() {
     let coreOrder = KeyboardShortcutManager.coreGlobalKindsOrder
     let coreSet = Set(coreOrder)
     XCTAssertEqual(coreSet, [
-      .objectCutout, .ocr, .translate, .fullscreen, .area, .recording, .scrollingCapture, .areaAnnotate, .capturePin, .clipboard, .composeBento,
+      .translate, .ocr, .fullscreen, .area, .recording, .scrollingCapture, .areaAnnotate, .capturePin, .clipboard, .composeBento,
     ])
-    if let ocrIdx = coreOrder.firstIndex(of: .ocr), let translateIdx = coreOrder.firstIndex(of: .translate) {
-      XCTAssertEqual(translateIdx, ocrIdx + 1, ".translate should appear right after .ocr in coreGlobalKindsOrder")
+    XCTAssertEqual(coreOrder.first, .translate, ".translate should lead coreGlobalKindsOrder on ⌘⇧1")
+    if let translateIdx = coreOrder.firstIndex(of: .translate), let ocrIdx = coreOrder.firstIndex(of: .ocr) {
+      XCTAssertEqual(ocrIdx, translateIdx + 1, ".ocr should appear right after .translate in coreGlobalKindsOrder")
     } else {
-      XCTFail("Expected both .ocr and .translate in coreGlobalKindsOrder")
+      XCTFail("Expected both .translate and .ocr in coreGlobalKindsOrder")
     }
-    XCTAssertEqual(KeyboardShortcutManager.occamOptionalGlobalKinds.count, 17)
+    XCTAssertEqual(KeyboardShortcutManager.occamOptionalGlobalKinds.count, 18)
+    XCTAssertTrue(KeyboardShortcutManager.occamOptionalGlobalKinds.contains(.objectCutout))
     XCTAssertFalse(KeyboardShortcutManager.occamOptionalGlobalKinds.contains(.translate))
     XCTAssertTrue(coreSet.isDisjoint(with: KeyboardShortcutManager.occamOptionalGlobalKinds))
     XCTAssertEqual(KeyboardShortcutManager.defaultBinding(for: .translate), .defaultTranslate)
+    XCTAssertEqual(ShortcutConfig.defaultTranslate.keyCode, UInt32(kVK_ANSI_1))
+    XCTAssertEqual(ShortcutConfig.defaultTranslate.modifiers, UInt32(cmdKey | shiftKey))
+    XCTAssertNil(KeyboardShortcutManager.defaultBinding(for: .objectCutout))
     XCTAssertEqual(KeyboardShortcutManager.defaultBinding(for: .composeBento), .defaultComposeBento)
 
     for kind in KeyboardShortcutManager.coreGlobalKindsOrder {

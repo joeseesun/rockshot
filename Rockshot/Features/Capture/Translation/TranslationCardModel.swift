@@ -45,6 +45,8 @@ final class TranslationCardModel: ObservableObject {
   ) async throws -> String
 
   @Published private(set) var sourceText: String
+  @Published private(set) var isRecognizingSource: Bool
+  @Published private(set) var sourceRecognitionFailureMessage: String?
   @Published var isPinned: Bool
   @Published private(set) var sourceOverride: TranslationLanguage?
   @Published private(set) var sessionTargetOverride: TranslationLanguage?
@@ -73,6 +75,7 @@ final class TranslationCardModel: ObservableObject {
     sourceText: String,
     sourceAppName: String? = nil,
     isPinned: Bool = false,
+    isRecognizingSource: Bool = false,
     forcedUnavailableReason: TranslationUnavailableReason? = nil,
     defaults: UserDefaults = .standard,
     appLanguageIdentifier: String? = nil,
@@ -82,6 +85,8 @@ final class TranslationCardModel: ObservableObject {
     remoteRunner: RemoteTranslateRunner? = nil
   ) {
     self.sourceText = sourceText
+    self.isRecognizingSource = isRecognizingSource
+    self.sourceRecognitionFailureMessage = nil
     self.sourceAppName = sourceAppName
     self.isPinned = isPinned
     self.defaults = defaults
@@ -121,7 +126,9 @@ final class TranslationCardModel: ObservableObject {
       && !sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       && initialTarget == resolvedSecondary
 
-    if let reason = forcedUnavailableReason {
+    if isRecognizingSource {
+      self.engineStates = []
+    } else if let reason = forcedUnavailableReason {
       self.engineStates = [
         TranslationEngineCardState(
           selection: .builtIn,
@@ -219,6 +226,20 @@ final class TranslationCardModel: ObservableObject {
       if result.count == 3 { break }
     }
     return result
+  }
+
+  func finishSourceRecognition(text: String) {
+    isRecognizingSource = false
+    sourceRecognitionFailureMessage = nil
+    sourceText = text
+    start()
+  }
+
+  func failSourceRecognition(message: String) {
+    cancelRemoteTasks()
+    isRecognizingSource = false
+    sourceRecognitionFailureMessage = message
+    engineStates = []
   }
 
   func start() {

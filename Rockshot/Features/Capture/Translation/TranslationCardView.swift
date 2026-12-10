@@ -39,16 +39,22 @@ struct TranslationCardView: View {
         onClose: onClose
       )
 
-      if !model.sourceText.isEmpty {
-        originalSection
-      }
+      if model.isRecognizingSource {
+        recognizingSkeletonSection
+      } else if let failureMessage = model.sourceRecognitionFailureMessage {
+        recognitionFailureSection(message: failureMessage)
+      } else {
+        if !model.sourceText.isEmpty {
+          originalSection
+        }
 
-      if !model.sourceText.isEmpty {
-        TranslationLanguagePairBar(model: model, onOpenSettings: onOpenSettings)
-        TranslationTargetGuidanceView(model: model)
-      }
+        if !model.sourceText.isEmpty {
+          TranslationLanguagePairBar(model: model, onOpenSettings: onOpenSettings)
+          TranslationTargetGuidanceView(model: model)
+        }
 
-      resultsSection
+        resultsSection
+      }
 
       footerBar
     }
@@ -75,6 +81,61 @@ struct TranslationCardView: View {
     .modifier(AppleTranslationHostModifier(model: model))
     .frame(maxHeight: .infinity, alignment: .top)
     .ignoresSafeArea()
+  }
+
+  private var recognizingSkeletonSection: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 8) {
+        ProgressView()
+          .controlSize(.small)
+        Text(L10n.OCR.extractingContent)
+          .font(.system(size: 12, weight: .medium))
+          .foregroundStyle(LiquidGlassTokens.inkBody)
+      }
+
+      VStack(alignment: .leading, spacing: 7) {
+        skeletonBar(widthRatio: 0.92)
+        skeletonBar(widthRatio: 0.76)
+        skeletonBar(widthRatio: 0.54)
+      }
+    }
+    .padding(12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(Self.wellShape.fill(LiquidGlassTokens.veilFill.opacity(0.05)))
+    .overlay(Self.wellShape.strokeBorder(LiquidGlassTokens.veilFill.opacity(0.09), lineWidth: 0.5))
+  }
+
+  private func skeletonBar(widthRatio: CGFloat) -> some View {
+    let available = TranslationCardManager.cardWidth - Self.margin * 2 - 24
+    return RoundedRectangle(cornerRadius: 4, style: .continuous)
+      .fill(LiquidGlassTokens.veilFill.opacity(0.11))
+      .frame(width: max(48, available * widthRatio), height: 10)
+  }
+
+  private func recognitionFailureSection(message: String) -> some View {
+    HStack(spacing: 10) {
+      Image(systemName: "exclamationmark.circle")
+        .font(.system(size: 14, weight: .medium))
+        .foregroundStyle(Color.orange)
+      Text(message)
+        .font(.system(size: 12))
+        .foregroundStyle(LiquidGlassTokens.inkBody)
+        .fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 8)
+      Button(action: onResnip) {
+        Label(L10n.Translate.resnipTip, systemImage: "crop")
+          .font(.system(size: 11, weight: .semibold))
+          .labelStyle(.iconOnly)
+          .frame(width: 26, height: 26)
+          .background(Circle().fill(LiquidGlassTokens.veilFill.opacity(0.08)))
+      }
+      .buttonStyle(.plain)
+      .tip(L10n.Translate.resnipTip)
+    }
+    .padding(12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(Self.wellShape.fill(LiquidGlassTokens.veilFill.opacity(0.05)))
+    .overlay(Self.wellShape.strokeBorder(LiquidGlassTokens.veilFill.opacity(0.09), lineWidth: 0.5))
   }
 
   private var originalSection: some View {

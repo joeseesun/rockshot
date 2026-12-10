@@ -636,14 +636,14 @@ struct ShortcutsSettingsView: View {
     )
 
     ShortcutRecorderView(
-      label: GlobalShortcutKind.objectCutout.displayName,
-      description: "Select an area, isolate the subject, and optionally auto-crop",
-      shortcut: $objectCutoutShortcut,
-      defaultShortcut: .defaultObjectCutout,
-      isEnabled: globalEnabledBinding(for: .objectCutout),
-      validationIssue: globalValidationIssues[.objectCutout],
-      onSwap: swapAction(for: .global(.objectCutout)),
-      onShortcutChanged: { handleGlobalShortcutChange($0, for: .objectCutout) }
+      label: L10n.Translate.actionTitle,
+      description: L10n.Translate.shortcutDescription,
+      shortcut: $translateShortcut,
+      defaultShortcut: .defaultTranslate,
+      isEnabled: globalEnabledBinding(for: .translate),
+      validationIssue: globalValidationIssues[.translate],
+      onSwap: swapAction(for: .global(.translate)),
+      onShortcutChanged: { handleGlobalShortcutChange($0, for: .translate) }
     )
 
     ShortcutRecorderView(
@@ -655,17 +655,6 @@ struct ShortcutsSettingsView: View {
       validationIssue: globalValidationIssues[.ocr],
       onSwap: swapAction(for: .global(.ocr)),
       onShortcutChanged: { handleGlobalShortcutChange($0, for: .ocr) }
-    )
-
-    ShortcutRecorderView(
-      label: L10n.Translate.actionTitle,
-      description: L10n.Translate.shortcutDescription,
-      shortcut: $translateShortcut,
-      defaultShortcut: nil,
-      isEnabled: globalEnabledBinding(for: .translate),
-      validationIssue: globalValidationIssues[.translate],
-      onSwap: swapAction(for: .global(.translate)),
-      onShortcutChanged: { handleGlobalShortcutChange($0, for: .translate) }
     )
 
     ShortcutRecorderView(
@@ -1069,7 +1058,7 @@ struct ShortcutsSettingsView: View {
     activeWindowShortcut = nil
     areaApplicationCaptureShortcut = CaptureOverlayShortcutSettings.defaultApplicationCaptureShortcut
     scrollingCaptureShortcut = .defaultScrollingCapture
-    objectCutoutShortcut = .defaultObjectCutout
+    objectCutoutShortcut = nil
     ocrShortcut = .defaultOCR
     translateShortcut = .defaultTranslate
     smartElementShortcut = nil
@@ -1094,7 +1083,7 @@ struct ShortcutsSettingsView: View {
     manager.setCapturePinShortcut(.defaultCapturePin)
     manager.setActiveWindowShortcut(nil)
     manager.setScrollingCaptureShortcut(.defaultScrollingCapture)
-    manager.setObjectCutoutShortcut(.defaultObjectCutout)
+    manager.setObjectCutoutShortcut(nil)
     manager.setOCRShortcut(.defaultOCR)
     manager.setTranslateShortcut(.defaultTranslate)
     manager.setSmartElementShortcut(nil)

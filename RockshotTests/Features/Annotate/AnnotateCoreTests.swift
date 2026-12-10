@@ -632,6 +632,84 @@ final class AnnotateCoreTests: XCTestCase {
     )
   }
 
+  func testInlineAreaActionRail_doesNotOverlapHorizontalToolbarForSmallSelection() {
+    let containerSize = CGSize(width: 1512, height: 982)
+    let smallRect = CGRect(x: 560, y: 480, width: 220, height: 70)
+
+    for showsProperties in [false, true] {
+      for preferredSide in InlineAreaVerticalSide.allCases {
+        let placement = InlineAreaControlGeometry.placement(
+          for: smallRect,
+          containerSize: containerSize,
+          showsProperties: showsProperties,
+          propertiesContentWidth: 420,
+          controlInsets: .zero,
+          preferredSide: preferredSide
+        )
+
+        XCTAssertFalse(
+          placement.actionRailRect.intersects(placement.toolbarRect),
+          "Action rail overlapped toolbar (showsProperties=\(showsProperties), side=\(preferredSide))"
+        )
+        if showsProperties {
+          XCTAssertFalse(
+            placement.actionRailRect.intersects(placement.propertiesRect),
+            "Action rail overlapped properties bar (side=\(preferredSide))"
+          )
+        }
+        XCTAssertGreaterThanOrEqual(placement.actionRailRect.minY, InlineAreaLayout.screenPadding - 0.001)
+        XCTAssertLessThanOrEqual(
+          placement.actionRailRect.maxY,
+          containerSize.height - InlineAreaLayout.screenPadding + 0.001
+        )
+      }
+    }
+  }
+
+  func testInlineAreaActionRail_doesNotOverlapToolbarAtEdgesAndMinimumSize() {
+    let containerSize = CGSize(width: 1512, height: 982)
+    let edgeRects = [
+      CGRect(x: 620, y: 24, width: 80, height: 48),       // near top edge
+      CGRect(x: 1380, y: 900, width: 100, height: 50),    // bottom-right corner
+      CGRect(x: 700, y: 460, width: 24, height: 24),      // minimum 24x24 selection
+      CGRect(x: 20, y: 890, width: 90, height: 60),       // bottom-left corner
+    ]
+
+    for rect in edgeRects {
+      let placement = InlineAreaControlGeometry.placement(
+        for: rect,
+        containerSize: containerSize,
+        showsProperties: true,
+        propertiesContentWidth: 420,
+        controlInsets: .zero
+      )
+
+      XCTAssertFalse(
+        placement.actionRailRect.intersects(placement.toolbarRect),
+        "Action rail overlapped toolbar for rect \(rect)"
+      )
+      XCTAssertFalse(
+        placement.actionRailRect.intersects(placement.propertiesRect),
+        "Action rail overlapped properties bar for rect \(rect)"
+      )
+      XCTAssertGreaterThanOrEqual(placement.actionRailRect.minX, InlineAreaLayout.screenPadding - 0.001)
+      XCTAssertLessThanOrEqual(
+        placement.actionRailRect.maxX,
+        containerSize.width - InlineAreaLayout.screenPadding + 0.001
+      )
+      XCTAssertGreaterThanOrEqual(placement.actionRailRect.minY, InlineAreaLayout.screenPadding - 0.001)
+      XCTAssertLessThanOrEqual(
+        placement.actionRailRect.maxY,
+        containerSize.height - InlineAreaLayout.screenPadding + 0.001
+      )
+    }
+  }
+
+  func testInlineAreaActionRailHeightFitsSixButtonsIncludingOCRAndTranslate() {
+    XCTAssertEqual(InlineAreaLayout.actionRailButtonCount, 6)
+    XCTAssertGreaterThan(InlineAreaLayout.actionRailHeight, ToolbarConstants.iconButtonSize * 6)
+  }
+
   func testInlineAreaIntelligenceDock_hangsBelowSelectionWhenToolbarIsAbove() {
     let containerSize = CGSize(width: 1512, height: 982)
     let rect = CGRect(x: 120, y: 200, width: 900, height: 300)

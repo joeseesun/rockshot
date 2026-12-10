@@ -93,6 +93,7 @@ enum RockshotConfigurationExporter {
     writer.value("show_magnifier_by_default", defaults.boolValue(PreferencesKeys.screenshotShowMagnifierByDefault, default: true))
     writer.value("show_magnifier_color_panel", defaults.boolValue(PreferencesKeys.screenshotShowMagnifierColorPanel, default: true))
     writer.value("magnifier_size", MagnifierSizeOption.current(defaults: defaults).rawValue)
+    writer.value("show_shortcut_tips", defaults.boolValue(PreferencesKeys.screenshotShowShortcutTips, default: true))
     writer.value("include_window_shadow", defaults.boolValue(PreferencesKeys.captureIncludeWindowShadow, default: WindowShadowPreference.defaultIncludeShadow))
 
     writer.section("capture.scrolling")

@@ -3,8 +3,8 @@
 //  Rockshot
 //
 /**
- * [INPUT]: 依赖 AppKit、SwiftUI、Combine、CoreGraphics 与 AnnotateState。
- * [OUTPUT]: 提供 InlineAreaAnnotateDisplay 与 InlineAreaAnnotateSession（选区内即时标注的会话状态与收尾导出协调）。
+ * [INPUT]: 依赖 AppKit、SwiftUI、Combine、CoreGraphics、AnnotateState、OCRService、QRCodeService、TranslationCardManager 与 WindowSelectionQueryService。
+ * [OUTPUT]: 提供 InlineAreaAnnotateDisplay 与 InlineAreaAnnotateSession（选区内即时标注会话、同步首帧窗口吸附、OCR 提取与截图翻译收尾编排）。
  * [POS]: 截图后选区内直接标注的会话编排层，结束或取消时负责释放后台推理与隐私扫描任务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -90,6 +90,8 @@ final class InlineAreaAnnotateSession: ObservableObject {
   let state: AnnotateState
   let desktopFrame: CGRect
   let displays: [InlineAreaAnnotateDisplay]
+  let selectingShortcutTips: [CaptureShortcutTip]
+  let annotatingShortcutTips: [CaptureShortcutTip]
 
   private let primaryDisplayID: CGDirectDisplayID
   private let screenFramesByDisplayID: [CGDirectDisplayID: CGRect]
@@ -164,6 +166,17 @@ final class InlineAreaAnnotateSession: ObservableObject {
     self.defaults = defaults
     self.context = context
     self.onComplete = onComplete
+    let autoDetectWindow = defaults.object(forKey: PreferencesKeys.screenshotAutoDetectWindowUnderCursor) as? Bool ?? true
+    self.selectingShortcutTips = CaptureShortcutTipsStore.nextTips(
+      for: .selecting,
+      autoDetectWindow: autoDetectWindow,
+      includesDirectPin: false
+    )
+    self.annotatingShortcutTips = CaptureShortcutTipsStore.nextTips(
+      for: .annotating,
+      autoDetectWindow: autoDetectWindow,
+      includesDirectPin: false
+    )
     self.state = AnnotateState(
       defaults: defaults,
       appliesDefaultCanvasPresetOnNewImages: false
@@ -238,21 +251,53 @@ final class InlineAreaAnnotateSession: ObservableObject {
 
   /// Kicks off the same window enumeration plain area screenshot uses for its "A" toggle mode
   /// (`WindowSelectionQueryService`), reusing the shareable-content prefetch already started
-  /// for the frozen backdrop capture rather than issuing a second query. Only worth doing when
-  /// the preference is on — window enumeration briefly activates the Screen Recording prompt
-  /// path on first use, which shouldn't happen for users who never enabled this.
+  /// for the frozen backdrop capture rather than issuing a second query. Seeds synchronously
+  /// from WindowServer so frame 1 already snaps, then refreshes with ScreenCaptureKit metadata.
   private func startWindowSelectionQuery(
     prefetchedContentTask: ShareableContentPrefetchTask?,
     excludeOwnApplication: Bool
   ) {
     guard autoDetectWindowUnderCursor else { return }
+    windowSelectionSnapshot = WindowSelectionQueryService.prepareImmediateSnapshot(
+      excludeOwnApplication: excludeOwnApplication
+    )
     windowSelectionTask = Task { [weak self] in
       let snapshot = await WindowSelectionQueryService.prepareSnapshot(
         prefetchedContentTask: prefetchedContentTask,
         excludeOwnApplication: excludeOwnApplication
       )
       guard !Task.isCancelled else { return }
-      self?.windowSelectionSnapshot = snapshot
+      self?.applyWindowSelectionSnapshot(snapshot)
+    }
+  }
+
+  func applyWindowSelectionSnapshot(
+    _ snapshot: WindowSelectionSnapshot?,
+    screenPoint: CGPoint? = nil
+  ) {
+    windowSelectionSnapshot = snapshot
+    guard phase == .selecting, selectionStartPoint == nil, autoDetectWindowUnderCursor else { return }
+    let point = screenPoint ?? lastTrackedScreenPoint ?? NSEvent.mouseLocation
+    guard displays.contains(where: { $0.screenFrame.contains(point) }) else { return }
+    updateHoveredWindow(atScreenPoint: point)
+  }
+
+  /// Clears session-wide hover state only when the real pointer has actually left every
+  /// overlay display. Prevents late `.ended` events from another display (or stray SwiftUI
+  /// hover exits) from wiping an active window/element snap highlight.
+  func handleHoverEnded(
+    onDisplay _: CGDirectDisplayID,
+    currentMouseLocation: CGPoint = NSEvent.mouseLocation
+  ) {
+    guard phase == .selecting, selectionStartPoint == nil else { return }
+    guard !displays.contains(where: { $0.screenFrame.contains(currentMouseLocation) }) else {
+      return
+    }
+    selectionPointerLocation = nil
+    hoveredWindowCandidate = nil
+    hoveredSmartElementRect = nil
+    if autoDetectElementUnderCursor {
+      SmartElementQueryService.shared.cancelPendingQueries()
     }
   }
 
@@ -262,14 +307,24 @@ final class InlineAreaAnnotateSession: ObservableObject {
   func updateHoveredWindow(atScreenPoint point: CGPoint) {
     guard autoDetectWindowUnderCursor else {
       hoveredWindowCandidate = nil
+      hoveredSmartElementRect = nil
       return
     }
+    let previousOwnerPID = hoveredWindowCandidate?.target.ownerPID
     hoveredWindowCandidate = windowSelectionSnapshot?.hitTest(at: point)
     // Also layers in element-level detection (a button, a popup, an element inside a browser
     // page) on top of the whole-window highlight, when that's separately turned on — the
     // result arrives later via `subscribeToSmartElementHighlights` and updates
     // `hoveredSmartElementRect` once it does.
     guard autoDetectElementUnderCursor else { return }
+    guard let ownerPID = hoveredWindowCandidate?.target.ownerPID else {
+      hoveredSmartElementRect = nil
+      SmartElementQueryService.shared.cancelPendingQueries()
+      return
+    }
+    if ownerPID != previousOwnerPID {
+      hoveredSmartElementRect = nil
+    }
     // `updateLocation(_:pid:)`, not `updateMouseLocation(pid:)`: the latter internally
     // re-reads `CGEvent(source: nil)?.location`, which can go stale if anything else is
     // consuming mouse-moved events system-wide — `point` above is already a live, correct
@@ -278,7 +333,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
     let mainScreenHeight = NSScreen.screens.first(where: { $0.displayID == CGMainDisplayID() })?.frame.height
       ?? CGDisplayBounds(CGMainDisplayID()).height
     let quartzPoint = CGPoint(x: point.x, y: mainScreenHeight - point.y)
-    SmartElementQueryService.shared.updateLocation(quartzPoint, pid: hoveredWindowCandidate?.target.ownerPID)
+    SmartElementQueryService.shared.updateLocation(quartzPoint, pid: ownerPID)
   }
 
   /// Crops the backdrop to the selected window and jumps straight to `.annotating`, the same
@@ -430,6 +485,10 @@ final class InlineAreaAnnotateSession: ObservableObject {
     }
     if didMove {
       polledPointerMoveCount += 1
+      updateHoveredWindow(atScreenPoint: screenPoint)
+    } else if autoDetectWindowUnderCursor,
+              hoveredWindowCandidate == nil,
+              windowSelectionSnapshot?.hitTest(at: screenPoint) != nil {
       updateHoveredWindow(atScreenPoint: screenPoint)
     }
   }
@@ -791,6 +850,211 @@ final class InlineAreaAnnotateSession: ObservableObject {
       duration: 1.5,
       variant: .compact
     )
+  }
+
+  func recognizeTextAndCopy() {
+    guard phase == .annotating, !isIntelligenceBusy else { return }
+    guard let payload = renderedCapturePayload() else { return }
+    complete(.failure(.cancelled))
+    Self.performOCRAndCopy(image: payload.cgImage)
+  }
+
+  func recognizeTextAndTranslate() {
+    guard phase == .annotating, !isIntelligenceBusy else { return }
+    guard let payload = renderedCapturePayload() else { return }
+    complete(.failure(.cancelled))
+    Self.performOCRAndTranslate(
+      image: payload.cgImage,
+      anchorRect: payload.anchorScreenRect,
+      sourceAppName: payload.sourceAppName
+    )
+  }
+
+  private func renderedCapturePayload() -> (cgImage: CGImage, anchorScreenRect: CGRect, sourceAppName: String?)? {
+    state.commitTextEditing()
+    guard let renderedImage = AnnotateExporter.renderFinalImage(state: state),
+          let cgImage = AnnotateExporter.bestCGImage(from: renderedImage) else {
+      return nil
+    }
+    let anchorRect = selectionRect.map(screenRect(for:))
+      ?? CGRect(origin: NSEvent.mouseLocation, size: CGSize(width: 1, height: 1))
+    return (cgImage, anchorRect, context.appName)
+  }
+
+  private static func performOCRAndCopy(image: CGImage) {
+    Task { @MainActor in
+      AppStatusBarController.shared.setProcessing(true)
+      let progressToast = AppToastManager.shared.show(
+        message: L10n.OCR.extractingContent,
+        style: .info,
+        duration: nil,
+        variant: .compact,
+        iconMode: .spinner
+      )
+      defer {
+        AppStatusBarController.shared.setProcessing(false)
+      }
+
+      async let qrTask: QRCodeDetectionResult = {
+        (try? await QRCodeService.shared.detect(in: image)) ?? .empty
+      }()
+
+      let recognizedText: String?
+      let failure: Error?
+      do {
+        recognizedText = try await OCRService.shared.recognizeText(
+          from: image,
+          preferredLanguageIdentifier: AppLanguageManager.shared.activeOCRLanguageIdentifier,
+          contentType: .interfaceText
+        )
+        failure = nil
+      } catch OCRError.noTextFound {
+        recognizedText = nil
+        failure = nil
+      } catch {
+        recognizedText = nil
+        failure = error
+      }
+
+      let qrResult = await qrTask
+      let clipboardText = OCRQRPayloadComposer.compose(
+        recognizedText: recognizedText,
+        qrDetections: qrResult.detections,
+        qrSectionTitle: L10n.OCR.qrCodesLabel
+      )
+
+      guard let clipboardText else {
+        if let failure {
+          if let progressToast {
+            AppToastManager.shared.update(
+              progressToast,
+              message: failure.localizedDescription,
+              style: .error,
+              duration: 4,
+              variant: .compact
+            )
+          } else {
+            AppToastManager.shared.show(message: failure.localizedDescription, style: .error, duration: 4, variant: .compact)
+          }
+          OCRResultNotifier.shared.report(.failure(for: failure))
+        } else if qrResult.unsupportedPayloadCount > 0 {
+          if let progressToast {
+            AppToastManager.shared.update(
+              progressToast,
+              message: L10n.OCR.qrTextOnlyUnsupported,
+              style: .warning,
+              duration: 2.5,
+              variant: .compact
+            )
+          } else {
+            AppToastManager.shared.show(message: L10n.OCR.qrTextOnlyUnsupported, style: .warning, duration: 2.5, variant: .compact)
+          }
+          OCRResultNotifier.shared.report(.qrTextOnlyUnsupported)
+        } else {
+          if let progressToast {
+            AppToastManager.shared.update(
+              progressToast,
+              message: L10n.OCR.noTextFound,
+              style: .warning,
+              duration: 2.5,
+              variant: .compact
+            )
+          } else {
+            AppToastManager.shared.show(message: L10n.OCR.noTextFound, style: .warning, duration: 2.5, variant: .compact)
+          }
+          OCRResultNotifier.shared.report(.noText)
+        }
+        QuickAccessSound.failed.play()
+        return
+      }
+
+      ClipboardHelper.copyText(clipboardText)
+      if let progressToast {
+        AppToastManager.shared.update(
+          progressToast,
+          message: L10n.Common.copiedToClipboard,
+          style: .success,
+          duration: 2.0,
+          variant: .compact
+        )
+      } else {
+        AppToastManager.shared.show(
+          message: L10n.Common.copiedToClipboard,
+          style: .success,
+          duration: 2.0,
+          variant: .compact
+        )
+      }
+      OCRResultNotifier.shared.report(.copied(clipboardText))
+      if OCRResultNotifier.isEnabled() {
+        QuickAccessSound.complete.play()
+      }
+
+      let entityPromptEnabled = UserDefaults.standard
+        .object(forKey: PreferencesKeys.ocrLinkDetectionEnabled) as? Bool ?? true
+      if entityPromptEnabled {
+        let entities = OCRLinkDetector.detectEntities(
+          in: clipboardText,
+          qrPayloads: qrResult.detections.map(\.payload),
+          options: OCREntityDetectionOptions.load()
+        )
+        if !entities.isEmpty {
+          OCRLinkPromptManager.shared.show(entities: entities)
+        }
+      }
+    }
+  }
+
+  private static func performOCRAndTranslate(
+    image: CGImage,
+    anchorRect: CGRect,
+    sourceAppName: String?
+  ) {
+    Task { @MainActor in
+      let resolver = TranslationEngineResolver()
+      let routes = resolver.enabledSelections().map(resolver.resolve(_:))
+      if !routes.isEmpty,
+         routes.allSatisfy({ if case .unavailable = $0 { return true } else { return false } }),
+         case .unavailable(let reason) = routes[0] {
+        TranslationCardManager.shared.presentUnavailable(reason)
+        return
+      }
+
+      AppStatusBarController.shared.setProcessing(true)
+      let cardModel = TranslationCardManager.shared.presentRecognizing(
+        anchorRect: anchorRect,
+        sourceAppName: sourceAppName
+      )
+      defer {
+        AppStatusBarController.shared.setProcessing(false)
+      }
+
+      let recognizedText: String
+      do {
+        recognizedText = try await OCRService.shared.recognizeText(
+          from: image,
+          preferredLanguageIdentifier: AppLanguageManager.shared.activeOCRLanguageIdentifier,
+          contentType: .interfaceText
+        )
+      } catch OCRError.noTextFound {
+        TranslationCardManager.shared.failRecognition(for: cardModel, message: L10n.OCR.noTextFound)
+        QuickAccessSound.failed.play()
+        return
+      } catch {
+        TranslationCardManager.shared.failRecognition(for: cardModel, message: error.localizedDescription)
+        QuickAccessSound.failed.play()
+        return
+      }
+
+      let trimmed = recognizedText.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !trimmed.isEmpty else {
+        TranslationCardManager.shared.failRecognition(for: cardModel, message: L10n.OCR.noTextFound)
+        QuickAccessSound.failed.play()
+        return
+      }
+
+      TranslationCardManager.shared.completeRecognition(for: cardModel, text: trimmed)
+    }
   }
 
   private func cropImage(for localRect: CGRect) -> InlineAreaCrop? {

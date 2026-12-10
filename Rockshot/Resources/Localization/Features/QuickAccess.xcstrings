@@ -1127,13 +1127,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "之后关闭%d 秒后关闭"
+            "value": "%d 秒后自动关闭"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "之後關閉%d 秒後關閉"
+            "value": "%d 秒後自動關閉"
           }
         }
       }
@@ -1483,13 +1483,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "浮动浮层"
+            "value": "悬浮预览卡"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "浮動浮層"
+            "value": "懸浮預覽卡"
           }
         }
       }

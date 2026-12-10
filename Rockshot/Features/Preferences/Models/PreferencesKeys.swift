@@ -69,6 +69,7 @@ enum PreferencesKeys {
   static let clearedGlobalShortcuts = "shortcuts.clearedGlobalActions"
   static let shortcutsOccamMigrationV1 = "shortcuts.occamMigrationV1"
   static let shortcutsTranslatePromotedV1 = "shortcuts.translatePromotedV1"
+  static let shortcutsTranslateClaimedCmdShift1V1 = "shortcuts.translateClaimedCmdShift1V1"
   static let recommendedDefaultsProfileVersion = "defaults.recommendedProfileVersion"
   static let disabledAnnotateActionShortcuts = "shortcuts.disabledAnnotateActionShortcuts"
   static let disabledAnnotateToolShortcuts = "shortcuts.disabledAnnotateToolShortcuts"
@@ -97,6 +98,7 @@ enum PreferencesKeys {
   static let screenshotShowMagnifierByDefault = "screenshot.showMagnifierByDefault"
   static let screenshotShowMagnifierColorPanel = "screenshot.showMagnifierColorPanel"
   static let screenshotMagnifierSize = "screenshot.magnifierSize"
+  static let screenshotShowShortcutTips = "screenshot.showShortcutTips"
   /// Pick Color loupe zoom and size, remembered from the last session (indexes into
   /// `ColorPickerLoupe.cellSizes` / `.diameters`).
   static let colorPickerLoupeCellSizeIndex = "colorPicker.loupeCellSizeIndex"

@@ -108,6 +108,7 @@ final class AreaSelectionController: NSObject {
   private var displayActivationHandler: AreaSelectionDisplayActivationHandler?
   private var transitionRecaptureHandler: AreaSelectionTransitionRecaptureHandler?
   private var windowSelectionSnapshot: WindowSelectionSnapshot?
+  private var sessionShortcutTips: [CaptureShortcutTip] = []
   private var windowSelectionTask: Task<Void, Never>?
   private var retainedPopoverVisibilityRefreshTask: Task<Void, Never>?
   private var selectionSessionID = UUID()
@@ -529,6 +530,10 @@ final class AreaSelectionController: NSObject {
     window.setReceivesKeyboardInput(displayID == keyboardOwnerDisplayID && !isLivePassthroughKeyboardActive)
     window.activateKeyboardInputIfNeeded()
     window.overlayView.refreshCursor()
+    if interactionMode == .manualRegion {
+      window.overlayView.refreshAutoWindowHoverAtCurrentPointer()
+    }
+    window.overlayView.setShortcutTips(displayID == keyboardOwnerDisplayID ? sessionShortcutTips : [])
   }
 
   /// Reset window interaction state without hiding.
@@ -540,6 +545,7 @@ final class AreaSelectionController: NSObject {
       // so it skips `NSCursor.set()`. Clearing the flag first would set the crosshair on
       // the real cursor mid-teardown and leak it past the session (e.g. onto the Quick
       // Access card).
+      window.overlayView.setShortcutTips([])
       window.overlayView.resetSelection()
       window.overlayView.clearBackdrop()
       window.setLivePassthroughInputEnabled(false)
@@ -692,7 +698,7 @@ final class AreaSelectionController: NSObject {
     interactionMode = applicationConfiguration == nil ? .manualRegion : initialInteractionMode
     fullDisplayHighlightedDisplayID = nil
     windowSelectionSnapshot = applicationConfiguration.map { configuration in
-      WindowSelectionSnapshot(
+      let popoverSnapshot = WindowSelectionSnapshot(
         orderedCandidates: configuration.immediateMenuBarPopoverCaptures.map { capture in
           WindowSelectionCandidate(
             target: capture.target,
@@ -701,9 +707,21 @@ final class AreaSelectionController: NSObject {
           )
         }
       )
+      let immediateWindows = WindowSelectionQueryService.prepareImmediateSnapshot(
+        excludeOwnApplication: configuration.excludeOwnApplication
+      )
+      return popoverSnapshot.merging(immediateWindows)
     }
     selectionSessionID = UUID()
     keyboardOwnerDisplayID = resolvedKeyboardOwnerDisplayID()
+    sessionShortcutTips = (mode == .screenshot && CaptureShortcutTipsStore.isEnabled())
+      ? CaptureShortcutTipsStore.nextTips(
+        for: .selecting,
+        autoDetectWindow: UserDefaults.standard
+          .object(forKey: PreferencesKeys.screenshotAutoDetectWindowUnderCursor) as? Bool ?? true,
+        includesDirectPin: true
+      )
+      : []
     isPresenting = true
     // Applied after the replacement teardown above (which resets it to true), so the caller's
     // policy survives a session start and never leaks across sessions.
@@ -1291,7 +1309,15 @@ final class AreaSelectionController: NSObject {
 
   private func startWindowSelectionPreparationIfNeeded() {
     guard let applicationConfiguration else { return }
-    let immediateSnapshot = windowSelectionSnapshot
+    let immediatePopoverSnapshot = WindowSelectionSnapshot(
+      orderedCandidates: applicationConfiguration.immediateMenuBarPopoverCaptures.map { capture in
+        WindowSelectionCandidate(
+          target: capture.target,
+          ownerName: "",
+          windowLayer: 1
+        )
+      }
+    )
     let sessionID = selectionSessionID
     windowSelectionTask = Task { [weak self] in
       let snapshot = await WindowSelectionQueryService.prepareSnapshot(
@@ -1300,7 +1326,9 @@ final class AreaSelectionController: NSObject {
       )
       await MainActor.run {
         guard let self, self.selectionSessionID == sessionID else { return }
-        self.windowSelectionSnapshot = immediateSnapshot?.merging(snapshot) ?? snapshot
+        if let snapshot {
+          self.windowSelectionSnapshot = immediatePopoverSnapshot.merging(snapshot)
+        }
         for (_, window) in self.windowPool {
           window.overlayView.setWindowSelectionSnapshot(self.windowSelectionSnapshot)
         }
@@ -1720,11 +1748,13 @@ final class AreaSelectionController: NSObject {
       previousWindow.setReceivesKeyboardInput(false)
       previousWindow.overlayView.hideSizeIndicator()
       previousWindow.overlayView.hideMagnifier()
+      previousWindow.overlayView.setShortcutTips([])
     }
     keyboardOwnerDisplayID = displayID
     window.setReceivesKeyboardInput(true)
     window.makeKeyAndOrderFront(nil)
     window.makeFirstResponder(window.overlayView)
+    window.overlayView.setShortcutTips(sessionShortcutTips)
 
     // macOS WindowServer is notoriously stubborn about applying cursor rects for newly-key
     // windows of inactive applications if the mouse was already inside the window.
@@ -1970,10 +2000,17 @@ final class AreaSelectionController: NSObject {
     for (_, pooledWindow) in windowPool {
       if pooledWindow == pointerWindow {
         pooledWindow.overlayView.handleLivePassthroughMouseMoved(atScreenPoint: screenPoint)
+        if displayChanged {
+          pooledWindow.overlayView.setShortcutTips(sessionShortcutTips)
+        }
       } else {
         pooledWindow.overlayView.hideSizeIndicator()
         pooledWindow.overlayView.hideMagnifier()
         pooledWindow.overlayView.hideCursorProxy()
+        pooledWindow.overlayView.clearAutoWindowHoverHighlight()
+        if displayChanged {
+          pooledWindow.overlayView.setShortcutTips([])
+        }
       }
     }
   }
@@ -2941,7 +2978,14 @@ final class AreaSelectionOverlayView: NSView {
 
   // MARK: - Selection State
 
-  private var isSelecting = false
+  private var isSelecting = false {
+    didSet {
+      if isSelecting {
+        shortcutTipsHostingView?.isHidden = true
+      }
+    }
+  }
+  private var shortcutTipsHostingView: NonInteractiveShortcutTipsHostingView?
   /// True while a non-empty selection rect is on screen (drag in progress with visible area).
   /// The coordinate label stays visible until this flips true, then the dimensions label
   /// owns the size indicator layers — mirroring native macOS / CleanShot X behavior.
@@ -2967,6 +3011,7 @@ final class AreaSelectionOverlayView: NSView {
   private let windowDetectionDragThreshold: CGFloat = 4.0
   private var currentMousePosition: CGPoint = .zero
   private var windowSelectionSnapshot: WindowSelectionSnapshot?
+  private var sessionShortcutTips: [CaptureShortcutTip] = []
   private var hoveredWindowCandidate: WindowSelectionCandidate?
   /// The AX element under the cursor (`SmartElementQueryService`), in AppKit global screen
   /// coordinates — same space as `hoveredWindowCandidate.target.frame`. When present it takes
@@ -3268,6 +3313,7 @@ final class AreaSelectionOverlayView: NSView {
     hideSizeIndicator()
     hideMagnifier()
     hideFullScreenCrosshairGuides()
+    clearAutoWindowHoverHighlight()
   }
 
   override func resetCursorRects() {
@@ -4601,6 +4647,62 @@ final class AreaSelectionOverlayView: NSView {
     self.windowSelectionSnapshot = windowSelectionSnapshot
     if interactionMode == .applicationWindow {
       refreshInteractionState()
+    } else if interactionMode == .manualRegion, isAutoWindowDetectionActive, selectionEnabled, !isSelecting {
+      refreshAutoWindowHoverAtCurrentPointer()
+    }
+  }
+
+  func setShortcutTips(_ tips: [CaptureShortcutTip]) {
+    guard selectionMode == .screenshot, !tips.isEmpty, !isSelecting, selectionEnabled else {
+      shortcutTipsHostingView?.isHidden = true
+      return
+    }
+    let hostingView: NonInteractiveShortcutTipsHostingView
+    if let existing = shortcutTipsHostingView {
+      existing.update(tips: tips)
+      hostingView = existing
+    } else {
+      let created = NonInteractiveShortcutTipsHostingView(tips: tips)
+      created.wantsLayer = true
+      created.layer?.backgroundColor = NSColor.clear.cgColor
+      created.layer?.zPosition = 25
+      addSubview(created)
+      shortcutTipsHostingView = created
+      hostingView = created
+    }
+    let fitting = hostingView.fittingSize
+    let insets = window?.screen.map(InlineAreaControlInsets.init(screen:)) ?? .zero
+    let x = insets.controlLeadingPadding
+    let y = insets.controlBottomPadding
+    hostingView.frame = CGRect(origin: CGPoint(x: x, y: y), size: fitting)
+    hostingView.isHidden = false
+  }
+
+  /// Clears any stale window/element auto-snap highlight on displays the pointer just left.
+  func clearAutoWindowHoverHighlight() {
+    guard !isSelecting, interactionMode == .manualRegion, isAutoWindowDetectionActive else { return }
+    guard hoveredWindowCandidate != nil || hoveredSmartElementRect != nil else { return }
+    hoveredWindowCandidate = nil
+    hoveredSmartElementRect = nil
+    renderHighlight(localRect: nil)
+  }
+
+  func refreshAutoWindowHoverAtCurrentPointer() {
+    guard selectionEnabled, interactionMode == .manualRegion, isAutoWindowDetectionActive, !isSelecting else { return }
+    guard let window else { return }
+    #if DEBUG
+      let screenPoint = testMouseLocationOverride ?? NSEvent.mouseLocation
+    #else
+      let screenPoint = NSEvent.mouseLocation
+    #endif
+    let localPoint = convert(window.convertPoint(fromScreen: screenPoint), from: nil)
+    guard bounds.contains(localPoint) else { return }
+    updateWindowHover(at: localPoint)
+    if hoveredWindowCandidate != nil || (isAutoElementDetectionActive && hoveredSmartElementRect != nil) {
+      updateApplicationSelectionLayers()
+    } else {
+      renderHighlight(localRect: nil)
+      updateCrosshairLayers()
     }
   }
 
@@ -4732,6 +4834,7 @@ final class AreaSelectionOverlayView: NSView {
     #else
       let screenPoint = window.convertPoint(toScreen: convert(point, to: nil))
     #endif
+    let previousOwnerPID = hoveredWindowCandidate?.target.ownerPID
     hoveredWindowCandidate = windowSelectionSnapshot?.hitTest(at: screenPoint)
     // Auto-detection also layers in element-level detection (a button, a popup, an element
     // inside a browser page) on top of the whole-window highlight above — kick off the
@@ -4739,15 +4842,23 @@ final class AreaSelectionOverlayView: NSView {
     // `smartElementCancellable` and re-renders once it does. Scoped to auto-detection only:
     // the explicit "A" toggle mode is for selecting a whole window on purpose.
     if isAutoElementDetectionActive, interactionMode == .manualRegion {
-      // `updateLocation(_:pid:)`, not `updateMouseLocation(pid:)`: the latter internally
-      // re-reads `CGEvent(source: nil)?.location`, which goes stale under live-passthrough
-      // capture (see its doc comment) — `screenPoint` above is already the correct, live
-      // position (it's what window-level hit-testing uses), just in AppKit's bottom-left
-      // origin instead of the top-left origin `CGEvent.location` uses.
-      SmartElementQueryService.shared.updateLocation(
-        quartzGlobalPoint(fromAppKitScreenPoint: screenPoint),
-        pid: hoveredWindowCandidate?.target.ownerPID
-      )
+      if let ownerPID = hoveredWindowCandidate?.target.ownerPID {
+        if ownerPID != previousOwnerPID {
+          hoveredSmartElementRect = nil
+        }
+        // `updateLocation(_:pid:)`, not `updateMouseLocation(pid:)`: the latter internally
+        // re-reads `CGEvent(source: nil)?.location`, which goes stale under live-passthrough
+        // capture (see its doc comment) — `screenPoint` above is already the correct, live
+        // position (it's what window-level hit-testing uses), just in AppKit's bottom-left
+        // origin instead of the top-left origin `CGEvent.location` uses.
+        SmartElementQueryService.shared.updateLocation(
+          quartzGlobalPoint(fromAppKitScreenPoint: screenPoint),
+          pid: ownerPID
+        )
+      } else {
+        hoveredSmartElementRect = nil
+        SmartElementQueryService.shared.cancelPendingQueries()
+      }
     }
     if interactionMode == .applicationWindow {
       updateApplicationSelectionLayers()
@@ -4924,7 +5035,14 @@ final class AreaSelectionOverlayView: NSView {
     applyActiveCursor()
     switch interactionMode {
     case .manualRegion:
-      if selectionMode == .recording || (isAutoWindowDetectionActive && hoveredWindowCandidate != nil) {
+      if isAutoWindowDetectionActive,
+         hoveredWindowCandidate == nil,
+         !(isAutoElementDetectionActive && hoveredSmartElementRect != nil) {
+        updateWindowHover(at: point)
+      }
+      let hasAutoSnapTarget = hoveredWindowCandidate != nil
+        || (isAutoElementDetectionActive && hoveredSmartElementRect != nil)
+      if selectionMode == .recording || (isAutoWindowDetectionActive && hasAutoSnapTarget) {
         // Don't commit to a manual drag yet — the gesture might turn out to be a click (on the
         // hovered window, or in recording on the whole display) instead.
         // `handlePrimaryMouseDragged` resolves it once it clears the drag threshold;
@@ -5057,9 +5175,10 @@ final class AreaSelectionOverlayView: NSView {
         updateFullScreenCrosshairGuides(at: point)
         if isAutoWindowDetectionActive {
           updateWindowHover(at: point)
-          if hoveredWindowCandidate != nil {
+          if hoveredWindowCandidate != nil || (isAutoElementDetectionActive && hoveredSmartElementRect != nil) {
             updateApplicationSelectionLayers()
           } else {
+            renderHighlight(localRect: nil)
             updateCrosshairLayers()
           }
         } else {

@@ -77,8 +77,14 @@ enum MenuBarItemKind: String, CaseIterable {
     }
   }
 
+  /// Retired / low-value items hidden from menu bar and customization UI while preserving
+  /// enum rawValues so legacy UserDefaults and TOML configs keep decoding cleanly.
+  var isHiddenFeature: Bool {
+    self == .captureObjectCutout
+  }
+
   /// Items the user can both hide and reorder within their group.
-  var isCustomizable: Bool { group != nil }
+  var isCustomizable: Bool { group != nil && !isHiddenFeature }
 
   /// Items the user can hide but not move from their default position.
   var isHideableOnly: Bool { self == .checkForUpdates }
@@ -167,6 +173,6 @@ enum MenuBarItemKind: String, CaseIterable {
 
   /// Default in-group order for customizable items of a group.
   static func defaultOrder(for group: MenuBarItemGroup) -> [MenuBarItemKind] {
-    allCases.filter { $0.group == group }
+    allCases.filter { $0.group == group && $0.isCustomizable }
   }
 }

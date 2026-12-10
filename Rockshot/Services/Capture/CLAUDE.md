@@ -30,6 +30,7 @@ LivePassthroughInputLogic.swift: 穿透输入路径的纯决策逻辑
 BackgroundCursorControl.swift: 让后台不激活的进程也能改系统光标
 CaptureChromeWindowRegistry.swift: 叠加层窗口登记表，按角色给出截图要排除的窗口 ID
 CaptureOverlayShortcutSettings.swift: 截图与录屏应用模式共用的快捷键持久化
+CaptureShortcutTips.swift: 截屏与选区标注左下角 1–2 条上下文快捷键轻提示（会话轮换、拖拽/绘制自动隐身、偏好开关与 Liquid Glass 胶囊）
 
 ### 像素抓取
 WindowListDisplaySnapshot.swift: Core Graphics 快速截屏。合成在屏窗口，去掉登记的叠加层与 cursor 层级窗口；两者都不在屏时退回 CGDisplayCreateImage
@@ -37,14 +38,14 @@ ScreenCaptureManager.swift: 截图总管。SCK 截区域、窗口、全屏，CG 
 FrozenAreaCaptureSession.swift: 冻结快照的持有与裁剪（单屏 cropImage、跨屏 cropCompositeImage），松手快照也复用它
 SingleFrameStreamCaptureSession.swift: macOS 13 单帧 SCStream 兜底
 ShareableContentQuery.swift: SCShareableContent 查询与预取
-WindowSelectionQueryService.swift: 应用截图模式的窗口候选排序与窗口快照
+WindowSelectionQueryService.swift: 应用截图与自动吸附模式的窗口候选排序与窗口快照；支持同步即时 WindowServer 快照（首帧即吸附）及 SCK 失败自动降级
 WindowCaptureResolution.swift: 独立窗口截图的缩放与输出尺寸纯规则
 WindowCaptureSelectionPolicy.swift: 应用截图候选与图像路径的分类纯规则
 WindowShadowPreference.swift: 窗口截图是否带阴影的偏好解析
 ActiveWindowResolver.swift: 一键截当前窗口时解析前台窗口
 AXElementInspector.swift: SmartElement 查询用的 AX 过滤与坐标翻转
 AXElementSnapshot.swift: AX 元素快照值类型与可替换协议
-SmartElementQueryService.swift: 解析光标下的 AX 元素并发布其矩形
+SmartElementQueryService.swift: 在专用串行队列解析光标下的 AX 元素并用 generation 令牌过滤过期结果，发布其矩形
 
 ### 截后处理
 PostCaptureActionHandler.swift: 按偏好执行截后动作（复制、Quick Access、标注、钉图）

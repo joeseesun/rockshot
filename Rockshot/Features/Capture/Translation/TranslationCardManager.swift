@@ -4,7 +4,7 @@
 //
 /**
  * [INPUT]: depends on AppKit, SwiftUI, TranslationCardModel, TranslationCardView, AnnotateTextFont, AppStatusBarController, and ThemeManager
- * [OUTPUT]: provides TranslationCardManager, TranslationCardPasteboard, and TranslationCardWindow (440pt Liquid Glass Bob-style floating translation window with ephemeral resign-active dismiss, ⌘P pin, ⌘R re-snip, and ⌘⇧J line-break merge)
+ * [OUTPUT]: provides TranslationCardManager, TranslationCardPasteboard, and TranslationCardWindow (440pt Liquid Glass Bob-style non-activating floating NSPanel with click-outside dismiss, ⌘P pin, ⌘R re-snip, and ⌘⇧J line-break merge)
  * [POS]: window lifecycle manager for Features/Capture/Translation; single floating card entry point shared by ⌥⇧2 snip translate, QuickAccess card, Super Pin, and Clipboard Panel
  * [PROTOCOL]: Update this header on change, then check CLAUDE.md
  */
@@ -18,6 +18,8 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   static let shared = TranslationCardManager()
 
   static let cardWidth: CGFloat = 440
+  /// Sits above pinned/focused AnnotateWindow (.floating + 1) so the card never gets buried.
+  static let cardWindowLevel = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 2)
   private static let anchorGap: CGFloat = 12
   private static let screenMargin: CGFloat = 12
   private static let canvasHeight: CGFloat = 1400
@@ -27,20 +29,11 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   private var anchorRect: CGRect = .zero
   private var pendingHeight: CGFloat?
   private var previousApp: NSRunningApplication?
-  private var resignActiveObserver: NSObjectProtocol?
+  private var outsideClickMonitors: [Any] = []
   private var resnipSavedPin: Bool?
 
   override private init() {
     super.init()
-    resignActiveObserver = NotificationCenter.default.addObserver(
-      forName: NSApplication.didResignActiveNotification,
-      object: nil,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.handleAppDidResignActive()
-      }
-    }
   }
 
   var isVisible: Bool {
@@ -62,6 +55,36 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     )
     newModel.start()
     show(model: newModel, anchorRect: anchorRect)
+  }
+
+  /// Opens the translation card immediately in its OCR-recognizing skeleton state so
+  /// users get 0ms visual feedback while text extraction finishes in the background.
+  @discardableResult
+  func presentRecognizing(
+    anchorRect: CGRect,
+    sourceAppName: String? = nil
+  ) -> TranslationCardModel {
+    let keepPinned = resnipSavedPin ?? (model?.isPinned == true)
+    resnipSavedPin = nil
+
+    let newModel = TranslationCardModel(
+      sourceText: "",
+      sourceAppName: sourceAppName,
+      isPinned: keepPinned,
+      isRecognizingSource: true
+    )
+    show(model: newModel, anchorRect: anchorRect)
+    return newModel
+  }
+
+  func completeRecognition(for targetModel: TranslationCardModel, text: String) {
+    guard model === targetModel else { return }
+    targetModel.finishSourceRecognition(text: text)
+  }
+
+  func failRecognition(for targetModel: TranslationCardModel, message: String) {
+    guard model === targetModel else { return }
+    targetModel.failSourceRecognition(message: message)
   }
 
   func presentUnavailable(_ reason: TranslationUnavailableReason) {
@@ -89,7 +112,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   func togglePin() {
     guard let model else { return }
     model.isPinned.toggle()
-    window?.level = .floating
+    window?.level = Self.cardWindowLevel
     window?.hidesOnDeactivate = false
   }
 
@@ -97,6 +120,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     guard resnipSavedPin == nil else { return }
     resnipSavedPin = model?.isPinned ?? false
     model?.speechPlayer.stop()
+    removeOutsideClickMonitors()
     window?.orderOut(nil)
     AppStatusBarController.shared.triggerCaptureTranslate()
   }
@@ -105,14 +129,65 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     guard resnipSavedPin != nil else { return }
     resnipSavedPin = nil
     if let window, model != nil {
-      NSApp.activate(ignoringOtherApps: true)
       window.makeKeyAndOrderFront(nil)
+      installOutsideClickMonitors()
     }
   }
 
-  private func handleAppDidResignActive() {
-    guard window != nil, let model, !model.isPinned, resnipSavedPin == nil else { return }
-    closeWithoutRestoringFocus()
+  private func installOutsideClickMonitors() {
+    removeOutsideClickMonitors()
+    let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+    let localMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+      guard let self, self.window != nil, let model = self.model,
+            !model.isPinned, self.resnipSavedPin == nil else {
+        return event
+      }
+      if !self.isClickInsideCardOrAttachedPopup(eventWindow: event.window, screenPoint: NSEvent.mouseLocation) {
+        self.dismiss()
+      }
+      return event
+    }
+    let globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
+      let screenPoint = NSEvent.mouseLocation
+      MainActor.assumeIsolated {
+        guard let self, let model = self.model,
+              !model.isPinned, self.resnipSavedPin == nil else {
+          return
+        }
+        if !self.isClickInsideCardOrAttachedPopup(eventWindow: nil, screenPoint: screenPoint) {
+          self.dismiss()
+        }
+      }
+    }
+    outsideClickMonitors = [localMonitor, globalMonitor].compactMap { $0 }
+  }
+
+  private func removeOutsideClickMonitors() {
+    for monitor in outsideClickMonitors {
+      NSEvent.removeMonitor(monitor)
+    }
+    outsideClickMonitors.removeAll()
+  }
+
+  private func isClickInsideCardOrAttachedPopup(eventWindow: NSWindow?, screenPoint: CGPoint) -> Bool {
+    guard let window else { return false }
+    if let eventWindow {
+      if eventWindow === window || eventWindow.parent === window {
+        return true
+      }
+      // SwiftUI Menu / Popover windows open at popUpMenu level or above.
+      if eventWindow.level.rawValue >= NSWindow.Level.popUpMenu.rawValue {
+        return true
+      }
+    }
+    if window.frame.contains(screenPoint) {
+      return true
+    }
+    return NSApp.windows.contains { candidate in
+      candidate.isVisible
+        && (candidate.parent === window || candidate.level.rawValue >= NSWindow.Level.popUpMenu.rawValue)
+        && candidate.frame.contains(screenPoint)
+    }
   }
 
   private func show(model: TranslationCardModel, anchorRect: CGRect) {
@@ -135,10 +210,12 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
 
     let newWindow = TranslationCardWindow(
       contentRect: frame(forHeight: initialHeight),
-      styleMask: [.titled, .fullSizeContentView],
+      styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
       backing: .buffered,
       defer: false
     )
+    newWindow.isFloatingPanel = true
+    newWindow.becomesKeyOnlyIfNeeded = false
     newWindow.title = L10n.Translate.bobWindowTitle
     newWindow.titleVisibility = .hidden
     newWindow.titlebarAppearsTransparent = true
@@ -148,7 +225,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     newWindow.isMovableByWindowBackground = true
     newWindow.isReleasedWhenClosed = false
     newWindow.hidesOnDeactivate = false
-    newWindow.level = .floating
+    newWindow.level = Self.cardWindowLevel
     newWindow.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
     newWindow.appearance = ThemeManager.shared.nsAppearance
     newWindow.delegate = self
@@ -192,8 +269,11 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     if frontmost?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
       previousApp = frontmost
     }
-    NSApp.activate(ignoringOtherApps: true)
+    // Non-activating floating panel takes keyboard focus directly without calling
+    // NSApp.activate, so background Annotate/Preferences windows never pop to the front
+    // and async app-activation handoffs can never dismiss the card in a flash.
     newWindow.makeKeyAndOrderFront(nil)
+    installOutsideClickMonitors()
   }
 
   private func makeView(model: TranslationCardModel) -> TranslationCardView {
@@ -209,6 +289,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   }
 
   private func closeWithoutRestoringFocus() {
+    removeOutsideClickMonitors()
     guard let window else { return }
     window.delegate = nil
     window.orderOut(nil)
@@ -266,6 +347,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
 
   func windowWillClose(_ notification: Notification) {
     guard let closing = notification.object as? NSWindow, closing === window else { return }
+    removeOutsideClickMonitors()
     let wasPinned = model?.isPinned ?? false
     model?.cancel()
     model = nil
@@ -322,7 +404,7 @@ enum TranslationCardPasteboard {
   }
 }
 
-final class TranslationCardWindow: NSWindow {
+final class TranslationCardWindow: NSPanel {
   var onCancel: (() -> Void)?
   var onCopyAndClose: (() -> Bool)?
   var onCopy: (() -> Bool)?

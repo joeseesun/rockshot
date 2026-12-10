@@ -131,4 +131,28 @@ final class SmartElementQueryServiceTests: XCTestCase {
     XCTAssertEqual(received.count, 1, "Debounce must collapse rapid inputs to one.")
     XCTAssertEqual(provider.callCount, 1, "Underlying AX query fires once after debounce window.")
   }
+
+  func testCancelPendingQueries_dropsStaleGenerationResult() throws {
+    guard NSScreen.screens.first != nil else {
+      throw XCTSkip("Needs at least one NSScreen.")
+    }
+    let button = AXElementSnapshot(
+      role: "AXButton",
+      position: CGPoint(x: 50, y: 50),
+      size: CGSize(width: 40, height: 20)
+    )
+    let service = SmartElementQueryService(
+      snapshotProvider: FakeAXSnapshotProvider(snapshotForCall: [button]),
+      permissionChecker: { true }
+    )
+    var received: [CGRect?] = []
+    service.elementDetectedPublisher.sink { received.append($0) }.store(in: &cancellables)
+
+    // Cancel bumps generation from 0 → 1; an older generation (0) must be discarded.
+    service.cancelPendingQueries()
+    service.queryElement(at: .zero, pid: 1, expectedGeneration: 0)
+
+    XCTAssertEqual(received.count, 1, "Only the nil emission from cancelPendingQueries should arrive.")
+    XCTAssertNil(received[0])
+  }
 }

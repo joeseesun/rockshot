@@ -60,6 +60,8 @@ struct CaptureSettingsView: View {
   @AppStorage(PreferencesKeys.screenshotShowMagnifierColorPanel) private var showMagnifierColorPanel = true
   @AppStorage(PreferencesKeys.screenshotMagnifierSize)
   private var magnifierSize = MagnifierSizeOption.defaultValue.rawValue
+  @AppStorage(PreferencesKeys.screenshotShowShortcutTips) private var showShortcutTips = true
+  @ObservedObject private var quickAccessManager = QuickAccessManager.shared
 
   @AppStorage(PreferencesKeys.screenshotFormat) private var screenshotFormat = "png"
   @AppStorage(PreferencesKeys.clipboardImageContent)
@@ -167,6 +169,22 @@ struct CaptureSettingsView: View {
           PrefSection(L10n.PreferencesCapture.afterCaptureSection) {
             AfterCaptureMatrixView()
             AfterCaptureCustomizeRow()
+
+            SettingRow(
+              title: L10n.PreferencesQuickAccess.floatingOverlayTitle,
+              description: quickAccessManager.autoDismissEnabled
+                ? L10n.PreferencesQuickAccess.closesAfter(Int(quickAccessManager.autoDismissDelay))
+                : L10n.PreferencesQuickAccess.keepOpenUntilDismissed
+            ) {
+              HStack(spacing: 8) {
+                Toggle("", isOn: $quickAccessManager.autoDismissEnabled)
+                  .labelsHidden()
+                Button(L10n.PreferencesQuickAccess.closeAfter) {
+                  PreferencesNavigationState.shared.reveal(tab: .quickAccess)
+                }
+                .controlSize(.small)
+              }
+            }
           }
 
           PrefSection(L10n.PreferencesCapture.selectionDesktopSection) {
@@ -181,6 +199,14 @@ struct CaptureSettingsView: View {
                     autoDetectElementUnderCursor = false
                   }
                 }
+            }
+
+            SettingRow(
+              title: CaptureShortcutTipsL10n.preferenceTitle,
+              description: CaptureShortcutTipsL10n.preferenceDescription
+            ) {
+              Toggle("", isOn: $showShortcutTips)
+                .labelsHidden()
             }
 
             SettingRow(
@@ -333,7 +359,7 @@ struct CaptureSettingsView: View {
 
         if selectedPane == .screenshot {
           PreferencesInlineShortcutSection(
-            kinds: [.area, .fullscreen, .scrollingCapture, .areaAnnotate, .objectCutout]
+            kinds: [.area, .fullscreen, .scrollingCapture, .areaAnnotate, .translate]
           )
 
           PrefSection(L10n.PreferencesCapture.screenshotOptionsSection) {

@@ -2,8 +2,12 @@
 //  WindowSelectionQueryService.swift
 //  Rockshot
 //
-//  Builds ordered window candidates for screenshot application mode.
-//
+/**
+ * [INPUT]: 依赖 CoreGraphics (CGWindowListCopyWindowInfo)、ScreenCaptureKit、CaptureChromeWindowRegistry 与 WindowCaptureSelectionPolicy。
+ * [OUTPUT]: 提供 WindowSelectionCandidate、WindowSelectionSnapshot 与 WindowSelectionQueryService（同步即时窗口快照 prepareImmediateSnapshot 与 SCK 增强异步快照 prepareSnapshot）。
+ * [POS]: Services/Capture 的窗口候选查询层；供 AreaSelectionController、InlineAreaAnnotateSession 与 HeadlessCapture 统一构建前到后排序的窗口命中表。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 
 import AppKit
 import Foundation
@@ -49,125 +53,127 @@ enum WindowSelectionQueryService {
     let title: String?
   }
 
+  /// Synchronous WindowServer snapshot (<2ms) so auto-snap works on frame 1 without waiting
+  /// for ScreenCaptureKit's async enumeration or failing when SCK transiently errors.
+  static func prepareImmediateSnapshot(
+    excludeOwnApplication: Bool
+  ) -> WindowSelectionSnapshot {
+    buildSnapshot(
+      from: rawWindowInfoList(),
+      shareableWindowsByID: [:],
+      excludeOwnApplication: excludeOwnApplication
+    )
+  }
+
   static func prepareSnapshot(
     prefetchedContentTask: ShareableContentPrefetchTask?,
     excludeOwnApplication: Bool
   ) async -> WindowSelectionSnapshot? {
+    let shareableWindowsByID: [CGWindowID: SCWindow]
     do {
       let content = try await loadShareableContent(prefetchedContentTask: prefetchedContentTask)
-      let shareableWindowsByID = Dictionary(
+      shareableWindowsByID = Dictionary(
         uniqueKeysWithValues: content.windows.filter { $0.isOnScreen }.map { ($0.windowID, $0) }
       )
-      let ownBundleIdentifier = Bundle.main.bundleIdentifier
+    } catch {
+      // ScreenCaptureKit can transiently fail or lag; fall back to WindowServer bounds so
+      // window auto-snap keeps working instead of dropping every candidate.
+      DiagnosticLogger.shared.log(
+        .warning,
+        .capture,
+        "Shareable content unavailable for window candidates; falling back to WindowServer list",
+        context: ["error": error.localizedDescription]
+      )
+      shareableWindowsByID = [:]
+    }
 
-      let rawWindowInfoList = await Task.detached {
-        guard
-          let rawWindowInfo = CGWindowListCopyWindowInfo(
-            [.optionOnScreenOnly, .excludeDesktopElements],
-            kCGNullWindowID
-          ) as? [[String: Any]]
-        else {
-          return [RawWindowInfo]()
-        }
+    let rawList = await Task.detached {
+      Self.rawWindowInfoList()
+    }.value
 
-        return rawWindowInfo.compactMap { windowInfo -> RawWindowInfo? in
-          guard let number = windowInfo[kCGWindowNumber as String] as? NSNumber else { return nil }
-          let windowID = CGWindowID(number.uint32Value)
-          
-          let layer = (windowInfo[kCGWindowLayer as String] as? NSNumber)?.intValue
-          
-          var quartzBounds: CGRect? = nil
-          if let boundsDictionary = windowInfo[kCGWindowBounds as String] as? NSDictionary {
-            quartzBounds = CGRect(dictionaryRepresentation: boundsDictionary)?.standardized
-          }
-          
-          let alpha = (windowInfo[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1.0
-          let ownerPID = (windowInfo[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
-          let ownerName = windowInfo[kCGWindowOwnerName as String] as? String
-          let title = windowInfo[kCGWindowName as String] as? String
+    return buildSnapshot(
+      from: rawList,
+      shareableWindowsByID: shareableWindowsByID,
+      excludeOwnApplication: excludeOwnApplication
+    )
+  }
 
-          return RawWindowInfo(
-            windowID: windowID,
-            layer: layer,
-            quartzBounds: quartzBounds,
-            alpha: alpha,
-            ownerPID: ownerPID,
-            ownerName: ownerName,
-            title: title
-          )
-        }
-      }.value
+  private static func buildSnapshot(
+    from rawWindowInfoList: [RawWindowInfo],
+    shareableWindowsByID: [CGWindowID: SCWindow],
+    excludeOwnApplication: Bool
+  ) -> WindowSelectionSnapshot {
+    let ownBundleIdentifier = Bundle.main.bundleIdentifier
+    let excludedChromeWindowIDs = CaptureChromeWindowRegistry.shared.screenshotExcludedWindowIDs()
+    var seenWindowIDs = Set<CGWindowID>()
+    var orderedCandidates: [WindowSelectionCandidate] = []
 
-      var seenWindowIDs = Set<CGWindowID>()
-      var orderedCandidates: [WindowSelectionCandidate] = []
+    for info in rawWindowInfoList {
+      let windowID = info.windowID
+      guard !excludedChromeWindowIDs.contains(windowID) else { continue }
+      guard seenWindowIDs.insert(windowID).inserted else { continue }
+      let shareableWindow = shareableWindowsByID[windowID]
 
-      for info in rawWindowInfoList {
-        let windowID = info.windowID
-        guard seenWindowIDs.insert(windowID).inserted else { continue }
-        let shareableWindow = shareableWindowsByID[windowID]
-        
-        let windowLayer = info.layer ?? shareableWindow?.windowLayer ?? 0
-        guard let quartzBounds = info.quartzBounds else { continue }
-        let frame = appKitGlobalRect(fromQuartzGlobalRect: quartzBounds).integral
-        guard frame.width > 32, frame.height > 32 else { continue }
-        guard let displayID = displayID(for: frame) else { continue }
-        guard info.alpha > 0 else { continue }
+      let windowLayer = info.layer ?? shareableWindow?.windowLayer ?? 0
+      guard let quartzBounds = info.quartzBounds else { continue }
+      let frame = appKitGlobalRect(fromQuartzGlobalRect: quartzBounds).integral
+      guard frame.width > 32, frame.height > 32 else { continue }
+      guard let displayID = displayID(for: frame) else { continue }
+      guard info.alpha > 0 else { continue }
 
-        let bundleIdentifier = shareableWindow?.owningApplication?.bundleIdentifier
-          ?? info.ownerPID.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }
-        
-        let isOwnApplication = bundleIdentifier == ownBundleIdentifier
-        if excludeOwnApplication, isOwnApplication {
-          continue
-        }
+      let runningApp = info.ownerPID.flatMap { NSRunningApplication(processIdentifier: $0) }
+      let bundleIdentifier = shareableWindow?.owningApplication?.bundleIdentifier
+        ?? runningApp?.bundleIdentifier
 
-        let title = (shareableWindow?.title?.isEmpty == false) ? shareableWindow?.title : (info.title?.isEmpty == false ? info.title : nil)
-        let ownerNameVal = (shareableWindow?.owningApplication?.applicationName.isEmpty == false
-          ? shareableWindow?.owningApplication?.applicationName
-          : nil) ?? info.ownerName ?? ""
-        let targetKind = WindowCaptureSelectionPolicy.targetKind(
-          windowLayer: windowLayer,
-          frame: frame,
-          visibleFrame: NSScreen.screens.first(where: { $0.displayID == displayID })?.visibleFrame,
-          alpha: info.alpha,
-          isOwnApplication: isOwnApplication,
-          isSystemOwned: WindowCaptureSelectionPolicy.isSystemOwned(
-            bundleIdentifier: bundleIdentifier,
-            ownerName: ownerNameVal
-          )
-        )
-        guard let targetKind else { continue }
-        // Nonzero-layer popovers are intentionally accepted only by the synchronous
-        // pre-overlay collector. Adding them from this later live query would broaden the
-        // feature beyond UI that was already visible when capture began.
-        guard targetKind != .menuBarPopover else { continue }
-
-        orderedCandidates.append(
-          WindowSelectionCandidate(
-            target: WindowCaptureTarget(
-              windowID: windowID,
-              frame: frame,
-              displayID: displayID,
-              title: title,
-              bundleIdentifier: bundleIdentifier,
-              ownerPID: info.ownerPID,
-              kind: targetKind
-            ),
-            ownerName: ownerNameVal,
-            windowLayer: windowLayer
-          )
-        )
+      let isOwnApplication = bundleIdentifier == ownBundleIdentifier
+      if excludeOwnApplication, isOwnApplication {
+        continue
       }
 
-      return WindowSelectionSnapshot(orderedCandidates: orderedCandidates)
-    } catch {
-      DiagnosticLogger.shared.logError(
-        .capture,
-        error,
-        "Failed to prepare application mode window candidates"
+      let title = (shareableWindow?.title?.isEmpty == false)
+        ? shareableWindow?.title
+        : (info.title?.isEmpty == false ? info.title : nil)
+      let ownerNameVal = (shareableWindow?.owningApplication?.applicationName.isEmpty == false
+        ? shareableWindow?.owningApplication?.applicationName
+        : nil)
+        ?? (runningApp?.localizedName?.isEmpty == false ? runningApp?.localizedName : nil)
+        ?? info.ownerName
+        ?? ""
+      let targetKind = WindowCaptureSelectionPolicy.targetKind(
+        windowLayer: windowLayer,
+        frame: frame,
+        visibleFrame: NSScreen.screens.first(where: { $0.displayID == displayID })?.visibleFrame,
+        alpha: info.alpha,
+        isOwnApplication: isOwnApplication,
+        isSystemOwned: WindowCaptureSelectionPolicy.isSystemOwned(
+          bundleIdentifier: bundleIdentifier,
+          ownerName: ownerNameVal
+        )
       )
-      return nil
+      guard let targetKind else { continue }
+      // Nonzero-layer popovers are intentionally accepted only by the synchronous
+      // pre-overlay collector. Adding them from this later live query would broaden the
+      // feature beyond UI that was already visible when capture began.
+      guard targetKind != .menuBarPopover else { continue }
+
+      orderedCandidates.append(
+        WindowSelectionCandidate(
+          target: WindowCaptureTarget(
+            windowID: windowID,
+            frame: frame,
+            displayID: displayID,
+            title: title,
+            bundleIdentifier: bundleIdentifier,
+            ownerPID: info.ownerPID,
+            kind: targetKind
+          ),
+          ownerName: ownerNameVal,
+          windowLayer: windowLayer
+        )
+      )
     }
+
+    return WindowSelectionSnapshot(orderedCandidates: orderedCandidates)
   }
 
   /// Retain a visible third-party menu-bar popover before Rockshot creates selection windows.

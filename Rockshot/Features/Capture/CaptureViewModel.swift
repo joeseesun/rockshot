@@ -301,22 +301,28 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
       for entry in liveEntries.sorted(by: { $0.orderIndex < $1.orderIndex }) {
         entry.window.alphaValue = entry.originalAlphaValue
         if !entry.window.isVisible {
-          entry.window.orderFront(nil)
+          if shouldReactivateApp {
+            entry.window.orderFront(nil)
+          } else {
+            // Rockshot was in the background before capture; restore visibility quietly
+            // without yanking an old Annotate/Preferences window in front of other apps.
+            entry.window.orderBack(nil)
+          }
         }
         entry.window.animationBehavior = entry.originalAnimationBehavior
       }
 
-      let keyCandidate = liveEntries.first {
-        $0.windowNumber == keyWindowNumber && $0.window.canBecomeKey
-      } ?? liveEntries.first {
-        $0.windowNumber == mainWindowNumber && $0.window.canBecomeKey
-      } ?? liveEntries.last(where: { $0.window.canBecomeKey })
-
-      if let keyCandidate {
-        keyCandidate.window.makeKeyAndOrderFront(nil)
-      }
-
       if shouldReactivateApp {
+        let keyCandidate = liveEntries.first {
+          $0.windowNumber == keyWindowNumber && $0.window.canBecomeKey
+        } ?? liveEntries.first {
+          $0.windowNumber == mainWindowNumber && $0.window.canBecomeKey
+        } ?? liveEntries.last(where: { $0.window.canBecomeKey })
+
+        if let keyCandidate {
+          keyCandidate.window.makeKeyAndOrderFront(nil)
+        }
+
         NSApp.activate(ignoringOtherApps: true)
       }
 
@@ -2816,7 +2822,14 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           self.isOCRProcessing = true
           let clipboardChangeCount = NSPasteboard.general.changeCount
 
-          let progressToast = AppStatusBarController.shared.isMenuBarIconVisible
+          let recognizingTranslateCardModel: TranslationCardModel? = purpose == .translate
+            ? TranslationCardManager.shared.presentRecognizing(
+              anchorRect: selectedRect,
+              sourceAppName: capturedFrontmostAppName
+            )
+            : nil
+
+          let progressToast: AppToastHandle? = (purpose == .translate || AppStatusBarController.shared.isMenuBarIconVisible)
             ? nil
             : AppToastManager.shared.show(
               message: L10n.OCR.capturingContent,
@@ -2860,11 +2873,18 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                 prefetchedContentTask: prefetchedContentTask
               ) else {
                 AppStatusBarController.shared.setProcessing(false)
-                AppToastManager.shared.show(
-                  message: L10n.ScreenCapture.unableToCaptureSelectedArea,
-                  style: .error,
-                  position: .bottomCenter
-                )
+                if let cardModel = recognizingTranslateCardModel {
+                  TranslationCardManager.shared.failRecognition(
+                    for: cardModel,
+                    message: L10n.ScreenCapture.unableToCaptureSelectedArea
+                  )
+                } else {
+                  AppToastManager.shared.show(
+                    message: L10n.ScreenCapture.unableToCaptureSelectedArea,
+                    style: .error,
+                    position: .bottomCenter
+                  )
+                }
                 QuickAccessSound.failed.play()
                 return
               }
@@ -2914,17 +2934,10 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                   "totalMs": totalDurationMs,
                 ]
                 if let failure = textOutcome.failure {
-                  TranslationCardManager.shared.cancelResnipIfNeeded()
-                  if let progressToast {
-                    AppToastManager.shared.update(
-                      progressToast,
-                      message: failure.localizedDescription,
-                      style: .error,
-                      duration: 4,
-                      variant: .compact
-                    )
-                    progressToastResolved = true
+                  if let cardModel = recognizingTranslateCardModel {
+                    TranslationCardManager.shared.failRecognition(for: cardModel, message: failure.localizedDescription)
                   } else {
+                    TranslationCardManager.shared.cancelResnipIfNeeded()
                     AppToastManager.shared.show(message: failure.localizedDescription, style: .error, duration: 4)
                   }
                   QuickAccessSound.failed.play()
@@ -2932,17 +2945,10 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                 }
                 guard let recognizedText,
                       !recognizedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                  TranslationCardManager.shared.cancelResnipIfNeeded()
-                  if let progressToast {
-                    AppToastManager.shared.update(
-                      progressToast,
-                      message: L10n.OCR.noTextFound,
-                      style: .warning,
-                      duration: 2.5,
-                      variant: .compact
-                    )
-                    progressToastResolved = true
+                  if let cardModel = recognizingTranslateCardModel {
+                    TranslationCardManager.shared.failRecognition(for: cardModel, message: L10n.OCR.noTextFound)
                   } else {
+                    TranslationCardManager.shared.cancelResnipIfNeeded()
                     AppToastManager.shared.show(message: L10n.OCR.noTextFound, style: .warning)
                   }
                   DiagnosticLogger.shared.log(
@@ -2957,17 +2963,8 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                 var context = performanceContext
                 context["chars"] = "\(recognizedText.count)"
                 DiagnosticLogger.shared.log(.info, .ocr, "Translate capture recognized text", context: context)
-                if OCRDeliveryPolicy.shouldHoldTranslation(elapsed: processingDuration) {
-                  OCRPendingResultPrompt.shared.showTranslation(sourceText: recognizedText) {
-                    TranslationCardManager.shared.present(
-                      sourceText: recognizedText,
-                      anchorRect: selectedRect,
-                      sourceAppName: capturedFrontmostAppName
-                    )
-                  }
-                  if OCRResultNotifier.isEnabled() {
-                    QuickAccessSound.complete.play()
-                  }
+                if let cardModel = recognizingTranslateCardModel {
+                  TranslationCardManager.shared.completeRecognition(for: cardModel, text: recognizedText)
                 } else {
                   TranslationCardManager.shared.present(
                     sourceText: recognizedText,
@@ -3114,7 +3111,12 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
               // Error feedback
               AppStatusBarController.shared.setProcessing(false)
               DiagnosticLogger.shared.logError(.ocr, error, "OCR capture failed")
-              if let progressToast {
+              if let cardModel = recognizingTranslateCardModel {
+                TranslationCardManager.shared.failRecognition(
+                  for: cardModel,
+                  message: error.localizedDescription
+                )
+              } else if let progressToast {
                 AppToastManager.shared.update(
                   progressToast,
                   message: error.localizedDescription,
@@ -3124,7 +3126,9 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                 )
                 progressToastResolved = true
               }
-              OCRResultNotifier.shared.report(.failed(errorDescription: error.localizedDescription))
+              if purpose != .translate {
+                OCRResultNotifier.shared.report(.failed(errorDescription: error.localizedDescription))
+              }
               QuickAccessSound.failed.play()
             }
           }

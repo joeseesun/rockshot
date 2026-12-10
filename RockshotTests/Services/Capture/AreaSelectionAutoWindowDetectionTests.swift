@@ -251,4 +251,45 @@ final class AreaSelectionAutoWindowDetectionTests: AreaSelectionOverlayTestCase 
     XCTAssertTrue(overlayView.isManualSelectionInProgress)
     XCTAssertEqual(delegate.manualSelectionBeganPoints, [outsideLocalPoint])
   }
+
+  func testSetWindowSelectionSnapshot_refreshesHighlightWithoutMouseMove() {
+    overlayView.setWindowSelectionSnapshot(nil)
+    setAutoDetect(true)
+    overlayView.testMouseLocationOverride = insideScreenPoint
+    XCTAssertNil(overlayView.testHoveredWindowCandidate)
+
+    overlayView.setWindowSelectionSnapshot(WindowSelectionSnapshot(
+      orderedCandidates: [
+        WindowSelectionCandidate(target: candidateTarget, ownerName: "Test", windowLayer: 0),
+      ]
+    ))
+
+    XCTAssertEqual(overlayView.testHoveredWindowCandidate?.target, candidateTarget)
+    XCTAssertFalse(overlayView.testSelectionBorderLayer.isHidden)
+  }
+
+  func testClick_withoutPriorMouseMove_stillSnapsHoveredWindow() {
+    setAutoDetect(true)
+    overlayView.testMouseLocationOverride = insideScreenPoint
+    XCTAssertNil(overlayView.testHoveredWindowCandidate)
+
+    overlayView.mouseDown(with: mouseEvent(.leftMouseDown, at: insideLocalPoint))
+    XCTAssertFalse(overlayView.isManualSelectionInProgress)
+    overlayView.mouseUp(with: mouseEvent(.leftMouseUp, at: insideLocalPoint))
+
+    XCTAssertEqual(delegate.selectedWindows, [candidateTarget])
+  }
+
+  func testHover_movingOffWindowClearsHighlightBorder() {
+    setAutoDetect(true)
+    overlayView.testMouseLocationOverride = insideScreenPoint
+    overlayView.mouseMoved(with: mouseEvent(.mouseMoved, at: insideLocalPoint))
+    XCTAssertFalse(overlayView.testSelectionBorderLayer.isHidden)
+
+    overlayView.testMouseLocationOverride = outsideScreenPoint
+    overlayView.mouseMoved(with: mouseEvent(.mouseMoved, at: outsideLocalPoint))
+
+    XCTAssertNil(overlayView.testHoveredWindowCandidate)
+    XCTAssertTrue(overlayView.testSelectionBorderLayer.isHidden)
+  }
 }

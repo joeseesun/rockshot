@@ -274,6 +274,9 @@ enum RockshotConfigurationImporter {
     collectEnumString(&reader, "capture", "screenshot", "magnifier_size", allowed: MagnifierSizeOption.allCases.map(\.rawValue), mutations: &mutations) {
       defaults.set($0, forKey: PreferencesKeys.screenshotMagnifierSize)
     }
+    collectBool(&reader, "capture", "screenshot", "show_shortcut_tips", mutations: &mutations) {
+      defaults.set($0, forKey: PreferencesKeys.screenshotShowShortcutTips)
+    }
     collectBool(&reader, "capture", "screenshot", "include_window_shadow", mutations: &mutations) {
       defaults.set($0, forKey: PreferencesKeys.captureIncludeWindowShadow)
     }

@@ -6,9 +6,9 @@
 //
 //  [INPUT]: 依赖 AnnotateState（与编辑器共用的标注状态与 quickProperties 绑定）、InlineAreaAnnotateSession、
 //           AnnotateTextFontMenu、BlurStyleGlyphView、BlurOverflowMenuButton 与 ChatPrivacyGlyphView
-//  [OUTPUT]: 提供 InlineAreaAnnotateCoordinator 与选区内标注面板（工具条、属性条、动作栏）
+//  [OUTPUT]: 提供 InlineAreaAnnotateCoordinator 与选区内标注面板（工具条、属性条、含完成/复制/钉图/OCR/翻译/取消的竖向动作栏及避让碰撞几何）
 //  [POS]: 截图选区内直接标注的界面层。属性条与编辑器浮动检查器读同一组 state 绑定，行为一致。
-//         工具条先放在用户偏好的一侧（annotateInlineToolbarSide），放不下再换另一侧
+//         横条先放在用户偏好的一侧（annotateInlineToolbarSide），竖向动作栏按自由纵向带避开横条与属性条防止重叠
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -239,6 +239,8 @@ private struct InlineAreaAnnotateRootView: View {
   @State private var pendingWindowSelectionStart: CGPoint?
   @AppStorage(PreferencesKeys.annotateInlineToolbarSide)
   private var preferredToolbarSide = InlineAreaVerticalSide.above
+  @AppStorage(PreferencesKeys.screenshotShowShortcutTips)
+  private var showShortcutTips = true
   private let windowDetectionDragThreshold: CGFloat = 4.0
 
   var body: some View {
@@ -323,6 +325,14 @@ private struct InlineAreaAnnotateRootView: View {
           // `InlineAreaMagnifierHostView` as a CALayer (`crosshairProxyLayer`), in the same
           // update as the coordinate bubble — not as a SwiftUI view here.
         }
+
+        shortcutTipsOverlay(
+          viewportRect: viewportRect,
+          desktopRect: desktopRect,
+          selectingPointerPoint: selectingPointerPoint,
+          isSelectionPreviewing: isSelectionPreviewing,
+          containerSize: geometry.size
+        )
       }
       .coordinateSpace(name: InlineAreaCoordinateSpace.root)
       .onContinuousHover(coordinateSpace: .named(InlineAreaCoordinateSpace.root)) { phase in
@@ -339,12 +349,8 @@ private struct InlineAreaAnnotateRootView: View {
           }
         case .ended:
           cursorIndicatorPoint = nil
-          if session.phase == .selecting {
-            session.selectionPointerLocation = nil
-          }
           InlineAreaNativeCursor.restoreArrow()
-          session.hoveredWindowCandidate = nil
-          session.hoveredSmartElementRect = nil
+          session.handleHoverEnded(onDisplay: display.displayID)
         }
       }
       .inlineAreaSelectionGesture(selectionGesture, isEnabled: session.phase == .selecting)
@@ -379,11 +385,17 @@ private struct InlineAreaAnnotateRootView: View {
       .onChanged { value in
         guard session.phase == .selecting else { return }
 
-        if pendingWindowSelectionStart == nil, session.selectionRect == nil,
-           session.hoveredWindowCandidate != nil {
-          // Don't commit to a manual drag yet — the gesture might resolve as a click on the
-          // hovered window instead; crossing the threshold below promotes it to a real drag.
-          pendingWindowSelectionStart = value.startLocation
+        if pendingWindowSelectionStart == nil, session.selectionRect == nil {
+          if session.hoveredWindowCandidate == nil, session.hoveredSmartElementRect == nil {
+            session.updateHoveredWindow(
+              atScreenPoint: screenPoint(fromDesktopPoint: desktopPoint(for: value.startLocation))
+            )
+          }
+          if session.hoveredWindowCandidate != nil || session.hoveredSmartElementRect != nil {
+            // Don't commit to a manual drag yet — the gesture might resolve as a click on the
+            // hovered window/element instead; crossing the threshold below promotes it to a real drag.
+            pendingWindowSelectionStart = value.startLocation
+          }
         }
 
         if let pendingStart = pendingWindowSelectionStart {
@@ -569,6 +581,74 @@ private struct InlineAreaAnnotateRootView: View {
           NSCursor.arrow.set()
         }
       }
+  }
+
+  @ViewBuilder
+  private func shortcutTipsOverlay(
+    viewportRect: CGRect?,
+    desktopRect: CGRect?,
+    selectingPointerPoint: CGPoint?,
+    isSelectionPreviewing: Bool,
+    containerSize: CGSize
+  ) -> some View {
+    if showShortcutTips {
+      let tips = session.phase == .selecting ? session.selectingShortcutTips : session.annotatingShortcutTips
+      let belongsToThisDisplay: Bool = {
+        if session.phase == .selecting {
+          if selectingPointerPoint != nil { return true }
+          return session.selectionPointerLocation == nil
+            && session.displays.first?.displayID == display.displayID
+        }
+        guard let desktopRect else { return false }
+        return session.controlDisplayID(for: desktopRect) == display.displayID
+      }()
+
+      let isActivelyInteracting = session.phase == .selecting
+        ? session.selectionRect != nil
+        : (session.state.isCanvasPointerActive || isSelectionPreviewing || session.isIntelligenceBusy)
+
+      if belongsToThisDisplay, !tips.isEmpty {
+        let insets = display.controlInsets
+        let leadingX = insets.controlLeadingPadding
+        let bottomY = containerSize.height - insets.controlBottomPadding
+        let topY = insets.controlTopPadding
+        let estimatedSize = CGSize(width: 340, height: 32)
+        let bottomLeftRect = CGRect(
+          x: leadingX,
+          y: bottomY - estimatedSize.height,
+          width: estimatedSize.width,
+          height: estimatedSize.height
+        )
+        let topLeftRect = CGRect(
+          x: leadingX,
+          y: topY,
+          width: estimatedSize.width,
+          height: estimatedSize.height
+        )
+        let avoidsBottomLeft = session.phase == .annotating
+          && (viewportRect?.intersects(bottomLeftRect) == true)
+        let avoidsTopLeft = session.phase == .annotating
+          && (viewportRect?.intersects(topLeftRect) == true)
+        let usesTopLeft = avoidsBottomLeft && !avoidsTopLeft
+        let hidesForCollision = avoidsBottomLeft && avoidsTopLeft
+        let isVisible = !isActivelyInteracting && !hidesForCollision
+
+        Color.clear
+          .frame(width: 0, height: 0)
+          .overlay(alignment: usesTopLeft ? .topLeading : .bottomLeading) {
+            CaptureShortcutTipsPillView(
+              tips: tips,
+              onDismiss: session.phase == .annotating ? {
+                showShortcutTips = false
+              } : nil
+            )
+          }
+          .position(x: leadingX, y: usesTopLeft ? topY : bottomY)
+          .opacity(isVisible ? 1 : 0)
+          .allowsHitTesting(isVisible && session.phase == .annotating)
+          .animation(.easeOut(duration: 0.14), value: isVisible)
+      }
+    }
   }
 
   @ViewBuilder
@@ -1290,6 +1370,33 @@ struct InlineAreaControlPlacement {
   let intelligenceDockAnchor: CGPoint
   /// The dock hangs below its anchor (true) or sits on top of it (false).
   let intelligenceDockGrowsDown: Bool
+
+  var toolbarRect: CGRect {
+    CGRect(
+      x: toolbarCenter.x - toolbarWidth / 2,
+      y: toolbarCenter.y - InlineAreaLayout.toolbarHeight / 2,
+      width: toolbarWidth,
+      height: InlineAreaLayout.toolbarHeight
+    )
+  }
+
+  var propertiesRect: CGRect {
+    CGRect(
+      x: propertiesCenter.x - propertiesWidth / 2,
+      y: propertiesCenter.y - InlineAreaLayout.propertiesHeight / 2,
+      width: propertiesWidth,
+      height: InlineAreaLayout.propertiesHeight
+    )
+  }
+
+  var actionRailRect: CGRect {
+    CGRect(
+      x: actionRailCenter.x - InlineAreaLayout.actionRailWidth / 2,
+      y: actionRailCenter.y - InlineAreaLayout.actionRailHeight / 2,
+      width: InlineAreaLayout.actionRailWidth,
+      height: InlineAreaLayout.actionRailHeight
+    )
+  }
 }
 
 private enum InlineAreaToolbarMetrics {
@@ -1344,9 +1451,11 @@ enum InlineAreaLayout {
       + InlineAreaToolbarMetrics.horizontalPadding * 2
   }()
   static let minimumSelectionSize: CGFloat = 24
+  /// Done, Copy, Pin, OCR, Translate, plus Cancel below the divider.
+  static let actionRailButtonCount: CGFloat = 6
   static let actionRailWidth: CGFloat = InlineAreaToolbarMetrics.iconButtonSize + InlineAreaToolbarMetrics.actionRailPadding * 2
-  static let actionRailHeight: CGFloat = InlineAreaToolbarMetrics.iconButtonSize * 4
-    + InlineAreaToolbarMetrics.actionRailSpacing * 4
+  static let actionRailHeight: CGFloat = InlineAreaToolbarMetrics.iconButtonSize * actionRailButtonCount
+    + InlineAreaToolbarMetrics.actionRailSpacing * actionRailButtonCount
     + InlineAreaToolbarMetrics.actionRailDividerHeight
     + InlineAreaToolbarMetrics.actionRailDividerVerticalPadding * 2
     + InlineAreaToolbarMetrics.actionRailPadding * 2
@@ -1439,6 +1548,24 @@ enum InlineAreaControlGeometry {
       controlInsets: controlInsets
     )
 
+    let toolbarRect = CGRect(
+      x: toolbarX - toolbarWidth / 2,
+      y: toolbarCenterY - InlineAreaLayout.toolbarHeight / 2,
+      width: toolbarWidth,
+      height: InlineAreaLayout.toolbarHeight
+    )
+    var horizontalObstacles = [toolbarRect]
+    if showsProperties {
+      horizontalObstacles.append(
+        CGRect(
+          x: propertiesX - propertiesWidth / 2,
+          y: propertiesCenterY - InlineAreaLayout.propertiesHeight / 2,
+          width: propertiesWidth,
+          height: InlineAreaLayout.propertiesHeight
+        )
+      )
+    }
+
     return InlineAreaControlPlacement(
       toolbarWidth: toolbarWidth,
       propertiesWidth: propertiesWidth,
@@ -1448,7 +1575,8 @@ enum InlineAreaControlGeometry {
       actionRailCenter: actionRailPosition(
         for: rect,
         containerSize: containerSize,
-        controlInsets: controlInsets
+        controlInsets: controlInsets,
+        horizontalObstacles: horizontalObstacles
       ),
       intelligenceDockAnchor: dock.anchor,
       intelligenceDockGrowsDown: dock.growsDown
@@ -1666,30 +1794,147 @@ enum InlineAreaControlGeometry {
   private static func actionRailPosition(
     for rect: CGRect,
     containerSize: CGSize,
-    controlInsets: InlineAreaControlInsets
+    controlInsets: InlineAreaControlInsets,
+    horizontalObstacles: [CGRect]
   ) -> CGPoint {
-    let rightX = rect.maxX + InlineAreaLayout.actionRailWidth / 2 + InlineAreaLayout.selectionGap
-    let leftX = rect.minX - InlineAreaLayout.actionRailWidth / 2 - InlineAreaLayout.selectionGap
-    let minimumX = InlineAreaLayout.actionRailWidth / 2 + controlInsets.controlLeadingPadding
-    let maximumX = containerSize.width - InlineAreaLayout.actionRailWidth / 2 - controlInsets.controlTrailingPadding
-    let x: CGFloat
+    let railWidth = InlineAreaLayout.actionRailWidth
+    let railHeight = InlineAreaLayout.actionRailHeight
+    let gap = InlineAreaLayout.controlStackSpacing
+    let rightX = rect.maxX + railWidth / 2 + InlineAreaLayout.selectionGap
+    let leftX = rect.minX - railWidth / 2 - InlineAreaLayout.selectionGap
+    let minimumX = railWidth / 2 + controlInsets.controlLeadingPadding
+    let maximumX = containerSize.width - railWidth / 2 - controlInsets.controlTrailingPadding
+    let preferredX: CGFloat
+    let isInsideFallback: Bool
     if rightX <= maximumX {
-      x = rightX
+      preferredX = rightX
+      isInsideFallback = false
     } else if leftX >= minimumX {
-      x = leftX
+      preferredX = leftX
+      isInsideFallback = false
     } else {
-      x = clamped(
-        rect.maxX - InlineAreaLayout.actionRailWidth / 2 - InlineAreaLayout.selectionGap,
+      preferredX = clamped(
+        rect.maxX - railWidth / 2 - InlineAreaLayout.selectionGap,
         min: minimumX,
         max: maximumX
       )
+      isInsideFallback = true
     }
-    let y = clamped(
+
+    let safeMinY = controlInsets.controlTopPadding
+    let safeMaxY = containerSize.height - controlInsets.controlBottomPadding
+    let defaultY = clamped(
       rect.midY,
-      min: InlineAreaLayout.actionRailHeight / 2 + controlInsets.controlTopPadding,
-      max: containerSize.height - InlineAreaLayout.actionRailHeight / 2 - controlInsets.controlBottomPadding
+      min: safeMinY + railHeight / 2,
+      max: safeMaxY - railHeight / 2
     )
-    return CGPoint(x: x, y: y)
+
+    let blockingObstacles = obstaclesOverlappingHorizontally(
+      horizontalObstacles,
+      centerX: preferredX,
+      width: railWidth,
+      gap: gap
+    )
+    guard !blockingObstacles.isEmpty else {
+      return CGPoint(x: preferredX, y: defaultY)
+    }
+
+    let defaultMinY = defaultY - railHeight / 2
+    let defaultMaxY = defaultY + railHeight / 2
+    let defaultCollides = blockingObstacles.contains { obstacle in
+      defaultMinY < obstacle.maxY + gap && defaultMaxY > obstacle.minY - gap
+    }
+    if !defaultCollides {
+      return CGPoint(x: preferredX, y: defaultY)
+    }
+
+    let freeBands = freeVerticalBands(
+      safeMinY: safeMinY,
+      safeMaxY: safeMaxY,
+      excluding: blockingObstacles,
+      gap: gap
+    )
+    let fittingBands = freeBands.filter { ($0.upperBound - $0.lowerBound) >= railHeight }
+    if let bestY = fittingBands
+      .map({ clamped(rect.midY, min: $0.lowerBound + railHeight / 2, max: $0.upperBound - railHeight / 2) })
+      .min(by: { abs($0 - rect.midY) < abs($1 - rect.midY) })
+    {
+      return CGPoint(x: preferredX, y: bestY)
+    }
+
+    if !isInsideFallback,
+       let obstacleMinX = blockingObstacles.map(\.minX).min(),
+       let obstacleMaxX = blockingObstacles.map(\.maxX).max()
+    {
+      let clearRightX = obstacleMaxX + gap + railWidth / 2
+      let clearLeftX = obstacleMinX - gap - railWidth / 2
+      if preferredX >= rect.midX {
+        if clearRightX <= maximumX {
+          return CGPoint(x: clearRightX, y: defaultY)
+        }
+        if clearLeftX >= minimumX {
+          return CGPoint(x: clearLeftX, y: defaultY)
+        }
+      } else {
+        if clearLeftX >= minimumX {
+          return CGPoint(x: clearLeftX, y: defaultY)
+        }
+        if clearRightX <= maximumX {
+          return CGPoint(x: clearRightX, y: defaultY)
+        }
+      }
+    }
+
+    return CGPoint(x: preferredX, y: defaultY)
+  }
+
+  private static func obstaclesOverlappingHorizontally(
+    _ obstacles: [CGRect],
+    centerX: CGFloat,
+    width: CGFloat,
+    gap: CGFloat
+  ) -> [CGRect] {
+    let minX = centerX - width / 2 - gap
+    let maxX = centerX + width / 2 + gap
+    return obstacles.filter { $0.maxX > minX && $0.minX < maxX }
+  }
+
+  private static func freeVerticalBands(
+    safeMinY: CGFloat,
+    safeMaxY: CGFloat,
+    excluding obstacles: [CGRect],
+    gap: CGFloat
+  ) -> [ClosedRange<CGFloat>] {
+    guard safeMinY < safeMaxY else { return [] }
+    let forbidden: [ClosedRange<CGFloat>] = obstacles
+      .compactMap { obstacle in
+        let lower = max(safeMinY, obstacle.minY - gap)
+        let upper = min(safeMaxY, obstacle.maxY + gap)
+        return lower < upper ? lower ... upper : nil
+      }
+      .sorted { $0.lowerBound < $1.lowerBound }
+
+    var merged: [ClosedRange<CGFloat>] = []
+    for interval in forbidden {
+      if let last = merged.last, interval.lowerBound <= last.upperBound {
+        merged[merged.count - 1] = last.lowerBound ... max(last.upperBound, interval.upperBound)
+      } else {
+        merged.append(interval)
+      }
+    }
+
+    var bands: [ClosedRange<CGFloat>] = []
+    var cursor = safeMinY
+    for interval in merged {
+      if interval.lowerBound > cursor {
+        bands.append(cursor ... interval.lowerBound)
+      }
+      cursor = max(cursor, interval.upperBound)
+    }
+    if safeMaxY > cursor {
+      bands.append(cursor ... safeMaxY)
+    }
+    return bands
   }
 
   private static func spaceAbove(
@@ -3221,7 +3466,7 @@ private struct InlineAreaPropertyGroup<Content: View>: View {
   }
 }
 
-/// Done first (the one accent control), then the two ways out with the image, and Cancel
+/// Done first (the one accent control), then Copy, Pin, OCR, Translate, and Cancel
 /// set apart below the hairline.
 private struct InlineAreaActionRail: View {
   @ObservedObject var session: InlineAreaAnnotateSession
@@ -3231,6 +3476,7 @@ private struct InlineAreaActionRail: View {
       InlineAreaIconButton(
         icon: "checkmark",
         tooltip: L10n.Common.withShortcut(L10n.Common.done, "⌘S"),
+        isEnabled: !session.isIntelligenceBusy,
         isProminent: true
       ) {
         Task { await session.finish() }
@@ -3245,9 +3491,26 @@ private struct InlineAreaActionRail: View {
 
       InlineAreaIconButton(
         icon: "pin",
-        tooltip: L10n.Common.withShortcut(L10n.PreferencesQuickAccess.pinToScreenAction, "⌘T")
+        tooltip: L10n.Common.withShortcut(L10n.PreferencesQuickAccess.pinToScreenAction, "⌘T"),
+        isEnabled: !session.isIntelligenceBusy
       ) {
         Task { await session.finishAndPin() }
+      }
+
+      InlineAreaIconButton(
+        icon: "text.viewfinder",
+        tooltip: L10n.Actions.captureTextOCR,
+        isEnabled: !session.isIntelligenceBusy
+      ) {
+        session.recognizeTextAndCopy()
+      }
+
+      InlineAreaIconButton(
+        icon: "translate",
+        tooltip: L10n.Translate.bobWindowTitle,
+        isEnabled: !session.isIntelligenceBusy
+      ) {
+        session.recognizeTextAndTranslate()
       }
 
       InlineAreaRailDivider()

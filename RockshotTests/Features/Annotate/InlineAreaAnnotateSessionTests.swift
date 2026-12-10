@@ -562,6 +562,120 @@ final class InlineAreaAnnotateSessionTests: XCTestCase {
   }
 
   @MainActor
+  func testApplyWindowSelectionSnapshot_immediatelyHighlightsWindowUnderStationaryCursor() throws {
+    let suite = "InlineAreaAnnotateSessionTests.snapshotArrival.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(true, forKey: PreferencesKeys.screenshotAutoDetectWindowUnderCursor)
+
+    let session = try makeSelectionSession(defaults: defaults)
+    defer { session.cancel() }
+
+    let target = WindowCaptureTarget(
+      windowID: 42,
+      frame: CGRect(x: 100, y: 100, width: 300, height: 200),
+      displayID: 999_999_999,
+      title: "Sample",
+      bundleIdentifier: "com.example.sample",
+      ownerPID: 1234
+    )
+    let snapshot = WindowSelectionSnapshot(
+      orderedCandidates: [WindowSelectionCandidate(target: target, ownerName: "Sample", windowLayer: 0)]
+    )
+
+    session.applyWindowSelectionSnapshot(snapshot, screenPoint: CGPoint(x: 200, y: 200))
+    XCTAssertEqual(session.hoveredWindowCandidate?.target, target)
+  }
+
+  @MainActor
+  func testHandleHoverEnded_preservesHoverWhilePointerRemainsOnAnyDisplay() throws {
+    let suite = "InlineAreaAnnotateSessionTests.hoverEnded.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(true, forKey: PreferencesKeys.screenshotAutoDetectWindowUnderCursor)
+
+    let session = try makeSelectionSession(defaults: defaults)
+    defer { session.cancel() }
+
+    let target = WindowCaptureTarget(
+      windowID: 43,
+      frame: CGRect(x: 100, y: 100, width: 300, height: 200),
+      displayID: 999_999_999,
+      title: "Sample",
+      bundleIdentifier: "com.example.sample",
+      ownerPID: 1234
+    )
+    let snapshot = WindowSelectionSnapshot(
+      orderedCandidates: [WindowSelectionCandidate(target: target, ownerName: "Sample", windowLayer: 0)]
+    )
+    session.applyWindowSelectionSnapshot(snapshot, screenPoint: CGPoint(x: 200, y: 200))
+    XCTAssertEqual(session.hoveredWindowCandidate?.target, target)
+
+    // Pointer is still inside the display frame — stray/cross-display `.ended` must not clear it.
+    session.handleHoverEnded(onDisplay: 999_999_999, currentMouseLocation: CGPoint(x: 200, y: 200))
+    XCTAssertEqual(session.hoveredWindowCandidate?.target, target)
+
+    // Pointer moved outside every display frame — hover state clears.
+    session.handleHoverEnded(onDisplay: 999_999_999, currentMouseLocation: CGPoint(x: 2000, y: 2000))
+    XCTAssertNil(session.hoveredWindowCandidate)
+  }
+
+  @MainActor
+  func testPointerTrackingTick_recoversDroppedWindowHoverWithoutMovement() throws {
+    let suite = "InlineAreaAnnotateSessionTests.tickRecovery.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(true, forKey: PreferencesKeys.screenshotAutoDetectWindowUnderCursor)
+
+    let session = try makeSelectionSession(defaults: defaults)
+    defer { session.cancel() }
+
+    let target = WindowCaptureTarget(
+      windowID: 44,
+      frame: CGRect(x: 100, y: 100, width: 300, height: 200),
+      displayID: 999_999_999,
+      title: "Sample",
+      bundleIdentifier: "com.example.sample",
+      ownerPID: 1234
+    )
+    let snapshot = WindowSelectionSnapshot(
+      orderedCandidates: [WindowSelectionCandidate(target: target, ownerName: "Sample", windowLayer: 0)]
+    )
+    let point = CGPoint(x: 200, y: 200)
+    session.handlePointerTrackingTick(screenPoint: point)
+    session.applyWindowSelectionSnapshot(snapshot, screenPoint: point)
+    session.hoveredWindowCandidate = nil
+
+    // Same stationary point: tick must recover the cleared candidate.
+    session.handlePointerTrackingTick(screenPoint: point)
+    XCTAssertEqual(session.hoveredWindowCandidate?.target, target)
+  }
+
+  func testCaptureShortcutTipsStore_defaultsEnabledAndRotatesTwoTipsPerPhase() throws {
+    let suite = "InlineAreaAnnotateSessionTests.shortcutTips.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    XCTAssertTrue(CaptureShortcutTipsStore.isEnabled(defaults: defaults))
+    CaptureShortcutTipsStore.setEnabled(false, defaults: defaults)
+    XCTAssertFalse(CaptureShortcutTipsStore.isEnabled(defaults: defaults))
+    CaptureShortcutTipsStore.setEnabled(true, defaults: defaults)
+    XCTAssertTrue(CaptureShortcutTipsStore.isEnabled(defaults: defaults))
+
+    let selectingPair0 = CaptureShortcutTipsStore.tips(for: .selecting, pairIndex: 0)
+    let selectingPair1 = CaptureShortcutTipsStore.tips(for: .selecting, pairIndex: 1)
+    XCTAssertEqual(selectingPair0.count, 2)
+    XCTAssertEqual(selectingPair1.count, 2)
+    XCTAssertNotEqual(selectingPair0.map(\.id), selectingPair1.map(\.id))
+
+    let annotatingPair0 = CaptureShortcutTipsStore.tips(for: .annotating, pairIndex: 0)
+    let annotatingPair1 = CaptureShortcutTipsStore.tips(for: .annotating, pairIndex: 1)
+    XCTAssertEqual(annotatingPair0.count, 2)
+    XCTAssertEqual(annotatingPair1.count, 2)
+    XCTAssertNotEqual(annotatingPair0.map(\.id), annotatingPair1.map(\.id))
+  }
+
+  @MainActor
   private func makeSelectionSession(
     defaults: UserDefaults? = nil,
     onComplete: @escaping (CaptureResult) -> Void = { _ in }

@@ -141,8 +141,9 @@ final class MenuBarCustomizationStoreTests: XCTestCase {
       captureOrder,
       [.captureAreaAnnotate, .capturePin, .captureArea, .captureApplication, .captureFullscreen,
        .captureActiveWindow, .scrollingCapture, .captureOCR, .captureTranslate, .captureSmartElement,
-       .captureObjectCutout, .captureDelayed, .captureDelayedFullscreen, .automations]
+       .captureDelayed, .captureDelayedFullscreen, .automations]
     )
+    XCTAssertFalse(captureOrder.contains(.captureObjectCutout), "Retired objectCutout must be hidden from menu bar")
     XCTAssertTrue(store.isHidden(.captureAreaAnnotate))
   }
 

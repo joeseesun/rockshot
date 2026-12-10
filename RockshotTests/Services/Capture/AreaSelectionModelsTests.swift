@@ -127,6 +127,7 @@ final class CaptureViewModelTests: XCTestCase {
       backing: .buffered,
       defer: false
     )
+    window.isReleasedWhenClosed = false
     window.animationBehavior = .documentWindow
     window.alphaValue = 0.85
     window.orderFront(nil)
@@ -148,6 +149,10 @@ final class CaptureViewModelTests: XCTestCase {
     XCTAssertEqual(window.animationBehavior, .documentWindow)
     XCTAssertEqual(window.alphaValue, 0.85, accuracy: 0.001)
     XCTAssertTrue(window.isVisible)
+    XCTAssertFalse(
+      window.isKeyWindow,
+      "Background window restored with shouldReactivateApp=false must not steal key focus"
+    )
   }
 }
 

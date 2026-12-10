@@ -580,6 +580,46 @@ final class BobTranslationCardTests: XCTestCase {
     XCTAssertFalse(L10n.Translate.aiAdvancedDisclosureTitle.isEmpty)
     XCTAssertFalse(L10n.Translate.speechAdvancedDisclosureTitle.isEmpty)
   }
+
+  @MainActor
+  func testTranslationCardModel_recognizingStateTransitionsToTranslationAndFailure() async throws {
+    let suite = "BobTranslationCardTests.recognizing.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    var translatedRequests: [String] = []
+    let model = TranslationCardModel(
+      sourceText: "",
+      isRecognizingSource: true,
+      defaults: defaults,
+      appLanguageIdentifier: "zh-Hans",
+      isAppleTranslationSupported: false,
+      cache: TranslationResultCache(capacity: 8),
+      remoteRunner: { _, text, _, _ in
+        translatedRequests.append(text)
+        return "你好，世界"
+      }
+    )
+
+    XCTAssertTrue(model.isRecognizingSource)
+    XCTAssertNil(model.sourceRecognitionFailureMessage)
+    XCTAssertTrue(model.engineStates.isEmpty)
+
+    model.finishSourceRecognition(text: "Hello world")
+    XCTAssertFalse(model.isRecognizingSource)
+    XCTAssertEqual(model.sourceText, "Hello world")
+    XCTAssertFalse(model.engineStates.isEmpty)
+
+    // Allow the mock remote runner task to finish.
+    try await Task.sleep(nanoseconds: 50_000_000)
+    XCTAssertEqual(translatedRequests, ["Hello world"])
+    XCTAssertEqual(model.translatedText, "你好，世界")
+
+    model.failSourceRecognition(message: "No text found")
+    XCTAssertFalse(model.isRecognizingSource)
+    XCTAssertEqual(model.sourceRecognitionFailureMessage, "No text found")
+    XCTAssertTrue(model.engineStates.isEmpty)
+  }
 }
 
 private enum SimpleTOMLTestQuoter {

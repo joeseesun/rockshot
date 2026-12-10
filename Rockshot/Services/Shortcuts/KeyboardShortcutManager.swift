@@ -96,8 +96,14 @@ struct ShortcutConfig: Equatable, Codable {
     modifiers: UInt32(optionKey | shiftKey)
   )
 
-  /// Option + Shift + 2 (Snip to Translate): pairs with OCR's ⇧⌘2 in the ⌥⇧ tool family.
+  /// Cmd + Shift + 1 (Snip to Translate): pairs with OCR's ⇧⌘2 at the start of the ⇧⌘1–8 capture row.
   static let defaultTranslate = ShortcutConfig(
+    keyCode: UInt32(kVK_ANSI_1),
+    modifiers: UInt32(cmdKey | shiftKey)
+  )
+
+  /// Legacy ⌥⇧2 default used before Snip to Translate claimed ⇧⌘1.
+  static let legacyDefaultTranslate = ShortcutConfig(
     keyCode: UInt32(kVK_ANSI_2),
     modifiers: UInt32(optionKey | shiftKey)
   )
@@ -109,7 +115,7 @@ struct ShortcutConfig: Equatable, Codable {
     modifiers: UInt32(optionKey | shiftKey)
   )
 
-  /// Cmd + Shift + 1
+  /// Legacy Cmd + Shift + 1 (retired: Object Cutout is hidden and ⇧⌘1 now belongs to Snip to Translate).
   static let defaultObjectCutout = ShortcutConfig(
     keyCode: UInt32(kVK_ANSI_1),
     modifiers: UInt32(cmdKey | shiftKey)
@@ -848,7 +854,7 @@ final class KeyboardShortcutManager {
 
   // Hotkey IDs
   /// Optional global shortcuts left unbound by default (Occam's razor) so only
-  /// the 8 high-frequency global combos (⌘⇧1–7 + ⌘⇧V) claim system-wide hotkeys.
+  /// high-frequency global combos (⌘⇧1–8, ⌘⇧V, ⌥⇧B) claim system-wide hotkeys.
   static let occamOptionalGlobalKinds: Set<GlobalShortcutKind> = [
     .pauseResumeRecording,
     .togglePenRecording,
@@ -867,13 +873,13 @@ final class KeyboardShortcutManager {
     .smartElement,
     .measureScreen,
     .pinClipboard,
+    .objectCutout,
   ]
 
   /// Ordered core global shortcuts shown prominently in Shortcuts Preferences.
   static let coreGlobalKindsOrder: [GlobalShortcutKind] = [
-    .objectCutout,
-    .ocr,
     .translate,
+    .ocr,
     .fullscreen,
     .area,
     .recording,
@@ -1133,6 +1139,7 @@ final class KeyboardShortcutManager {
     seedDefaultClearedShortcutsOnFirstLaunchIfNeeded()
     migrateToOccamShortcutDefaultsIfNeeded()
     promoteTranslateShortcutIfNeeded()
+    migrateObjectCutoutShortcutToTranslateIfNeeded()
     unbindNewDefaultIfTaken(
       kind: .translate,
       storageKey: translateShortcutKey,
@@ -2012,6 +2019,52 @@ final class KeyboardShortcutManager {
     translateShortcut = .defaultTranslate
     saveClearedShortcuts()
     saveShortcuts()
+  }
+
+  /// One-time migration: retire Object Cutout's default ⌘⇧1 binding and hand ⌘⇧1 to
+  /// Snip to Translate for existing installs whose Translate was still on the old ⌥⇧2 default
+  /// (or unbound), while preserving any custom shortcut the user configured for Translate.
+  private func migrateObjectCutoutShortcutToTranslateIfNeeded() {
+    guard !UserDefaults.standard.bool(forKey: PreferencesKeys.shortcutsTranslateClaimedCmdShift1V1) else { return }
+    UserDefaults.standard.set(true, forKey: PreferencesKeys.shortcutsTranslateClaimedCmdShift1V1)
+
+    let decoder = JSONDecoder()
+    var didMutateCleared = false
+    var didMutateShortcuts = false
+
+    let storedCutout = UserDefaults.standard.data(forKey: objectCutoutShortcutKey)
+      .flatMap { try? decoder.decode(ShortcutConfig.self, from: $0) }
+    if !clearedShortcuts.contains(.objectCutout),
+       storedCutout == nil || storedCutout == .defaultObjectCutout {
+      clearedShortcuts.insert(.objectCutout)
+      UserDefaults.standard.removeObject(forKey: objectCutoutShortcutKey)
+      didMutateCleared = true
+    }
+
+    let storedTranslate = UserDefaults.standard.data(forKey: translateShortcutKey)
+      .flatMap { try? decoder.decode(ShortcutConfig.self, from: $0) }
+    let translateWasDefaultOrUnset = clearedShortcuts.contains(.translate)
+      || storedTranslate == nil
+      || storedTranslate == .legacyDefaultTranslate
+    if translateWasDefaultOrUnset {
+      let isTaken = GlobalShortcutKind.allCases.contains { other in
+        other != .translate && shortcut(for: other) == .defaultTranslate
+      }
+      if !isTaken {
+        if clearedShortcuts.remove(.translate) != nil {
+          didMutateCleared = true
+        }
+        translateShortcut = .defaultTranslate
+        didMutateShortcuts = true
+      }
+    }
+
+    if didMutateCleared {
+      saveClearedShortcuts()
+    }
+    if didMutateShortcuts {
+      saveShortcuts()
+    }
   }
 
   /// A default added in a later release (e.g. ⌥⇧2 for Translate) must not steal a

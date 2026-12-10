@@ -28,7 +28,7 @@ Windows 与 Linux 的 Super/Win 键组合大多被桌面环境占用，默认值
 | 重复上次区域 | ⌃⇧⌘4 | Ctrl+Alt+Shift+4 |
 | 当前窗口 | ⇧⌘9 | Ctrl+Shift+9 |
 | 识别文字 | ⇧⌘2 | Ctrl+Shift+2 |
-| 截图翻译 | ⌥⇧2 | Alt+Shift+2 |
+| 截图翻译 | ⇧⌘1 | Ctrl+Shift+1 |
 | 剪贴板面板 | ⇧⌘V | Ctrl+Shift+V |
 | 打开标注 | ⇧⌘A | Ctrl+Shift+A |
 | 拼图对比 | ⌥⇧B | Ctrl+Alt+Shift+B |
