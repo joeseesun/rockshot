@@ -67,7 +67,13 @@
 
 ## 快速安装
 
-### 推荐方式：下载公证版安装包（macOS 13+，Apple 芯片与 Intel 通用）
+### 方式一：Homebrew（推荐，自动同步最新版并链接 `rockshot` CLI）
+
+```bash
+brew install --cask joeseesun/tap/rockshot
+```
+
+### 方式二：下载公证版安装包（macOS 13+，Apple 芯片与 Intel 通用）
 
 1. 前往 **[GitHub Releases](https://github.com/joeseesun/rockshot/releases/latest)** 或官网 **[rockshot.qiaomu.ai](https://rockshot.qiaomu.ai)** 下载最新 `Rockshot-v*.dmg`。
 2. 双击打开 `.dmg`，顺着窗口箭头将 **Rockshot** 拖入 `Applications`（即使直接在磁盘映像里双击运行，应用也会提示一键移入「应用程序」并自动推出安装盘）。
@@ -316,6 +322,14 @@ Most of the time, the screenshot you just took and the snippet of code, URL, or 
 ---
 
 ## Quick Install
+
+Install via Homebrew (automatically links the embedded `rockshot` CLI onto `PATH`):
+
+```bash
+brew install --cask joeseesun/tap/rockshot
+```
+
+Or install manually:
 
 1. Download the latest signed & Apple-notarized Universal `.dmg` (**macOS 13+**, Apple Silicon + Intel) from **[GitHub Releases](https://github.com/joeseesun/rockshot/releases/latest)** or **[rockshot.qiaomu.ai](https://rockshot.qiaomu.ai)**.
 2. Open the `.dmg` and drag **Rockshot** into `Applications` (if launched directly from the disk image, Rockshot offers a one-click move to `/Applications` and auto-ejects the volume).
