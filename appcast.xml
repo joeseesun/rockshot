@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.9.7</title>
+      <sparkle:version>270</sparkle:version>
+      <sparkle:shortVersionString>2.9.7</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Fri, 11 Dec 2026 08:55:40 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>默认冻结屏幕所见即所截 · 底部模式切换胶囊（A / Space / F）· 截图与标注核心性能内存深度优化（v2.9.7）</h3><ul><li><strong>默认开启「冻结屏幕」所见即所截（弹层 / 通知中心 / 视频帧零丢失）</strong>：新装与存量用户（一次性平滑迁移，可随时在设置中关闭）默认在按截屏快捷键的 <code>t=0ms</code> 瞬间同步定格当前画面，菜单栏日历弹层、通知中心及正在播放的视频帧不再消失或继续播放；实况模式同步修复消失弹层合成与窗口抓取兜底。</li><li><strong>底部居中磨砂模式切换胶囊 + <code>A</code> / 拖拽前 <code>Space</code> 切窗口 + <code>F</code> 切冻结（三端同步）</strong>：选区底部新增暗色磨砂胶囊（<code>区域</code> / <code>窗口 A</code> / <code>已冻结 F</code>），点击或按 <code>A</code>、拖拽前按 <code>Space</code> 即可在区域与窗口吸附间一键切换（拖拽中按 <code>Space</code> 仍平移选区），按 <code>F</code> 随时在本次截图内切换冻结/实况；Windows (<code>v0.6.5</code>) 与 Linux (<code>v0.6.6</code>) 同步上线。</li><li><strong>截图与标注核心链路深度性能与内存优化</strong>：引入内存直传（<code>CaptureInMemoryImageStore</code>）消除截后重复读写盘；阴影模糊 1/4 降采样与背景 1024px 预渲染实现 10× 提速并设 48 MB 缓存上限；副屏并行冻结与 GPU 帧缓冲快路径；框选裁切后即刻释放冻结底图；后台 OCR 索引新增 <code>&lt;1ms</code> 文本梯度预筛跳过纯照片。</li><li><strong>「截图并标注」独立工具栏自定义 + 滚动长截图直达标注</strong>：<code>⇧⌘7</code> 截图并标注横条工具栏支持独立自定义常驻工具与顺序；滚动长截图 HUD 新增「标注」快捷按钮；录屏区域引导精简为紧凑单行胶囊。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.9.7/Rockshot-v2.9.7.dmg"
+        sparkle:edSignature="Q3K6FAEDO/9PmBMaR27ZUdxQ3mcthpLCKB48DWoKbvKSu53EbDEbqdTVnLYhDWxI/DNveB2IwQy5h1077h60Bg=="
+        length="92850555"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.9.7/Rockshot-269-to-270.delta"
+          sparkle:deltaFrom="269"
+          length="5021162"
+          type="application/octet-stream"
+          sparkle:edSignature="jwvprycGLOETDzqmlA3heityPuC3hHn1urkMImR02e+sRetPmzGiz3+hbo2UwgrgT6t5H5BMcQrMimv1Tv+EAg=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.9.6</title>
       <sparkle:version>269</sparkle:version>
       <sparkle:shortVersionString>2.9.6</sparkle:shortVersionString>
