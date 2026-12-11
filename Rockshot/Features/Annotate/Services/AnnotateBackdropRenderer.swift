@@ -18,6 +18,11 @@ nonisolated enum AnnotateBackdropRenderer {
   // MARK: - 绘制
   // ============================================================
 
+  /// 平滑渐变层（底色 + 丝绸色场 + 光斑 + 暗角）渲染长边上限。
+  /// 这些层严格低频平滑，在 1024px 上绘制后双线性放大到 3K/4K 与全分辨率逐像素绘制肉眼无异，
+  /// 但导出与自动预设渲染速度提升 4–10×；颗粒层（grain）仍在目标设备像素 1:1 原分辨率叠加。
+  private static let smoothBackdropMaxLongEdge: CGFloat = 1024
+
   /// 把规格画进 `rect`。上下文按 y 轴向上处理（位图上下文的默认方向）。
   static func draw(_ spec: BackdropSpec, in context: CGContext, rect: CGRect) {
     guard rect.width > 0, rect.height > 0 else { return }
@@ -25,6 +30,40 @@ nonisolated enum AnnotateBackdropRenderer {
 
     context.saveGState()
     context.clip(to: rect)
+
+    let deviceScaleX = max(abs(context.userSpaceToDeviceSpaceTransform.a), 0.0001)
+    let deviceScaleY = max(abs(context.userSpaceToDeviceSpaceTransform.d), 0.0001)
+    let pixelWidth = rect.width * deviceScaleX
+    let pixelHeight = rect.height * deviceScaleY
+    let longEdge = max(pixelWidth, pixelHeight)
+
+    if longEdge > smoothBackdropMaxLongEdge,
+       let smoothImage = renderSmoothLayers(
+         spec,
+         pixelWidth: pixelWidth,
+         pixelHeight: pixelHeight,
+         colorSpace: colorSpace
+       ) {
+      context.saveGState()
+      context.interpolationQuality = .high
+      context.draw(smoothImage, in: rect)
+      context.restoreGState()
+    } else {
+      drawSmoothLayersDirectly(spec, in: context, rect: rect, colorSpace: colorSpace)
+    }
+
+    if spec.grain > 0 {
+      drawGrain(strength: spec.grain, in: context, rect: rect)
+    }
+    context.restoreGState()
+  }
+
+  private static func drawSmoothLayersDirectly(
+    _ spec: BackdropSpec,
+    in context: CGContext,
+    rect: CGRect,
+    colorSpace: CGColorSpace
+  ) {
     drawBase(spec, in: context, rect: rect, colorSpace: colorSpace)
     if let flow = spec.flow {
       drawFlow(flow, in: context, rect: rect)
@@ -35,10 +74,33 @@ nonisolated enum AnnotateBackdropRenderer {
     if spec.vignette > 0 {
       drawVignette(strength: spec.vignette, in: context, rect: rect, colorSpace: colorSpace)
     }
-    if spec.grain > 0 {
-      drawGrain(strength: spec.grain, in: context, rect: rect)
-    }
-    context.restoreGState()
+  }
+
+  private static func renderSmoothLayers(
+    _ spec: BackdropSpec,
+    pixelWidth: CGFloat,
+    pixelHeight: CGFloat,
+    colorSpace: CGColorSpace
+  ) -> CGImage? {
+    let scale = smoothBackdropMaxLongEdge / max(pixelWidth, pixelHeight)
+    let width = max(1, Int((pixelWidth * scale).rounded()))
+    let height = max(1, Int((pixelHeight * scale).rounded()))
+    guard let offscreen = CGContext(
+      data: nil,
+      width: width,
+      height: height,
+      bitsPerComponent: 8,
+      bytesPerRow: 0,
+      space: colorSpace,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { return nil }
+    drawSmoothLayersDirectly(
+      spec,
+      in: offscreen,
+      rect: CGRect(x: 0, y: 0, width: width, height: height),
+      colorSpace: colorSpace
+    )
+    return offscreen.makeImage()
   }
 
   private static func drawBase(
@@ -199,15 +261,21 @@ nonisolated enum AnnotateBackdropRenderer {
     var spec: BackdropSpec
     var width: Int
     var height: Int
+
+    var estimatedBytes: Int {
+      max(width * height * 4, 1)
+    }
   }
 
   private final class CacheBox: @unchecked Sendable {
     let lock = NSLock()
     var images: [CacheKey: CGImage] = [:]
     var order: [CacheKey] = []
+    var totalBytes: Int = 0
   }
 
-  /// 预览拖动滑杆时尺寸连续变化，留足 72 张避免侧栏色块与画布互相淘汰。
+  /// 预览位图缓存总字节上限（48 MB）与条数上限（72 条），采用 LRU 淘汰避免高分画布触发系统内存压力。
+  static let maxCacheBytes = 48 * 1024 * 1024
   private static let cacheLimit = 72
   private static let cache = CacheBox()
 
@@ -219,11 +287,15 @@ nonisolated enum AnnotateBackdropRenderer {
 
     cache.lock.lock()
     let cached = cache.images[key]
+    if cached != nil, let idx = cache.order.firstIndex(of: key) {
+      cache.order.remove(at: idx)
+      cache.order.append(key)
+    }
     cache.lock.unlock()
     return cached
   }
 
-  /// 渲染到指定像素尺寸的位图，结果按规格与尺寸缓存。
+  /// 渲染到指定像素尺寸的位图，结果按规格与尺寸缓存（受 48 MB 字节预算与 LRU 约束）。
   static func image(_ spec: BackdropSpec, pixelSize: CGSize) -> CGImage? {
     let width = max(1, Int(pixelSize.width.rounded()))
     let height = max(1, Int(pixelSize.height.rounded()))
@@ -231,6 +303,10 @@ nonisolated enum AnnotateBackdropRenderer {
 
     cache.lock.lock()
     if let cached = cache.images[key] {
+      if let idx = cache.order.firstIndex(of: key) {
+        cache.order.remove(at: idx)
+        cache.order.append(key)
+      }
       cache.lock.unlock()
       return cached
     }
@@ -248,15 +324,33 @@ nonisolated enum AnnotateBackdropRenderer {
     draw(spec, in: context, rect: CGRect(x: 0, y: 0, width: width, height: height))
     guard let image = context.makeImage() else { return nil }
 
-    cache.lock.lock()
-    cache.images[key] = image
-    cache.order.append(key)
-    if cache.order.count > cacheLimit {
-      let evicted = cache.order.removeFirst()
-      cache.images[evicted] = nil
+    let cost = key.estimatedBytes
+    // Oversized one-off export bitmaps (> 50% of budget) bypass the preview cache.
+    if cost <= maxCacheBytes / 2 {
+      cache.lock.lock()
+      if cache.images[key] != nil, let idx = cache.order.firstIndex(of: key) {
+        cache.order.remove(at: idx)
+      } else {
+        cache.totalBytes += cost
+      }
+      cache.images[key] = image
+      cache.order.append(key)
+      while (cache.totalBytes > maxCacheBytes || cache.order.count > cacheLimit), !cache.order.isEmpty {
+        let evicted = cache.order.removeFirst()
+        if cache.images.removeValue(forKey: evicted) != nil {
+          cache.totalBytes = max(0, cache.totalBytes - evicted.estimatedBytes)
+        }
+      }
+      cache.lock.unlock()
     }
-    cache.lock.unlock()
     return image
+  }
+
+  /// 当前缓存估算占用字节数（供测试与内存诊断使用）。
+  static var currentCacheBytes: Int {
+    cache.lock.lock()
+    defer { cache.lock.unlock() }
+    return cache.totalBytes
   }
 
   /// 清除所有缓存的渲染位图（内存压力或应用长驻空闲时调用）。
@@ -264,6 +358,7 @@ nonisolated enum AnnotateBackdropRenderer {
     cache.lock.lock()
     cache.images.removeAll()
     cache.order.removeAll()
+    cache.totalBytes = 0
     cache.lock.unlock()
   }
 

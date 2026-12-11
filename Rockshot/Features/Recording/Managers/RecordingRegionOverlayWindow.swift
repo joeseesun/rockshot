@@ -838,112 +838,71 @@ final class RecordingRegionOverlayView: NSView {
   }
 
   private func drawGuidance(_ guidance: RecordingRegionOverlayGuidance, in rect: CGRect) {
-    let horizontalInset = min(max(16, rect.width * 0.08), 28)
+    let horizontalInset = min(max(14, rect.width * 0.06), 24)
     let availableWidth = rect.width - horizontalInset * 2
-    guard availableWidth >= 120 else { return }
+    guard availableWidth >= 100 else { return }
 
-    let prefersCompactLayout = rect.width < 230 || rect.height < 110
-    let showsDetail = !prefersCompactLayout && guidance.detail != nil
-    let titleFont = NSFont.systemFont(ofSize: prefersCompactLayout ? 15 : 17, weight: .semibold)
-    let detailFont = NSFont.systemFont(ofSize: prefersCompactLayout ? 11 : 12, weight: .medium)
+    let titleFont = NSFont.systemFont(ofSize: 12, weight: .medium)
     let paragraphStyle = NSMutableParagraphStyle()
-    paragraphStyle.alignment = .center
-    paragraphStyle.lineBreakMode = .byWordWrapping
-
-    let shadow = NSShadow()
-    shadow.shadowColor = NSColor.black.withAlphaComponent(0.45)
-    shadow.shadowBlurRadius = 8
-    shadow.shadowOffset = .zero
+    paragraphStyle.alignment = .left
+    paragraphStyle.lineBreakMode = .byTruncatingTail
 
     let titleAttributes: [NSAttributedString.Key: Any] = [
       .font: titleFont,
-      .foregroundColor: NSColor.white,
-      .paragraphStyle: paragraphStyle,
-      .shadow: shadow
-    ]
-    let detailAttributes: [NSAttributedString.Key: Any] = [
-      .font: detailFont,
-      .foregroundColor: NSColor.white.withAlphaComponent(0.84),
+      .foregroundColor: NSColor.white.withAlphaComponent(0.94),
       .paragraphStyle: paragraphStyle
     ]
 
-    let textWidth = min(availableWidth - 24, 336)
+    let dotSize: CGFloat = 6
+    let dotSpacing: CGFloat = 7
+    let horizontalPadding: CGFloat = 12
+    let maxTextWidth = max(40, min(availableWidth - horizontalPadding * 2 - dotSize - dotSpacing, 320))
     let titleString = NSAttributedString(string: guidance.title, attributes: titleAttributes)
-    let titleBounds = titleString.boundingRect(
-      with: CGSize(width: textWidth, height: .greatestFiniteMagnitude),
+    let measuredText = titleString.boundingRect(
+      with: CGSize(width: maxTextWidth, height: 20),
       options: [.usesLineFragmentOrigin, .usesFontLeading]
     )
 
-    let detailString = showsDetail
-      ? NSAttributedString(string: guidance.detail ?? "", attributes: detailAttributes)
-      : nil
-    let detailBounds = detailString?.boundingRect(
-      with: CGSize(width: textWidth, height: .greatestFiniteMagnitude),
-      options: [.usesLineFragmentOrigin, .usesFontLeading]
-    ) ?? .zero
-
-    let cardWidth = min(max(160, textWidth + 24), availableWidth)
-    let cardHeight = max(
-      prefersCompactLayout ? 38 : 44,
-      ceil(titleBounds.height) + (showsDetail ? ceil(detailBounds.height) + 6 : 0) + 22
-    )
-    let defaultY = rect.maxY - cardHeight - 18
-    let cardY = max(rect.minY + 12, defaultY)
-    let cardRect = CGRect(
-      x: rect.midX - cardWidth / 2,
-      y: cardY,
-      width: cardWidth,
-      height: cardHeight
+    let textWidth = min(ceil(measuredText.width), maxTextWidth)
+    let pillWidth = min(availableWidth, horizontalPadding * 2 + dotSize + dotSpacing + textWidth)
+    let pillHeight: CGFloat = 28
+    let pillY = max(rect.minY + 12, rect.maxY - pillHeight - 14)
+    let pillRect = CGRect(
+      x: rect.midX - pillWidth / 2,
+      y: pillY,
+      width: pillWidth,
+      height: pillHeight
     )
 
-    let fillPath = NSBezierPath(
-      roundedRect: cardRect,
-      xRadius: prefersCompactLayout ? 12 : 14,
-      yRadius: prefersCompactLayout ? 12 : 14
+    let capsule = NSBezierPath(
+      roundedRect: pillRect,
+      xRadius: pillHeight / 2,
+      yRadius: pillHeight / 2
     )
-    NSColor.black.withAlphaComponent(prefersCompactLayout ? 0.74 : 0.8).setFill()
-    fillPath.fill()
+    NSColor(srgbRed: 0.09, green: 0.09, blue: 0.11, alpha: 0.78).setFill()
+    capsule.fill()
 
-    let strokePath = NSBezierPath(
-      roundedRect: cardRect,
-      xRadius: prefersCompactLayout ? 12 : 14,
-      yRadius: prefersCompactLayout ? 12 : 14
-    )
-    strokePath.lineWidth = 1
-    guidance.tone.accentColor.withAlphaComponent(0.5).setStroke()
-    strokePath.stroke()
+    capsule.lineWidth = 0.75
+    NSColor.white.withAlphaComponent(0.16).setStroke()
+    capsule.stroke()
 
-    let accentRect = CGRect(
-      x: cardRect.midX - min(cardRect.width * 0.22, 44) / 2,
-      y: cardRect.maxY - 6,
-      width: min(cardRect.width * 0.22, 44),
-      height: 3
-    )
-    let accentPath = NSBezierPath(
-      roundedRect: accentRect,
-      xRadius: 1.5,
-      yRadius: 1.5
+    let dotRect = CGRect(
+      x: pillRect.minX + horizontalPadding,
+      y: pillRect.midY - dotSize / 2,
+      width: dotSize,
+      height: dotSize
     )
     guidance.tone.accentColor.withAlphaComponent(0.95).setFill()
-    accentPath.fill()
+    NSBezierPath(ovalIn: dotRect).fill()
 
+    let textHeight = ceil(measuredText.height)
     let titleRect = CGRect(
-      x: cardRect.minX + 12,
-      y: cardRect.maxY - ceil(titleBounds.height) - (showsDetail ? 12 : (cardHeight - ceil(titleBounds.height)) / 2),
-      width: cardRect.width - 24,
-      height: ceil(titleBounds.height)
+      x: dotRect.maxX + dotSpacing,
+      y: pillRect.midY - textHeight / 2,
+      width: textWidth,
+      height: textHeight
     )
     titleString.draw(with: titleRect, options: [.usesLineFragmentOrigin, .usesFontLeading])
-
-    if let detailString, showsDetail {
-      let detailRect = CGRect(
-        x: cardRect.minX + 12,
-        y: cardRect.minY + 10,
-        width: cardRect.width - 24,
-        height: ceil(detailBounds.height)
-      )
-      detailString.draw(with: detailRect, options: [.usesLineFragmentOrigin, .usesFontLeading])
-    }
   }
 
   private func drawRecordingResizeHandles(for rect: CGRect) {

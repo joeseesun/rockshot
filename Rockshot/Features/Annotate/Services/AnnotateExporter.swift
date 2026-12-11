@@ -301,6 +301,202 @@ final class AnnotateExporter {
     return newURL
   }
 
+  nonisolated static func imageData(
+    from cgImage: CGImage,
+    scale: CGFloat,
+    for fileExtension: String
+  ) -> Data? {
+    let ext = fileExtension.lowercased()
+    let utType: CFString
+    if let type = ImageEncoderSupport.typeIdentifier(forExtension: ext) {
+      guard ImageEncoderSupport.canEncode(typeIdentifier: type) else {
+        DiagnosticLogger.shared.log(.error, .export, "No image encoder for .\(ext)")
+        return nil
+      }
+      utType = type as CFString
+    } else {
+      utType = ImageEncoderSupport.pngType as CFString
+    }
+
+    let properties = imageDestinationProperties(for: ext, scaleFactor: scale)
+    if utType as String == ImageEncoderSupport.pngType {
+      return ImageEncoderSupport.encodePNG(cgImage, properties: properties)
+    }
+
+    let data = NSMutableData()
+    guard let destination = CGImageDestinationCreateWithData(data, utType, 1, nil) else {
+      return nil
+    }
+    let encodedImage = (ext == "jpg" || ext == "jpeg") ? ImageEncoderSupport.flattenedOnWhite(cgImage) : cgImage
+    CGImageDestinationAddImage(destination, encodedImage, properties)
+    guard CGImageDestinationFinalize(destination) else {
+      return nil
+    }
+    return data as Data
+  }
+
+  /// Off-main pure-CoreGraphics canvas effects renderer (`nonisolated`) used by background
+  /// auto-preset baking to avoid blocking `@MainActor` or touching AppKit `NSGraphicsContext`.
+  nonisolated static func renderCanvasEffectsCGImage(
+    sourceCGImage: CGImage,
+    logicalSize: CGSize,
+    scale: CGFloat,
+    effects: AnnotationCanvasEffects,
+    resolvedWallpaper: CGImage? = nil
+  ) -> (image: CGImage, logicalSize: CGSize, scale: CGFloat)? {
+    let startedAt = CFAbsoluteTimeGetCurrent()
+    var outputSizeDescription = "nil"
+    defer {
+      let durationMs = Int((CFAbsoluteTimeGetCurrent() - startedAt) * 1_000)
+      DiagnosticLogger.shared.log(.debug, .annotate, "Render canvas effects completed", context: [
+        "background": "\(effects.backgroundStyle)",
+        "outputSize": outputSizeDescription,
+        "durationMs": "\(durationMs)"
+      ])
+    }
+
+    let resolvedScale = max(scale, 1)
+    let hasBackdrop = effects.backgroundStyle != .none
+    let balance: AnnotateBalanceLayout? = ((effects.autoBalance || effects.inset > 0) && hasBackdrop)
+      ? AnnotateContentBalancer.layout(
+        for: sourceCGImage,
+        region: CGRect(origin: .zero, size: logicalSize),
+        imagePointSize: logicalSize,
+        balances: effects.autoBalance,
+        inset: effects.inset
+      )
+      : nil
+    let effectiveBounds = balance?.canvasRect ?? CGRect(origin: .zero, size: logicalSize)
+    let padding = hasBackdrop ? effects.padding : 0
+    let alignmentSpace: CGFloat = effects.imageAlignment != .center ? 40 : 0
+    let frameStyle: CanvasFrameStyle = (hasBackdrop || effects.frameStyle.hasWindowChrome) ? effects.frameStyle : .none
+    let frameOutsets = frameStyle.hasWindowChrome ? frameStyle.outsets(for: effectiveBounds.size) : .zero
+    let framedSize = CGSize(
+      width: effectiveBounds.width + frameOutsets.horizontal,
+      height: effectiveBounds.height + frameOutsets.vertical
+    )
+    let backdropSpec: BackdropSpec?
+    if case .gradient(let preset) = effects.backgroundStyle {
+      backdropSpec = preset == .auto
+        ? AnnotateBackdropPalette.adaptiveSpec(for: sourceCGImage)
+        : preset.spec
+    } else {
+      backdropSpec = nil
+    }
+
+    let totalSize: NSSize = effects.aspectRatio.canvasSize(
+      for: framedSize,
+      padding: padding,
+      alignmentSpace: alignmentSpace,
+      orientation: effects.aspectRatioOrientation
+    )
+    outputSizeDescription = "\(Int(totalSize.width))x\(Int(totalSize.height))"
+
+    let pixelWidth = max(1, Int(ceil(totalSize.width * resolvedScale)))
+    let pixelHeight = max(1, Int(ceil(totalSize.height * resolvedScale)))
+    let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+
+    guard let context = CGContext(
+      data: nil,
+      width: pixelWidth,
+      height: pixelHeight,
+      bitsPerComponent: 8,
+      bytesPerRow: 0,
+      space: colorSpace,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { return nil }
+
+    context.scaleBy(
+      x: CGFloat(pixelWidth) / max(totalSize.width, 1),
+      y: CGFloat(pixelHeight) / max(totalSize.height, 1)
+    )
+
+    if hasBackdrop {
+      AnnotateOuterCorner.clip(
+        context,
+        size: totalSize,
+        radius: AnnotateOuterCorner.resolved(
+          manual: effects.outerCornerRadius,
+          innerRadius: effects.cornerRadius,
+          padding: padding
+        )
+      )
+    }
+
+    let fullRect = CGRect(origin: .zero, size: totalSize)
+    switch effects.backgroundStyle {
+    case .none:
+      break
+    case .gradient(let preset):
+      AnnotateBackdropRenderer.draw(backdropSpec ?? preset.spec, in: context, rect: fullRect)
+    case .solidColor(let color):
+      context.setFillColor(NSColor(color).cgColor)
+      context.fill(fullRect)
+      if effects.isBlurredBackgroundEnabled {
+        drawBlurredBackgroundTint(effect: effects.blurredBackgroundEffect, in: context, rect: fullRect)
+      }
+    case .wallpaper(let url):
+      if url.scheme == "preset",
+         let presetName = url.host,
+         let preset = WallpaperPreset(rawValue: presetName) {
+        drawLinearGradient(colors: preset.colors, in: context, size: totalSize)
+      } else if let resolvedWallpaper {
+        context.draw(resolvedWallpaper, in: fullRect)
+        if effects.isBlurredBackgroundEnabled {
+          drawBlurredBackgroundTint(effect: effects.blurredBackgroundEffect, in: context, rect: fullRect)
+        }
+      }
+    case .blurred:
+      if let resolvedWallpaper {
+        context.draw(resolvedWallpaper, in: fullRect)
+        drawBlurredBackgroundTint(effect: effects.blurredBackgroundEffect, in: context, rect: fullRect)
+      }
+    }
+
+    let framedOrigin = destinationOrigin(
+      imageSize: framedSize,
+      totalSize: totalSize,
+      alignment: effects.imageAlignment
+    )
+    let destOrigin = CGPoint(
+      x: framedOrigin.x + frameOutsets.leading,
+      y: framedOrigin.y + frameOutsets.bottom
+    )
+    let imageRect = CGRect(origin: destOrigin, size: effectiveBounds.size)
+
+    drawScreenshotPlate(
+      imageRect: imageRect,
+      canvasRect: fullRect,
+      cornerRadius: effects.cornerRadius,
+      shadowIntensity: hasBackdrop ? effects.shadowIntensity : 0,
+      fill: balance?.fill,
+      frameStyle: frameStyle,
+      in: context
+    ) {
+      let sourceImageBounds = CGRect(origin: .zero, size: logicalSize)
+      let visibleSourceBounds = effectiveBounds.intersection(sourceImageBounds)
+      guard !visibleSourceBounds.isNull, !visibleSourceBounds.isEmpty else { return }
+      let drawRect = CGRect(
+        x: destOrigin.x + visibleSourceBounds.minX - effectiveBounds.minX,
+        y: destOrigin.y + visibleSourceBounds.minY - effectiveBounds.minY,
+        width: visibleSourceBounds.width,
+        height: visibleSourceBounds.height
+      )
+      if let pixelRect = sourcePixelCropRect(
+        for: visibleSourceBounds,
+        imageSize: logicalSize,
+        pixelSize: CGSize(width: sourceCGImage.width, height: sourceCGImage.height)
+      ), let cropped = sourceCGImage.cropping(to: pixelRect) {
+        context.draw(cropped, in: drawRect)
+      } else {
+        context.draw(sourceCGImage, in: drawRect)
+      }
+    }
+
+    guard let outputCGImage = context.makeImage() else { return nil }
+    return (outputCGImage, totalSize, resolvedScale)
+  }
+
   static func renderCanvasEffects(
     sourceImage: NSImage,
     effects: AnnotationCanvasEffects
@@ -745,6 +941,9 @@ final class AnnotateExporter {
   /// Draw the flat-canvas screenshot shadow without painting beneath the source image.
   /// The even-odd clip keeps only the blurred pixels outside the rounded silhouette,
   /// so transparent source pixels and native-resolution screenshot pixels stay untouched.
+  /// Large canvases render the Gaussian shadow at 1/4 pixel resolution (capped at 1024px)
+  /// and composite with high-quality bilinear scaling inside the crisp vector even-odd clip,
+  /// cutting CPU shadow blur cost by ~10–16× with visually identical soft falloff.
   nonisolated private static func drawCanvasShadow(
     imageRect: CGRect,
     canvasRect: CGRect,
@@ -753,7 +952,8 @@ final class AnnotateExporter {
     in context: CGContext
   ) {
     let opacity = min(max(intensity, 0), 1)
-    guard opacity > 0, imageRect.width > 0, imageRect.height > 0 else { return }
+    guard opacity > 0, imageRect.width > 0, imageRect.height > 0,
+          canvasRect.width > 0, canvasRect.height > 0 else { return }
 
     let radius = min(
       max(cornerRadius, 0),
@@ -773,6 +973,24 @@ final class AnnotateExporter {
     context.addPath(outsideSilhouette)
     context.clip(using: .evenOdd)
 
+    let deviceScaleX = max(abs(context.userSpaceToDeviceSpaceTransform.a), 1)
+    let deviceScaleY = max(abs(context.userSpaceToDeviceSpaceTransform.d), 1)
+    let pixelArea = canvasRect.width * deviceScaleX * canvasRect.height * deviceScaleY
+
+    if pixelArea >= 64_000,
+       let shadowImage = renderDownsampledShadowImage(
+         imageRect: imageRect,
+         canvasRect: canvasRect,
+         cornerRadius: radius,
+         opacity: opacity,
+         deviceScale: max(deviceScaleX, deviceScaleY)
+       ) {
+      context.interpolationQuality = .high
+      context.draw(shadowImage, in: canvasRect)
+      context.restoreGState()
+      return
+    }
+
     context.setShadow(
       offset: CGSize(
         width: AnnotateCanvasDefaults.shadowOffsetX,
@@ -785,6 +1003,67 @@ final class AnnotateExporter {
     context.setFillColor(NSColor.black.cgColor)
     context.fillPath()
     context.restoreGState()
+  }
+
+  nonisolated private static func renderDownsampledShadowImage(
+    imageRect: CGRect,
+    canvasRect: CGRect,
+    cornerRadius: CGFloat,
+    opacity: CGFloat,
+    deviceScale: CGFloat
+  ) -> CGImage? {
+    let quarterScale = max(0.25 * deviceScale, 0.25)
+    let maxLongEdge: CGFloat = 1024
+    let rawWidth = canvasRect.width * quarterScale
+    let rawHeight = canvasRect.height * quarterScale
+    let clamp = min(1, maxLongEdge / max(rawWidth, rawHeight, 1))
+    let bufWidth = max(32, Int((rawWidth * clamp).rounded()))
+    let bufHeight = max(32, Int((rawHeight * clamp).rounded()))
+
+    let sx = CGFloat(bufWidth) / canvasRect.width
+    let sy = CGFloat(bufHeight) / canvasRect.height
+    let avgScale = (sx + sy) * 0.5
+
+    let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    guard let shadowContext = CGContext(
+      data: nil,
+      width: bufWidth,
+      height: bufHeight,
+      bitsPerComponent: 8,
+      bytesPerRow: 0,
+      space: colorSpace,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { return nil }
+
+    let scaledRect = CGRect(
+      x: (imageRect.minX - canvasRect.minX) * sx,
+      y: (imageRect.minY - canvasRect.minY) * sy,
+      width: imageRect.width * sx,
+      height: imageRect.height * sy
+    )
+    let scaledRadius = min(
+      cornerRadius * avgScale,
+      min(scaledRect.width, scaledRect.height) / 2
+    )
+    let scaledSilhouette = CGPath(
+      roundedRect: scaledRect,
+      cornerWidth: scaledRadius,
+      cornerHeight: scaledRadius,
+      transform: nil
+    )
+
+    shadowContext.setShadow(
+      offset: CGSize(
+        width: AnnotateCanvasDefaults.shadowOffsetX * sx,
+        height: -AnnotateCanvasDefaults.shadowOffsetY * sy
+      ),
+      blur: AnnotateCanvasDefaults.shadowRadius * avgScale,
+      color: CGColor(gray: 0, alpha: opacity)
+    )
+    shadowContext.addPath(scaledSilhouette)
+    shadowContext.setFillColor(CGColor(gray: 0, alpha: 1))
+    shadowContext.fillPath()
+    return shadowContext.makeImage()
   }
 
   /// Draw only the source-image portion that intersects the requested canvas bounds.
@@ -1035,7 +1314,7 @@ final class AnnotateExporter {
     context.restoreGState()
   }
 
-  nonisolated private static func makeBlurredBackgroundImage(
+  nonisolated static func makeBlurredBackgroundImage(
     from image: NSImage?,
     effect: BlurredBackgroundEffect
   ) -> NSImage? {

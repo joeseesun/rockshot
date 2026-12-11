@@ -16,8 +16,9 @@
 ## 成员清单
 
 ### 区域选择叠加层
-AreaSelectionWindow.swift: 区域选择 NSPanel 池（defer: true 延迟分配 WindowServer 显存，选区结束闲置 10s 自动 trimIdleWindowPool 回收）与 AreaSelectionController。每块屏一个窗口，画暗层、选框、尺寸标签与光标；支持 C 复制色值即退、X 切换色值格式、⌘T/T 一键钉桌面；松手调用 completion
+AreaSelectionWindow.swift: 区域选择 NSPanel 池（defer: true 延迟分配 WindowServer 显存，选区结束闲置 10s 自动 trimIdleWindowPool 回收）与 AreaSelectionController。每块屏一个窗口，画暗层、选框、尺寸标签与光标；支持 A/未拖拽前 Space 切换窗口模式、F 键切换冻结/实时、C 复制色值即退、X 切换色值格式、⌘T/T 一键钉桌面；松手调用 completion
 AreaSelectionBackdrop.swift: 叠加层背景快照与选择结果的值类型（AreaSelectionResult、FrozenDisplaySnapshot 等）
+CaptureModeControlPill.swift: 截屏底部居中模式切换胶囊（区域 / 窗口 A / 已冻结 F），由 AreaSelectionOverlayView 统一路由 Frozen 与 Live-Passthrough 的悬停与点击事件，拖拽时自动隐身
 AreaSelectionMagnifier.swift: 选区放大镜 CALayer 树，默认开启放大镜，支持像素网格、X 键切换 RGB/HEX、C 键复制色值
 AreaSelectionMoveLogic.swift: 空格移动选区的锚点与位移纯逻辑
 AreaSelectionPresentationLogic.swift: 池化窗口的上屏状态纯判定，供看门狗使用
@@ -53,6 +54,7 @@ PostCaptureRouting.swift: 决定截后动作由全局偏好、直接钉到桌面
 ScreenshotPresetAutoApplier.swift: 给新截图套用标注画布预设
 ScreenshotLastAreaStore.swift: 记住上次区域，用于一键重截
 CaptureOriginStore.swift: 截图文件到屏幕原区域的短期映射
+CaptureInMemoryImageStore.swift: 截后有界内存直传缓存（最多 4 项 / 30s TTL / 内存压力即清），连接 ScreenCaptureManager、ScreenshotPresetAutoApplier、ClipboardHelper 与 AnnotateWindowController，消除新鲜截图的多余读盘与 PNG 重复解码
 CaptureOutputNaming.swift: 截图与录屏的文件名生成
 TempCaptureManager.swift: 不自动保存时的临时文件目录与清理
 

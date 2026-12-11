@@ -121,6 +121,23 @@ final class OCRService {
     try await recognizeWithVision(request, allowsGeometryChangingRecovery: true)
   }
 
+  /// Single-pass built-in Apple Vision recognition for silent background clipboard/history
+  /// indexing. Avoids 3-pass + contrast/vertical fallback retry storms on non-text screenshots
+  /// while keeping user-initiated OCR (`recognizeWithVision`) at full recovery strength.
+  func recognizeForBackgroundIndexing(_ request: OCRRequest) async throws -> OCRResult {
+    guard request.image.width > 2, request.image.height > 2 else { throw OCRError.noTextFound }
+    let run = OCRRun()
+    let profile = VisionOCRProfile.resolve(for: request)
+    let languageContext = request.preferredLanguageIdentifier ?? "auto"
+    return try await recognize(
+      request,
+      using: profile,
+      languageContext: languageContext,
+      isFallback: false,
+      run: run
+    )
+  }
+
   /// Text with positions for overlays (Annotate Auto Translate). Always Vision, because
   /// custom endpoints return no geometry. Inherits the OCR language, profiles and the
   /// contrast recovery pass; skips the vertical-CJK pass, whose normalized image has

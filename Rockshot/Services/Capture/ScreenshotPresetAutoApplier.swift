@@ -58,6 +58,191 @@ final class ScreenshotPresetAutoApplier {
   /// Fixed id for the synthetic "Recent backdrop" preset; never stored in the preset list.
   private static let recentBackdropPresetID = UUID(uuidString: "00000000-0000-0000-0000-0000000BEA07")!
 
+  /// Off-main preset auto-apply used by post-capture pipelines and automations.
+  /// Reuses in-memory `CGImage` + PNG bytes from `CaptureInMemoryImageStore` (eliminating
+  /// redundant disk read + PNG decode), renders canvas effects & encodes off `@MainActor`,
+  /// and caches the rendered result back in RAM for instant clipboard copy & Annotate open.
+  func applyDefaultPresetIfNeededAsync(to url: URL) async -> AnnotationSessionData? {
+    let savedDefaultPreset: AnnotateCanvasPreset? = {
+      let presets = presetStore.loadPresets()
+      guard let id = presetStore.loadDefaultPresetId(validating: presets) else { return nil }
+      return presets.first(where: { $0.id == id })
+    }()
+
+    guard savedDefaultPreset != nil || presetStore.autoAppliesRecentBackdrop else {
+      return nil
+    }
+
+    let cachedEntry = CaptureInMemoryImageStore.shared.entry(for: url)
+    let fileExists = cachedEntry != nil || FileManager.default.fileExists(atPath: url.path)
+    guard fileExists else {
+      DiagnosticLogger.shared.log(
+        .warning,
+        .annotate,
+        "Screenshot preset auto-apply skipped; file missing",
+        context: ["fileName": url.lastPathComponent]
+      )
+      return nil
+    }
+
+    // Acquire security scope on MainActor around the off-main read/write so sandboxed export folders stay accessible.
+    let readScope = cachedEntry?.encodedData == nil ? fileAccess.beginAccessingURL(url) : nil
+    let writeScope = fileAccess.beginAccessingURL(url.deletingLastPathComponent())
+    defer {
+      readScope?.stop()
+      writeScope.stop()
+    }
+
+    let resolvedSource: (cgImage: CGImage, logicalSize: CGSize, scale: CGFloat, originalData: Data)?
+    if let cachedEntry {
+      let originalData: Data
+      if let cachedBytes = cachedEntry.encodedData {
+        originalData = cachedBytes
+      } else if let readBytes = await Task.detached(priority: .userInitiated, operation: {
+        try? Data(contentsOf: url)
+      }).value {
+        originalData = readBytes
+      } else {
+        return nil
+      }
+      resolvedSource = (cachedEntry.cgImage, cachedEntry.logicalSize, cachedEntry.scaleFactor, originalData)
+    } else {
+      let loaded: (CGImage, CGSize, CGFloat, Data)? = await Task.detached(priority: .userInitiated) {
+        guard let data = try? Data(contentsOf: url),
+              let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+          return nil
+        }
+        let scale = Self.imageScaleFromProperties(source: source)
+        let size = CGSize(width: CGFloat(cgImage.width) / scale, height: CGFloat(cgImage.height) / scale)
+        return (cgImage, size, scale, data)
+      }.value
+      resolvedSource = loaded
+    }
+
+    guard let source = resolvedSource else {
+      DiagnosticLogger.shared.log(
+        .warning,
+        .annotate,
+        "Screenshot preset auto-apply skipped; image load failed",
+        context: ["fileName": url.lastPathComponent]
+      )
+      return nil
+    }
+
+    guard let preset = resolvedPreset(from: savedDefaultPreset, forImageSize: source.logicalSize) else {
+      return nil
+    }
+    let effects = preset.payload.canvasEffects
+    guard Self.defaultPresetChangesCanvas(preset.payload) else {
+      DiagnosticLogger.shared.log(
+        .debug,
+        .annotate,
+        "Screenshot preset auto-apply skipped; preset leaves image unchanged",
+        context: ["fileName": url.lastPathComponent, "preset": preset.name]
+      )
+      return nil
+    }
+
+    let resolvedWallpaperCGImage = resolveCustomWallpaperCGImage(for: effects)
+    let fileExtension = url.pathExtension
+    let renderResult: (cgImage: CGImage, scale: CGFloat, encodedData: Data)? = await Task.detached(priority: .userInitiated) {
+      guard let rendered = AnnotateExporter.renderCanvasEffectsCGImage(
+        sourceCGImage: source.cgImage,
+        logicalSize: source.logicalSize,
+        scale: source.scale,
+        effects: effects,
+        resolvedWallpaper: resolvedWallpaperCGImage
+      ),
+      let renderedData = AnnotateExporter.imageData(
+        from: rendered.image,
+        scale: rendered.scale,
+        for: fileExtension
+      ) else {
+        return nil
+      }
+      do {
+        try renderedData.write(to: url, options: .atomic)
+      } catch {
+        return nil
+      }
+      return (rendered.image, rendered.scale, renderedData)
+    }.value
+
+    guard let renderResult else {
+      DiagnosticLogger.shared.log(
+        .error,
+        .annotate,
+        "Screenshot preset auto-apply failed; off-main render or write failed",
+        context: ["fileName": url.lastPathComponent, "preset": preset.name]
+      )
+      return nil
+    }
+
+    CaptureInMemoryImageStore.shared.store(
+      url: url,
+      cgImage: renderResult.cgImage,
+      scaleFactor: renderResult.scale,
+      encodedData: renderResult.encodedData
+    )
+
+    DiagnosticLogger.shared.log(
+      .info,
+      .annotate,
+      "Screenshot preset auto-applied",
+      context: ["fileName": url.lastPathComponent, "preset": preset.name]
+    )
+
+    let predecodedSourceImage = NSImage(cgImage: source.cgImage, size: source.logicalSize)
+    return AnnotationSessionData(
+      originalImageData: source.originalData,
+      annotations: [],
+      canvasEffects: effects,
+      selectedCanvasPresetId: preset.id == Self.recentBackdropPresetID ? nil : preset.id,
+      isSelectedCanvasPresetDirty: false,
+      cropRect: nil,
+      sourceLogicalSize: source.logicalSize,
+      predecodedSourceImage: predecodedSourceImage
+    )
+  }
+
+  private nonisolated static func imageScaleFromProperties(source: CGImageSource) -> CGFloat {
+    guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
+      return 1.0
+    }
+    if let dpiWidth = props[kCGImagePropertyDPIWidth] as? Double, dpiWidth > 72.0 {
+      return max(1.0, CGFloat((dpiWidth / 72.0).rounded()))
+    }
+    return 1.0
+  }
+
+  private func resolveCustomWallpaperCGImage(for effects: AnnotationCanvasEffects) -> CGImage? {
+    let url: URL?
+    let preferBlurred: Bool
+    switch effects.backgroundStyle {
+    case .wallpaper(let wallpaperURL) where wallpaperURL.scheme != "preset":
+      url = wallpaperURL
+      preferBlurred = effects.isBlurredBackgroundEnabled
+    case .blurred(let wallpaperURL):
+      url = wallpaperURL
+      preferBlurred = true
+    default:
+      return nil
+    }
+    guard let url else { return nil }
+    let image = fileAccess.withScopedAccess(to: url) {
+      NSImage(contentsOf: url)
+    }
+    guard let image else { return nil }
+    if preferBlurred, let blurred = AnnotateExporter.makeBlurredBackgroundImage(
+      from: image,
+      effect: effects.blurredBackgroundEffect
+    ) {
+      return AnnotateExporter.bestCGImage(from: blurred)
+    }
+    return AnnotateExporter.bestCGImage(from: image)
+  }
+
   func applyDefaultPresetIfNeeded(to url: URL) -> AnnotationSessionData? {
     let savedDefaultPreset: AnnotateCanvasPreset? = {
       let presets = presetStore.loadPresets()

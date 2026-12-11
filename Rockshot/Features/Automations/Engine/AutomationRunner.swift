@@ -318,7 +318,7 @@ final class AutomationRunner {
       // An explicit canvas preset step decides instead of the default preset.
       if !automation.contains(.applyCanvasPreset) {
         for file in inputFiles where file.kind == .image {
-          if let sessionData = environment.prepareScreenshot(file.url) {
+          if let sessionData = await environment.prepareScreenshot(file.url) {
             state.sessionData[file.url] = sessionData
           }
         }

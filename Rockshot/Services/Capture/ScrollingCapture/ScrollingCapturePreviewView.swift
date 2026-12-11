@@ -84,14 +84,24 @@ struct ScrollingCapturePreviewView: View {
           }
         } else {
           VStack(spacing: 8) {
-            Image(systemName: "photo")
-              .font(.system(size: 22, weight: .medium))
-              .foregroundStyle(LiquidGlassTokens.inkMuted)
-            Text(L10n.ScrollingCapture.captionStartCaptureToLockFirstFrame)
-              .font(.system(size: 11))
-              .foregroundStyle(LiquidGlassTokens.inkMuted)
-              .multilineTextAlignment(.center)
+            if model.phase == .ready {
+              Image(systemName: "photo")
+                .font(.system(size: 22, weight: .medium))
+                .foregroundStyle(LiquidGlassTokens.inkMuted)
+              Text(L10n.ScrollingCapture.captionStartCaptureToLockFirstFrame)
+                .font(.system(size: 11))
+                .foregroundStyle(LiquidGlassTokens.inkMuted)
+                .multilineTextAlignment(.center)
+            } else {
+              ProgressView()
+                .controlSize(.small)
+              Text(L10n.ScrollingCaptureStatus.capturingFirstFrame)
+                .font(.system(size: 11))
+                .foregroundStyle(LiquidGlassTokens.inkMuted)
+                .multilineTextAlignment(.center)
+            }
           }
+          .padding(.horizontal, 12)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
       }

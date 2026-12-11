@@ -705,9 +705,9 @@ final class AnnotateCoreTests: XCTestCase {
     }
   }
 
-  func testInlineAreaActionRailHeightFitsSixButtonsIncludingOCRAndTranslate() {
-    XCTAssertEqual(InlineAreaLayout.actionRailButtonCount, 6)
-    XCTAssertGreaterThan(InlineAreaLayout.actionRailHeight, ToolbarConstants.iconButtonSize * 6)
+  func testInlineAreaActionRailHeightFitsSevenButtonsIncludingScrollingCaptureOCRAndTranslate() {
+    XCTAssertEqual(InlineAreaLayout.actionRailButtonCount, 7)
+    XCTAssertGreaterThan(InlineAreaLayout.actionRailHeight, ToolbarConstants.iconButtonSize * 7)
   }
 
   func testInlineAreaIntelligenceDock_hangsBelowSelectionWhenToolbarIsAbove() {
@@ -776,13 +776,21 @@ final class AnnotateCoreTests: XCTestCase {
     )
   }
 
-  func testInlineAreaToolbarPreferredWidthFitsEveryInlineTool() {
-    let toolCount = AnnotationToolType.inlineToolGroups.reduce(0) { $0 + $1.count }
-    XCTAssertEqual(toolCount, AnnotationToolType.inlineAnnotateTools.count)
-    // Tools plus the move grip, undo and redo, each at least one button wide.
+  func testInlineAreaToolbarPreferredWidthFitsPinnedToolsAndOverflowControl() {
+    let defaultToolCount = InlineAnnotateToolbarLayout.default.displayGroups.reduce(0) { $0 + $1.count }
+    XCTAssertEqual(defaultToolCount, 1 + AnnotationToolType.primaryTools.count)
+    // Pinned tools plus the move grip, overflow (`...`), undo and redo, each at least one button wide.
     XCTAssertGreaterThan(
       InlineAreaLayout.toolbarPreferredWidth,
-      CGFloat(toolCount + 3) * ToolbarConstants.iconButtonSize
+      CGFloat(defaultToolCount + 4) * ToolbarConstants.iconButtonSize
+    )
+
+    let allPinnedLayout = InlineAnnotateToolbarLayout(pinned: AnnotationToolType.drawableTools)
+    let allPinnedToolCount = allPinnedLayout.displayGroups.reduce(0) { $0 + $1.count }
+    XCTAssertEqual(allPinnedToolCount, AnnotationToolType.inlineAnnotateTools.count)
+    XCTAssertGreaterThan(
+      InlineAreaLayout.toolbarPreferredWidth(for: allPinnedLayout),
+      InlineAreaLayout.toolbarPreferredWidth
     )
   }
 

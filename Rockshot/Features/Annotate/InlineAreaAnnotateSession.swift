@@ -101,6 +101,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
   private let defaults: UserDefaults
   private let context: CaptureContext
   private let onComplete: (CaptureResult) -> Void
+  private let onStartScrollingCapture: ((CGRect) -> Void)?
   private let windows = NSHashTable<NSWindow>.weakObjects()
   private var localKeyMonitor: Any?
   private var globalKeyMonitor: Any?
@@ -152,6 +153,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
     context: CaptureContext = .empty,
     prefetchedContentTask: ShareableContentPrefetchTask? = nil,
     excludeOwnApplication: Bool = false,
+    onStartScrollingCapture: ((CGRect) -> Void)? = nil,
     onComplete: @escaping (CaptureResult) -> Void
   ) {
     self.primaryDisplayID = primaryDisplayID
@@ -165,6 +167,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
     self.outputFormat = outputFormat
     self.defaults = defaults
     self.context = context
+    self.onStartScrollingCapture = onStartScrollingCapture
     self.onComplete = onComplete
     let autoDetectWindow = defaults.object(forKey: PreferencesKeys.screenshotAutoDetectWindowUnderCursor) as? Bool ?? true
     self.selectingShortcutTips = CaptureShortcutTipsStore.nextTips(
@@ -734,6 +737,27 @@ final class InlineAreaAnnotateSession: ObservableObject {
     }
   }
 
+  var hasScrollingCaptureHandoff: Bool {
+    onStartScrollingCapture != nil
+  }
+
+  var canStartScrollingCapture: Bool {
+    phase == .annotating
+      && selectionRect != nil
+      && state.annotations.isEmpty
+      && !isIntelligenceBusy
+      && onStartScrollingCapture != nil
+  }
+
+  func startScrollingCapture() {
+    guard canStartScrollingCapture,
+          let localRect = selectionRect,
+          let handoff = onStartScrollingCapture else { return }
+    let targetScreenRect = screenRect(for: localRect)
+    teardownSession(closeWindow: true)
+    handoff(targetScreenRect)
+  }
+
   func cancel() {
     complete(.failure(.cancelled))
   }
@@ -1264,8 +1288,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
     localDesktopPoint(for: NSEvent.mouseLocation)
   }
 
-  private func complete(_ result: CaptureResult, closeWindow: Bool = true) {
-    guard !didComplete else { return }
+  private func teardownSession(closeWindow: Bool) {
     didComplete = true
     isMoveModifierActive = false
     selectionPointerLocation = nil
@@ -1287,6 +1310,11 @@ final class InlineAreaAnnotateSession: ObservableObject {
         window.close()
       }
     }
+  }
+
+  private func complete(_ result: CaptureResult, closeWindow: Bool = true) {
+    guard !didComplete else { return }
+    teardownSession(closeWindow: closeWindow)
     onComplete(result)
   }
 

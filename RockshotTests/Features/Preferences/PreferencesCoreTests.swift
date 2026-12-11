@@ -123,6 +123,7 @@ final class PreferencesCoreTests: XCTestCase {
       GIFQualityPreset.wechat.rawValue
     )
     XCTAssertTrue(defaults.bool(forKey: PreferencesKeys.screenshotAutoDetectWindowUnderCursor))
+    XCTAssertTrue(defaults.bool(forKey: PreferencesKeys.screenshotFreezeArea))
   }
 
   func testRecommendedDefaultsBootstrap_preservesSelectionDefaultAndRemembersWhenOptedIn() throws {
@@ -179,6 +180,25 @@ final class PreferencesCoreTests: XCTestCase {
       defaults.string(forKey: PreferencesKeys.quickAccessPinZoomMode),
       QuickAccessPinZoomMode.fixedViewport.rawValue
     )
+  }
+
+  func testRecommendedDefaultsBootstrap_migratesLegacyFreezeAreaOnceAndRespectsPostMigrationChoice() throws {
+    let defaults = try makeDefaults()
+    defaults.set(4, forKey: PreferencesKeys.recommendedDefaultsProfileVersion)
+    defaults.set(false, forKey: PreferencesKeys.screenshotFreezeArea)
+
+    let didMigrate = RockshotRecommendedDefaults.bootstrap(userDefaults: defaults)
+    XCTAssertTrue(didMigrate)
+    XCTAssertTrue(defaults.bool(forKey: PreferencesKeys.screenshotFreezeArea))
+    XCTAssertEqual(
+      defaults.integer(forKey: PreferencesKeys.recommendedDefaultsProfileVersion),
+      RockshotRecommendedDefaults.currentProfileVersion
+    )
+
+    // Explicit user switch back to live mode after v5 migration must survive subsequent launches.
+    defaults.set(false, forKey: PreferencesKeys.screenshotFreezeArea)
+    XCTAssertFalse(RockshotRecommendedDefaults.bootstrap(userDefaults: defaults))
+    XCTAssertFalse(defaults.bool(forKey: PreferencesKeys.screenshotFreezeArea))
   }
 
   func testAnnotateToolPreference_rejectsUnsupportedAndInvalidValues() throws {

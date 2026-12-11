@@ -2,9 +2,10 @@
 //  PreferencesAnnotateSettingsView.swift
 //  Rockshot
 //
-//  [INPUT]: 依赖 PreferencesKeys 的标注偏好键；依赖 AnnotateToolbarCustomizeSheet 与 InlineAreaVerticalSide
+//  [INPUT]: 依赖 PreferencesKeys 的标注偏好键；依赖 AnnotateToolbarCustomizeSheet、
+//           InlineAnnotateToolbarCustomizeSheet 与 InlineAreaVerticalSide
 //  [OUTPUT]: 提供 AnnotateSettingsView（偏好设置「标注」页）
-//  [POS]: 标注编辑器行为的设置页。工具分组里可打开工具栏自定义面板、选择截图并标注工具条的位置，以及控制截图并标注复制后是否自动退出
+//  [POS]: 标注编辑器行为的设置页。工具分组里可打开主编辑器与截图并标注的工具栏自定义面板、选择截图并标注工具条的位置，以及控制截图并标注复制后是否自动退出
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -38,6 +39,7 @@ struct AnnotateSettingsView: View {
   @AppStorage(PreferencesKeys.annotateInlineToolbarSide)
   private var inlineToolbarSide = InlineAreaVerticalSide.above
   @State private var isCustomizingToolbar = false
+  @State private var isCustomizingInlineToolbar = false
 
   @AppStorage(PreferencesKeys.annotateRedactionDetectCredentials) private var redactCredentials = true
   @AppStorage(PreferencesKeys.annotateRedactionDetectPhone) private var redactPhone = true
@@ -199,6 +201,13 @@ struct AnnotateSettingsView: View {
         }
 
         SettingRow(
+          title: L10n.PreferencesAnnotate.inlineToolbarLayoutTitle,
+          description: L10n.PreferencesAnnotate.inlineToolbarLayoutDescription
+        ) {
+          Button(L10n.PreferencesAnnotate.toolbarLayoutButton) { isCustomizingInlineToolbar = true }
+        }
+
+        SettingRow(
           title: L10n.PreferencesAnnotate.inlineToolbarSideTitle,
           description: L10n.PreferencesAnnotate.inlineToolbarSideDescription
         ) {
@@ -327,6 +336,9 @@ struct AnnotateSettingsView: View {
     }
     .sheet(isPresented: $isCustomizingToolbar) {
       AnnotateToolbarCustomizeSheet()
+    }
+    .sheet(isPresented: $isCustomizingInlineToolbar) {
+      InlineAnnotateToolbarCustomizeSheet()
     }
   }
 }

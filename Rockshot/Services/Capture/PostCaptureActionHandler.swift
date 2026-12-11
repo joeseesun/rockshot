@@ -139,7 +139,7 @@ final class PostCaptureActionHandler {
 
     var sessionDataByURL: [URL: AnnotationSessionData] = [:]
     for url in validURLs {
-      if let sessionData = screenshotPresetAutoApplier.applyDefaultPresetIfNeeded(to: url) {
+      if let sessionData = await screenshotPresetAutoApplier.applyDefaultPresetIfNeededAsync(to: url) {
         sessionDataByURL[url] = sessionData
         persistAnnotationSessionIfNeeded(sessionData, for: url)
       }
@@ -190,6 +190,15 @@ final class PostCaptureActionHandler {
   /// routed capture does, and persist the editable session. Shared with automations.
   func applyDefaultPreset(toScreenshot url: URL) -> AnnotationSessionData? {
     let sessionData = screenshotPresetAutoApplier.applyDefaultPresetIfNeeded(to: url)
+    if let sessionData {
+      persistAnnotationSessionIfNeeded(sessionData, for: url)
+    }
+    return sessionData
+  }
+
+  /// Off-main variant of `applyDefaultPreset(toScreenshot:)` that renders & encodes off MainActor.
+  func applyDefaultPresetAsync(toScreenshot url: URL) async -> AnnotationSessionData? {
+    let sessionData = await screenshotPresetAutoApplier.applyDefaultPresetIfNeededAsync(to: url)
     if let sessionData {
       persistAnnotationSessionIfNeeded(sessionData, for: url)
     }
@@ -376,7 +385,7 @@ final class PostCaptureActionHandler {
     logParity(automation, type: type, pinToScreen: pinToScreen, skipQuickAccess: skipQuickAccess)
     let environment = StandardCaptureRunEnvironment(
       quickAccess: quickAccess,
-      prepare: { [weak self] url in self?.applyDefaultPreset(toScreenshot: url) }
+      prepare: { [weak self] url in await self?.applyDefaultPresetAsync(toScreenshot: url) }
     )
     await AutomationRunner.shared.runDefault(
       automation,
@@ -451,7 +460,7 @@ final class PostCaptureActionHandler {
 
     logger.info("Executing post-capture actions for \(captureType == .screenshot ? "screenshot" : "recording"): \(url.lastPathComponent)")
     let screenshotSessionData = captureType == .screenshot
-      ? screenshotPresetAutoApplier.applyDefaultPresetIfNeeded(to: url)
+      ? await screenshotPresetAutoApplier.applyDefaultPresetIfNeededAsync(to: url)
       : nil
     if let screenshotSessionData {
       persistAnnotationSessionIfNeeded(screenshotSessionData, for: url)

@@ -46,7 +46,7 @@ struct CaptureSettingsView: View {
   @AppStorage(PreferencesKeys.screenshotIncludeOwnApp) private var includeOwnAppInScreenshots = false
   @AppStorage(PreferencesKeys.screenshotShowCursor) private var screenshotShowCursor = false
   @AppStorage(PreferencesKeys.captureIncludeWindowShadow) private var captureIncludeWindowShadow = true
-  @AppStorage(PreferencesKeys.screenshotFreezeArea) private var freezeAreaCapture = false
+  @AppStorage(PreferencesKeys.screenshotFreezeArea) private var freezeAreaCapture = true
   @AppStorage(PreferencesKeys.screenshotDelayedCaptureSeconds)
   private var delayedCaptureSeconds = CaptureDelayOption.defaultValue.seconds
   @AppStorage(PreferencesKeys.screenshotLivePassthrough)

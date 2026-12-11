@@ -6645,6 +6645,54 @@
         }
       }
     },
+    "preferences-capture.annotate-inline-toolbar-layout-description": {
+      "comment": "Annotate preferences setting description for customizing the Capture Markup toolbar",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose which tools show on the Capture Markup toolbar and in what order"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择截图并标注工具栏常驻显示的工具及其顺序，其余收进「更多」"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇截圖並標註工具列常駐顯示的工具與順序，其餘收進「更多」"
+          }
+        }
+      }
+    },
+    "preferences-capture.annotate-inline-toolbar-layout-title": {
+      "comment": "Annotate preferences setting title for customizing the Capture Markup toolbar",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture Markup Tools"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图并标注工具栏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截圖並標註工具列"
+          }
+        }
+      }
+    },
     "preferences-capture.annotate-toolbar-layout-title": {
       "comment": "Annotate preferences setting title for customizing the editor toolbar",
       "extractionState": "manual",

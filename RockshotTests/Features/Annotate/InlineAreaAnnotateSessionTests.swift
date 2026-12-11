@@ -825,8 +825,52 @@ final class InlineAreaAnnotateSessionTests: XCTestCase {
   }
 
   @MainActor
+  func testStartScrollingCaptureHandsOffScreenRectAndDisablesAfterAnnotating() throws {
+    var handedOffRect: CGRect?
+    var completed = false
+    let session = try makeSelectionSession(
+      onStartScrollingCapture: { rect in
+        handedOffRect = rect
+      },
+      onComplete: { _ in
+        completed = true
+      }
+    )
+
+    // Still selecting: no selection rect yet.
+    XCTAssertFalse(session.canStartScrollingCapture)
+
+    // Commit a local selection rect (top-left origin in 800x600 desktop frame).
+    session.beginSelection(at: CGPoint(x: 100, y: 80))
+    session.endSelection(at: CGPoint(x: 500, y: 380))
+    XCTAssertTrue(session.canStartScrollingCapture)
+
+    // Adding an annotation disables scrolling-capture handoff on the static canvas.
+    session.state.annotations.append(
+      AnnotationItem(
+        type: .rectangle,
+        bounds: CGRect(x: 10, y: 10, width: 50, height: 50),
+        properties: AnnotationProperties()
+      )
+    )
+    XCTAssertFalse(session.canStartScrollingCapture)
+    session.startScrollingCapture()
+    XCTAssertNil(handedOffRect)
+
+    // Removing the annotation re-enables handoff and converts to AppKit bottom-left screen coordinates.
+    session.state.annotations.removeAll()
+    XCTAssertTrue(session.canStartScrollingCapture)
+    session.startScrollingCapture()
+
+    let expectedScreenRect = CGRect(x: 100, y: 600 - (80 + 300), width: 400, height: 300)
+    XCTAssertEqual(handedOffRect, expectedScreenRect)
+    XCTAssertFalse(completed)
+  }
+
+  @MainActor
   private func makeSelectionSession(
     defaults: UserDefaults? = nil,
+    onStartScrollingCapture: ((CGRect) -> Void)? = nil,
     onComplete: @escaping (CaptureResult) -> Void = { _ in }
   ) throws -> InlineAreaAnnotateSession {
     // Fake display ID: the session hides the cursor per display at init — a nonexistent
@@ -859,6 +903,7 @@ final class InlineAreaAnnotateSessionTests: XCTestCase {
       saveDirectory: FileManager.default.temporaryDirectory,
       outputFormat: .png,
       defaults: resolvedDefaults,
+      onStartScrollingCapture: onStartScrollingCapture,
       onComplete: onComplete
     )
   }

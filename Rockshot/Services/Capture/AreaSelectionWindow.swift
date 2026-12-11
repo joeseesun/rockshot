@@ -34,6 +34,10 @@ typealias AreaSelectionDisplayActivationHandler = (CGDirectDisplayID) -> Void
 /// `selectionBackdrops` visibility, which the luma recapture overwrites).
 typealias AreaSelectionTransitionRecaptureHandler = @MainActor () -> Void
 
+/// Callback invoked when the user presses `F` (or clicks the Freeze/Live segment on the mode pill)
+/// to toggle between a frozen frame and the live screen during screenshot selection.
+typealias AreaSelectionFreezeToggleHandler = @MainActor (_ wantsFrozen: Bool) -> Void
+
 /// Where a manual-selection drag or release actually happened.
 ///
 /// `NSEvent` monitors must not read `NSEvent.mouseLocation`: inside the callback it can still
@@ -107,6 +111,11 @@ final class AreaSelectionController: NSObject {
   private var applicationConfiguration: AreaSelectionApplicationConfiguration?
   private var displayActivationHandler: AreaSelectionDisplayActivationHandler?
   private var transitionRecaptureHandler: AreaSelectionTransitionRecaptureHandler?
+  private var freezeToggleHandler: AreaSelectionFreezeToggleHandler?
+  private var isSessionFrozen = false
+  private var allowsFreezeToggle = false
+  private var activePillDisplayID: CGDirectDisplayID?
+  private(set) var retainedMenuBarPopoverCapturesForSession: [ImmediateMenuBarPopoverCapture] = []
   private var windowSelectionSnapshot: WindowSelectionSnapshot?
   private var sessionShortcutTips: [CaptureShortcutTip] = []
   private var windowSelectionTask: Task<Void, Never>?
@@ -515,11 +524,19 @@ final class AreaSelectionController: NSObject {
     window.overlayView.setAllowsApplicationWindowSelection(allowsApplicationWindowSelection)
     window.overlayView.setWindowSelectionSnapshot(windowSelectionSnapshot)
     window.overlayView.setRetainedMenuBarPopoverCaptures(
-      applicationConfiguration?.immediateMenuBarPopoverCaptures ?? []
+      retainedMenuBarPopoverCapturesForSession
     )
     window.overlayView.setInteractionMode(interactionMode, resetSelection: false)
     window.overlayView.setSelectionEnabled(selectionEnabled(for: displayID))
     window.overlayView.resetSelection()
+    window.overlayView.onModePillAction = { [weak self] action in
+      self?.handleModePillAction(action)
+    }
+    window.overlayView.configureModeControlPill(
+      showsPill: shouldShowModePill(on: displayID),
+      showsFreezeToggle: allowsFreezeToggle,
+      isFrozen: isSessionFrozen
+    )
     // A window attached mid-session (display hot-plug) must match the current dim
     // state, not the hidden initial state — and its display joins the cursor
     // hide/show balance (the hider guards against double-hiding covered displays).
@@ -546,6 +563,12 @@ final class AreaSelectionController: NSObject {
       // the real cursor mid-teardown and leak it past the session (e.g. onto the Quick
       // Access card).
       window.overlayView.setShortcutTips([])
+      window.overlayView.configureModeControlPill(
+        showsPill: false,
+        showsFreezeToggle: false,
+        isFrozen: false
+      )
+      window.overlayView.onModePillAction = nil
       window.overlayView.resetSelection()
       window.overlayView.clearBackdrop()
       window.setLivePassthroughInputEnabled(false)
@@ -608,6 +631,8 @@ final class AreaSelectionController: NSObject {
     dismissesAfterSelection: Bool = true,
     onDisplayActivationRequested: AreaSelectionDisplayActivationHandler? = nil,
     onTransitionRecapture: AreaSelectionTransitionRecaptureHandler? = nil,
+    isFrozen: Bool = false,
+    onFreezeToggleRequested: AreaSelectionFreezeToggleHandler? = nil,
     allowsRepeatAreaCompletion: Bool = false,
     completion: @escaping AreaSelectionResultCompletion
   ) {
@@ -620,6 +645,8 @@ final class AreaSelectionController: NSObject {
       completionWithResult: completion,
       onDisplayActivationRequested: onDisplayActivationRequested,
       onTransitionRecapture: onTransitionRecapture,
+      isFrozen: isFrozen,
+      onFreezeToggleRequested: onFreezeToggleRequested,
       allowsRepeatAreaCompletion: allowsRepeatAreaCompletion
     )
   }
@@ -635,6 +662,8 @@ final class AreaSelectionController: NSObject {
     completionWithResult: AreaSelectionResultCompletion? = nil,
     onDisplayActivationRequested: AreaSelectionDisplayActivationHandler? = nil,
     onTransitionRecapture: AreaSelectionTransitionRecaptureHandler? = nil,
+    isFrozen: Bool = false,
+    onFreezeToggleRequested: AreaSelectionFreezeToggleHandler? = nil,
     allowsRepeatAreaCompletion: Bool = false
   ) {
     // Atomic replacement: a presenting session must be torn down through the normal cancel
@@ -685,6 +714,10 @@ final class AreaSelectionController: NSObject {
     self.completionWithResult = completionWithResult
     displayActivationHandler = onDisplayActivationRequested
     transitionRecaptureHandler = onTransitionRecapture
+    freezeToggleHandler = onFreezeToggleRequested
+    allowsFreezeToggle = mode == .screenshot && onFreezeToggleRequested != nil
+    isSessionFrozen = isFrozen || !backdrops.isEmpty
+    retainedMenuBarPopoverCapturesForSession = applicationConfiguration?.immediateMenuBarPopoverCaptures ?? []
     self.allowsRepeatAreaCompletion = allowsRepeatAreaCompletion
     requestedDisplayActivationIDs.removeAll()
     deferredBackdropDisplayIDs.removeAll()
@@ -714,6 +747,7 @@ final class AreaSelectionController: NSObject {
     }
     selectionSessionID = UUID()
     keyboardOwnerDisplayID = resolvedKeyboardOwnerDisplayID()
+    activePillDisplayID = keyboardOwnerDisplayID ?? ScreenUtility.activeDisplayID()
     sessionShortcutTips = (mode == .screenshot && CaptureShortcutTipsStore.isEnabled())
       ? CaptureShortcutTipsStore.nextTips(
         for: .selecting,
@@ -1174,8 +1208,12 @@ final class AreaSelectionController: NSObject {
   }
 
   private func isSessionKeyEvent(_ event: NSEvent) -> Bool {
-    event.keyCode == 53 || isApplicationToggleEvent(event) || isFullDisplayToggleEvent(event)
+    event.keyCode == 53
+      || isApplicationToggleEvent(event)
+      || isFreezeToggleEvent(event)
+      || isFullDisplayToggleEvent(event)
       || isRepeatAreaEvent(event)
+      || isPinSelectionEvent(event)
   }
 
   private func handleSessionKeyEvent(_ event: NSEvent) -> Bool {
@@ -1204,9 +1242,17 @@ final class AreaSelectionController: NSObject {
       return true
     }
 
-    guard isApplicationToggleEvent(event) else { return false }
-    switchInteractionMode(with: .applicationToggle)
-    return true
+    if isApplicationToggleEvent(event) {
+      switchInteractionMode(with: .applicationToggle)
+      return true
+    }
+
+    if isFreezeToggleEvent(event) {
+      toggleSessionFreezeMode()
+      return true
+    }
+
+    return false
   }
 
   /// Return or keypad Enter toggles whole-display mode. Recording sessions only; the key is
@@ -1243,13 +1289,156 @@ final class AreaSelectionController: NSObject {
     return true
   }
 
+  private var isManualDragActive: Bool {
+    manualSelectionStartPoint != nil
+      || windowPool.values.contains(where: \.overlayView.isManualSelectionInProgress)
+  }
+
   private func isApplicationToggleEvent(_ event: NSEvent) -> Bool {
     guard allowsApplicationWindowSelection else { return false }
     switch selectionMode {
-    case .screenshot, .scrollingCapture:
+    case .screenshot:
+      if CaptureOverlayShortcutSettings.matchesApplicationCaptureShortcut(event) {
+        return true
+      }
+      // Match macOS native ⌘⇧4 + Space muscle memory when no drag is in progress.
+      // During an active drag, `handleManualSelectionSpaceEvent` claims Space first to move the rect.
+      if event.type == .keyDown,
+         event.keyCode == 49,
+         !isManualDragActive,
+         event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty {
+        return true
+      }
+      return false
+    case .scrollingCapture:
       return CaptureOverlayShortcutSettings.matchesApplicationCaptureShortcut(event)
     case .recording:
       return CaptureOverlayShortcutSettings.matchesRecordingApplicationCaptureShortcut(event)
+    }
+  }
+
+  private func isFreezeToggleEvent(_ event: NSEvent) -> Bool {
+    guard selectionMode == .screenshot,
+          allowsFreezeToggle,
+          !isManualDragActive,
+          event.type == .keyDown,
+          event.keyCode == 3 // kVK_ANSI_F
+    else {
+      return false
+    }
+    return event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty
+  }
+
+  private func toggleSessionFreezeMode() {
+    guard selectionMode == .screenshot, allowsFreezeToggle, !isManualDragActive else { return }
+    let wantsFrozen = !isSessionFrozen
+    DiagnosticLogger.shared.log(
+      .info,
+      .capture,
+      "Area selection freeze mode toggle requested",
+      context: ["wantsFrozen": "\(wantsFrozen)"]
+    )
+    freezeToggleHandler?(wantsFrozen)
+  }
+
+  private func handleModePillAction(_ action: CaptureModePillAction) {
+    guard isPresenting, selectionMode == .screenshot, !isManualDragActive else { return }
+    switch action {
+    case .region:
+      guard interactionMode != .manualRegion else { return }
+      interactionMode = .manualRegion
+      DiagnosticLogger.shared.log(
+        .info,
+        .capture,
+        "Area selection interaction mode set via pill",
+        context: ["mode": "manual"]
+      )
+      refreshPooledWindowsForInteractionModeChange()
+    case .window:
+      guard allowsApplicationWindowSelection, interactionMode != .applicationWindow else { return }
+      interactionMode = .applicationWindow
+      DiagnosticLogger.shared.log(
+        .info,
+        .capture,
+        "Area selection interaction mode set via pill",
+        context: ["mode": "application"]
+      )
+      refreshPooledWindowsForInteractionModeChange()
+    case .toggleFreeze:
+      toggleSessionFreezeMode()
+    }
+  }
+
+  /// Switches the presenting screenshot session between Frozen (visible backdrop) and Live
+  /// (live screen underneath) without tearing down the selection overlay.
+  func setFrozenMode(
+    _ frozen: Bool,
+    backdrops: [CGDirectDisplayID: AreaSelectionBackdrop],
+    refreshWindowSnapshot: Bool = true
+  ) {
+    guard isPresenting, selectionMode == .screenshot else { return }
+    isSessionFrozen = frozen
+    liveFallbackDisplayIDs.removeAll()
+    requestedDisplayActivationIDs.removeAll()
+    deferredBackdropDisplayIDs.removeAll()
+
+    if frozen {
+      selectionBackdrops = backdrops
+      for (displayID, window) in windowPool {
+        if let backdrop = backdrops[displayID] {
+          window.overlayView.applyBackdrop(backdrop, animated: false)
+        } else {
+          window.overlayView.clearBackdrop()
+        }
+        window.overlayView.setSelectionEnabled(selectionEnabled(for: displayID))
+        window.overlayView.refreshCursor()
+      }
+    } else {
+      selectionBackdrops.removeAll()
+      // Unfreezing mid-session means the user wants genuine live pixels; drop pre-freeze
+      // retained menu-bar popovers so they don't appear as stale ghosts.
+      cancelRetainedPopoverVisibilityRefresh()
+      retainedMenuBarPopoverCapturesForSession = []
+      for (displayID, window) in windowPool {
+        window.overlayView.setRetainedMenuBarPopoverCaptures([])
+        window.overlayView.clearBackdrop()
+        window.overlayView.resetMagnifierZoomForNewSession()
+        window.overlayView.setSelectionEnabled(selectionEnabled(for: displayID))
+        window.overlayView.refreshCursor()
+      }
+      seedInvisibleBackdropsForMagnifierIfNeeded()
+    }
+
+    if refreshWindowSnapshot, let configuration = applicationConfiguration {
+      let immediateWindows = WindowSelectionQueryService.prepareImmediateSnapshot(
+        excludeOwnApplication: configuration.excludeOwnApplication
+      )
+      windowSelectionSnapshot = immediateWindows
+      for (_, window) in windowPool {
+        window.overlayView.setWindowSelectionSnapshot(immediateWindows)
+      }
+    }
+
+    refreshModeControlPillsAcrossPooledWindows()
+    updateLivePassthroughDimVisibility()
+  }
+
+  private func shouldShowModePill(on displayID: CGDirectDisplayID) -> Bool {
+    guard selectionMode == .screenshot,
+          CaptureShortcutTipsStore.isEnabled(),
+          allowsApplicationWindowSelection || allowsFreezeToggle else {
+      return false
+    }
+    return displayID == (activePillDisplayID ?? keyboardOwnerDisplayID ?? ScreenUtility.activeDisplayID())
+  }
+
+  private func refreshModeControlPillsAcrossPooledWindows() {
+    for (displayID, window) in windowPool {
+      window.overlayView.configureModeControlPill(
+        showsPill: shouldShowModePill(on: displayID),
+        showsFreezeToggle: allowsFreezeToggle,
+        isFrozen: isSessionFrozen
+      )
     }
   }
 
@@ -1309,6 +1498,13 @@ final class AreaSelectionController: NSObject {
 
   private func startWindowSelectionPreparationIfNeeded() {
     guard let applicationConfiguration else { return }
+    // Immediate WindowServer candidates (<2ms) already populate frame-1 hover/click targets.
+    // Only invoke ScreenCaptureKit enrichment when a caller already prefetched content or when
+    // the immediate snapshot came back empty; avoids 90+/day redundant SCShareableContent IPCs.
+    let hasImmediateCandidates = (windowSelectionSnapshot?.orderedCandidates.isEmpty == false)
+    guard applicationConfiguration.prefetchedContentTask != nil || !hasImmediateCandidates else {
+      return
+    }
     let immediatePopoverSnapshot = WindowSelectionSnapshot(
       orderedCandidates: applicationConfiguration.immediateMenuBarPopoverCaptures.map { capture in
         WindowSelectionCandidate(
@@ -1455,7 +1651,7 @@ final class AreaSelectionController: NSObject {
     // For frozen sessions, we never recapture on simple app activations/switches
     // (including the initial activation of Rockshot itself) to avoid double-captures
     // and losing the focused window's state. We only recapture if the Space changes.
-    if transitionRecaptureHandler != nil, reason == .appActivation {
+    if isSessionFrozen, transitionRecaptureHandler != nil, reason == .appActivation {
       return
     }
 
@@ -1477,7 +1673,7 @@ final class AreaSelectionController: NSObject {
       // Gate on the immutable handler — NOT selectionBackdrops visibility, which the
       // invisible luma recapture below would itself overwrite after the first transition.
       // Live / recording / backdrop-less sessions fall through to the cheap luma recapture.
-      if let transitionRecaptureHandler {
+      if isSessionFrozen, let transitionRecaptureHandler {
         DiagnosticLogger.shared.log(
           .info,
           .capture,
@@ -1997,19 +2193,33 @@ final class AreaSelectionController: NSObject {
     let signpost = PerfSignpost.CapturePassthrough.beginInterval("hoverUpdate")
     defer { PerfSignpost.CapturePassthrough.endInterval(signpost) }
     // Displays the pointer is not on get the old tracking-area `mouseExited` cleanup.
-    for (_, pooledWindow) in windowPool {
+    if displayChanged, let pointerDisplayID {
+      activePillDisplayID = pointerDisplayID
+    }
+    for (displayID, pooledWindow) in windowPool {
       if pooledWindow == pointerWindow {
         pooledWindow.overlayView.handleLivePassthroughMouseMoved(atScreenPoint: screenPoint)
         if displayChanged {
           pooledWindow.overlayView.setShortcutTips(sessionShortcutTips)
+          pooledWindow.overlayView.configureModeControlPill(
+            showsPill: shouldShowModePill(on: displayID),
+            showsFreezeToggle: allowsFreezeToggle,
+            isFrozen: isSessionFrozen
+          )
         }
       } else {
         pooledWindow.overlayView.hideSizeIndicator()
         pooledWindow.overlayView.hideMagnifier()
         pooledWindow.overlayView.hideCursorProxy()
         pooledWindow.overlayView.clearAutoWindowHoverHighlight()
+        pooledWindow.overlayView.clearModePillHover()
         if displayChanged {
           pooledWindow.overlayView.setShortcutTips([])
+          pooledWindow.overlayView.configureModeControlPill(
+            showsPill: false,
+            showsFreezeToggle: allowsFreezeToggle,
+            isFrozen: isSessionFrozen
+          )
         }
       }
     }
@@ -2090,6 +2300,16 @@ final class AreaSelectionController: NSObject {
       isLivePassthroughInputActive = true
       isLivePassthroughKeyboardActive = true
       return handleLivePassthroughKey(event)
+    }
+
+    /// Test-only read access to session state for keyboard/pill unit tests.
+    var testInteractionMode: AreaSelectionInteractionMode { interactionMode }
+    var testIsSessionFrozen: Bool { isSessionFrozen }
+    func testHandleSessionKeyEvent(_ event: NSEvent) -> Bool {
+      handleSessionKeyEvent(event)
+    }
+    func testHandleModePillAction(_ action: CaptureModePillAction) {
+      handleModePillAction(action)
     }
   #endif
 
@@ -2196,6 +2416,11 @@ final class AreaSelectionController: NSObject {
     applicationConfiguration = nil
     displayActivationHandler = nil
     transitionRecaptureHandler = nil
+    freezeToggleHandler = nil
+    isSessionFrozen = false
+    allowsFreezeToggle = false
+    activePillDisplayID = nil
+    retainedMenuBarPopoverCapturesForSession = []
     allowsApplicationWindowSelection = false
     interactionMode = .manualRegion
     windowSelectionSnapshot = nil
@@ -2639,6 +2864,17 @@ extension AreaSelectionController: AreaSelectionWindowDelegate {
         recaptureBackdropsForLuma()
       }
     }
+    if let displayID = window.displayID, activePillDisplayID != displayID {
+      activePillDisplayID = displayID
+      for (pooledDisplayID, pooledWindow) in windowPool {
+        pooledWindow.overlayView.setShortcutTips(pooledDisplayID == displayID ? sessionShortcutTips : [])
+        pooledWindow.overlayView.configureModeControlPill(
+          showsPill: shouldShowModePill(on: pooledDisplayID),
+          showsFreezeToggle: allowsFreezeToggle,
+          isFrozen: isSessionFrozen
+        )
+      }
+    }
     requestDisplayActivationIfNeeded(for: window)
   }
 
@@ -2982,10 +3218,17 @@ final class AreaSelectionOverlayView: NSView {
     didSet {
       if isSelecting {
         shortcutTipsHostingView?.isHidden = true
+        modePillHostingView?.isHidden = true
+        clearModePillHover()
       }
     }
   }
   private var shortcutTipsHostingView: NonInteractiveShortcutTipsHostingView?
+  private let modePillState = CaptureModePillState()
+  private var modePillHostingView: CaptureModeControlPillHostingView?
+  private var showsModeControlPill = false
+  private var activeModePillPressAction: CaptureModePillAction?
+  var onModePillAction: ((CaptureModePillAction) -> Void)?
   /// True while a non-empty selection rect is on screen (drag in progress with visible area).
   /// The coordinate label stays visible until this flips true, then the dimensions label
   /// owns the size indicator layers — mirroring native macOS / CleanShot X behavior.
@@ -3310,6 +3553,7 @@ final class AreaSelectionOverlayView: NSView {
   override func mouseExited(with _: NSEvent) {
     guard !isLivePassthroughInput else { return }
     NSCursor.arrow.set()
+    clearModePillHover()
     hideSizeIndicator()
     hideMagnifier()
     hideFullScreenCrosshairGuides()
@@ -3378,6 +3622,7 @@ final class AreaSelectionOverlayView: NSView {
   /// Reset selection state for window pool reuse
   func resetSelection() {
     isSelecting = false
+    clearModePillHover()
     hasVisibleSelectionRect = false
     hasManualSelectionContentOnScreen = true
     pendingSelectionStartPoint = nil
@@ -3507,10 +3752,15 @@ final class AreaSelectionOverlayView: NSView {
     delegate?.overlayView(self, manualSelectionChangedTo: currentMousePosition)
   }
 
-  /// Max long-edge of the cached backdrop bitmap. The cache only feeds the 5×5 average-luminance
-  /// sample grid, so a tiny image is plenty; this avoids a ~59 MB main-thread raster + copy on
-  /// 5K Retina displays.
-  private static let backdropPixelCacheMaxLongEdge: CGFloat = 512
+  /// Max long-edge of the lazily-built backdrop bitmap feeding the 5×5 average-luminance
+  /// sample grid. 64px (~10 KB, <0.4ms) is plenty for a 5×5 grid and never runs at all
+  /// while the default outer dim overlay is active.
+  private static let backdropPixelCacheMaxLongEdge: CGFloat = 64
+
+  private func ensureBackdropPixelsCachedIfNeeded() {
+    guard backdropPixelDataArray == nil, let cgImage = currentBackdropImage else { return }
+    cacheBackdropPixels(from: cgImage, scale: backdropScale)
+  }
 
   private func cacheBackdropPixels(from cgImage: CGImage, scale: CGFloat) {
     let startedAt = Date()
@@ -3551,7 +3801,7 @@ final class AreaSelectionOverlayView: NSView {
       return
     }
 
-    context.interpolationQuality = .medium
+    context.interpolationQuality = .low
     context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
 
     if let dataPtr = context.data {
@@ -3579,6 +3829,7 @@ final class AreaSelectionOverlayView: NSView {
   }
 
   private func calculateAverageLuminance(for rect: CGRect) -> Double? {
+    ensureBackdropPixelsCachedIfNeeded()
     guard let pixelData = backdropPixelDataArray,
           backdropWidth > 0,
           backdropHeight > 0,
@@ -3714,7 +3965,11 @@ final class AreaSelectionOverlayView: NSView {
     CATransaction.commit()
 
     currentBackdropImage = backdrop.image
-    cacheBackdropPixels(from: backdrop.image, scale: backdrop.scaleFactor)
+    backdropScale = backdrop.scaleFactor
+    backdropPixelDataArray = nil
+    backdropWidth = 0
+    backdropHeight = 0
+    updateRetainedMenuBarPopoverLayers()
     if magnifier.zoom > 1.0 {
       updateMagnifier(at: currentMousePosition)
     }
@@ -3738,6 +3993,7 @@ final class AreaSelectionOverlayView: NSView {
     backdropScale = 1.0
     currentBackdropImage = nil
     magnifier.zoom = 1.0
+    updateRetainedMenuBarPopoverLayers()
   }
 
   /// Applies the magnifier's session-start preferences ("show magnifier by default", "show
@@ -4438,9 +4694,19 @@ final class AreaSelectionOverlayView: NSView {
 
   private func updateModeHint() {
     if selectionMode == .recording {
+      modePillHostingView?.isHidden = true
       showModeHint(recordingModeHint)
       return
     }
+
+    if selectionMode == .screenshot {
+      modeHintBackgroundLayer.isHidden = true
+      modeHintTextLayer.isHidden = true
+      updateModeControlPill()
+      return
+    }
+
+    modePillHostingView?.isHidden = true
 
     guard allowsApplicationWindowSelection else {
       modeHintBackgroundLayer.isHidden = true
@@ -4474,6 +4740,91 @@ final class AreaSelectionOverlayView: NSView {
       : L10n.ScreenCapture.manualModeHint(shortcut.displayString)
     showModeHint(hint)
   }
+
+  func configureModeControlPill(
+    showsPill: Bool,
+    showsFreezeToggle: Bool,
+    isFrozen: Bool
+  ) {
+    showsModeControlPill = showsPill
+    modePillState.showsFreezeToggle = showsFreezeToggle
+    modePillState.isFrozen = isFrozen
+    updateModeControlPill()
+  }
+
+  func clearModePillHover() {
+    modePillState.hoveredAction = nil
+    modePillState.pressedAction = nil
+    activeModePillPressAction = nil
+  }
+
+  private func updateModeControlPill() {
+    modePillState.interactionMode = interactionMode
+    modePillState.allowsWindowMode = allowsApplicationWindowSelection
+    modePillState.windowShortcutBadge = CaptureModePillShortcutDisplay.windowBadge(
+      for: CaptureOverlayShortcutSettings.applicationCaptureShortcut
+    )
+
+    guard selectionMode == .screenshot,
+          showsModeControlPill,
+          modePillState.hasVisibleControls,
+          !isSelecting,
+          selectionEnabled else {
+      modePillHostingView?.isHidden = true
+      clearModePillHover()
+      return
+    }
+
+    let hostingView: CaptureModeControlPillHostingView
+    if let existing = modePillHostingView {
+      hostingView = existing
+    } else {
+      let created = CaptureModeControlPillHostingView(state: modePillState)
+      created.wantsLayer = true
+      created.layer?.backgroundColor = NSColor.clear.cgColor
+      created.layer?.zPosition = 26
+      addSubview(created)
+      modePillHostingView = created
+      hostingView = created
+    }
+
+    let fitting = hostingView.fittingSize
+    let insets = window?.screen.map(InlineAreaControlInsets.init(screen:)) ?? .zero
+    let x = round((bounds.width - fitting.width) / 2)
+    let y = insets.controlBottomPadding
+    hostingView.frame = CGRect(origin: CGPoint(x: x, y: y), size: fitting)
+    hostingView.isHidden = false
+    reconcileBottomOverlayOverlap()
+  }
+
+  private func reconcileBottomOverlayOverlap() {
+    guard let tipsView = shortcutTipsHostingView,
+          let pillView = modePillHostingView,
+          !pillView.isHidden else {
+      return
+    }
+    if !tipsView.isHidden, tipsView.frame.maxX + 16 > pillView.frame.minX {
+      tipsView.isHidden = true
+    }
+  }
+
+  private func modePillAction(at localPoint: CGPoint) -> CaptureModePillAction? {
+    guard let pillView = modePillHostingView, !pillView.isHidden, !isSelecting, selectionEnabled else {
+      return nil
+    }
+    return modePillState.action(atLocalPoint: localPoint, pillFrame: pillView.frame)
+  }
+
+  #if DEBUG
+    var testModePillFrame: CGRect? {
+      guard let pillView = modePillHostingView, !pillView.isHidden else { return nil }
+      return pillView.frame
+    }
+
+    var testModePillState: CaptureModePillState {
+      modePillState
+    }
+  #endif
 
   /// Recording hint, one segment per available action. The window segment is dropped when
   /// window selection is unavailable or its shortcut is independent. With auto-detection on
@@ -4676,6 +5027,7 @@ final class AreaSelectionOverlayView: NSView {
     let y = insets.controlBottomPadding
     hostingView.frame = CGRect(origin: CGPoint(x: x, y: y), size: fitting)
     hostingView.isHidden = false
+    reconcileBottomOverlayOverlap()
   }
 
   /// Clears any stale window/element auto-snap highlight on displays the pointer just left.
@@ -4750,9 +5102,10 @@ final class AreaSelectionOverlayView: NSView {
       popoverLayer.frame = convertToLocalRect(capture.target.frame).intersection(bounds)
       popoverLayer.contents = capture.image
       popoverLayer.contentsScale = capture.scaleFactor
-      popoverLayer.isHidden = !WindowCaptureSelectionPolicy.shouldShowRetainedMenuBarPopover(
-        isWindowStillOnScreen: retainedMenuBarPopoverWindowIDsStillOnScreen.contains(capture.target.windowID)
-      )
+      popoverLayer.isHidden = !snapshotLayer.isHidden
+        || !WindowCaptureSelectionPolicy.shouldShowRetainedMenuBarPopover(
+          isWindowStillOnScreen: retainedMenuBarPopoverWindowIDsStillOnScreen.contains(capture.target.windowID)
+        )
     }
     CATransaction.commit()
   }
@@ -5033,6 +5386,13 @@ final class AreaSelectionOverlayView: NSView {
       return
     }
     applyActiveCursor()
+    if !isSelecting, let pillAction = modePillAction(at: point) {
+      activeModePillPressAction = pillAction
+      modePillState.pressedAction = pillAction
+      modePillState.hoveredAction = pillAction
+      applyActiveCursor()
+      return
+    }
     switch interactionMode {
     case .manualRegion:
       if isAutoWindowDetectionActive,
@@ -5071,6 +5431,14 @@ final class AreaSelectionOverlayView: NSView {
       return
     }
     applyActiveCursor()
+    if let pressedAction = activeModePillPressAction {
+      let hovered = modePillAction(at: point)
+      modePillState.hoveredAction = hovered
+      modePillState.pressedAction = hovered == pressedAction ? pressedAction : nil
+      applyActiveCursor()
+      updateCursorProxy()
+      return
+    }
     switch interactionMode {
     case .manualRegion:
       if let pendingStart = pendingWindowDetectionStartPoint {
@@ -5112,6 +5480,19 @@ final class AreaSelectionOverlayView: NSView {
     delegate?.overlayViewDidRequestDisplayActivation(self)
     guard selectionEnabled else {
       pendingSelectionStartPoint = nil
+      clearModePillHover()
+      return
+    }
+
+    if let pressedAction = activeModePillPressAction {
+      activeModePillPressAction = nil
+      modePillState.pressedAction = nil
+      let releasedAction = modePillAction(at: point)
+      modePillState.hoveredAction = releasedAction
+      if releasedAction == pressedAction {
+        onModePillAction?(pressedAction)
+      }
+      applyActiveCursor()
       return
     }
 
@@ -5168,6 +5549,25 @@ final class AreaSelectionOverlayView: NSView {
     updateCoordinateIndicator(at: point)
     updateCursorProxy()
     guard selectionEnabled else { return }
+    if !isSelecting {
+      let hoveredPillAction = modePillAction(at: point)
+      if modePillState.hoveredAction != hoveredPillAction {
+        modePillState.hoveredAction = hoveredPillAction
+        applyActiveCursor()
+        updateCursorProxy()
+      }
+      if hoveredPillAction != nil {
+        hideMagnifier()
+        hideSizeIndicator()
+        hideFullScreenCrosshairGuides()
+        clearAutoWindowHoverHighlight()
+        if interactionMode == .applicationWindow {
+          hoveredWindowCandidate = nil
+          renderHighlight(localRect: nil)
+        }
+        return
+      }
+    }
     switch interactionMode {
     case .manualRegion:
       if !isSelecting {
@@ -5194,6 +5594,9 @@ final class AreaSelectionOverlayView: NSView {
   }
 
   private var activeCursor: NSCursor {
+    if modePillState.hoveredAction != nil || activeModePillPressAction != nil {
+      return .pointingHand
+    }
     switch interactionMode {
     case .manualRegion:
       return NSCursor.vectorScreenshotCrosshair

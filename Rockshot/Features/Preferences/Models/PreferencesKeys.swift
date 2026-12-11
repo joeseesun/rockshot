@@ -139,6 +139,8 @@ enum PreferencesKeys {
   static let annotateInspectorPlacement = "annotate.inspectorPlacement"
   /// Slots pinned to the annotate toolbar, in order (`AnnotateToolbarLayout.rawValue`). Absent = default.
   nonisolated static let annotateToolbarPinnedSlots = "annotate.toolbar.pinnedSlots.v1"
+  /// Drawable tools pinned to the Capture Markup toolbar, in order (`InlineAnnotateToolbarLayout.rawValue`). Absent = default.
+  nonisolated static let annotateInlineToolbarLayout = "annotate.inlineToolbarLayout.v1"
   /// Preferred side of the selection for the Capture Markup toolbar (`InlineAreaVerticalSide`).
   nonisolated static let annotateInlineToolbarSide = "annotate.inlineToolbarSide"
   /// Automatically exit Capture Markup after copying the rendered image to clipboard. Default on.

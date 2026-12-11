@@ -14,8 +14,8 @@
   <a href="https://rockshot.qiaomu.ai"><img alt="官方网站" src="https://img.shields.io/badge/%E5%AE%98%E7%BD%91-rockshot.qiaomu.ai-111827?style=flat-square" /></a>
   <img alt="平台支持" src="https://img.shields.io/badge/macOS-13%2B%20(Apple%20Silicon%20%2B%20Intel)-111827?style=flat-square" />
   <img alt="Apple 公证" src="https://img.shields.io/badge/Apple-Developer%20ID%20%2B%20Notarized-0F766E?style=flat-square" />
-  <a href="https://github.com/joeseesun/rockshot-windows/releases"><img alt="Windows 版" src="https://img.shields.io/badge/Windows-10%2F11%20v0.6.4-334155?style=flat-square" /></a>
-  <a href="https://github.com/joeseesun/rockshot-linux/releases/latest"><img alt="Linux 版" src="https://img.shields.io/badge/Linux-X11%2FWayland%20v0.6.5-1E293B?style=flat-square" /></a>
+  <a href="https://github.com/joeseesun/rockshot-windows/releases"><img alt="Windows 版" src="https://img.shields.io/badge/Windows-10%2F11%20v0.6.5-334155?style=flat-square" /></a>
+  <a href="https://github.com/joeseesun/rockshot-linux/releases/latest"><img alt="Linux 版" src="https://img.shields.io/badge/Linux-X11%2FWayland%20v0.6.6-1E293B?style=flat-square" /></a>
   <a href="LICENSE"><img alt="开源协议" src="https://img.shields.io/badge/License-BSD--3--Clause-475569?style=flat-square" /></a>
 </p>
 
@@ -53,7 +53,7 @@
 
 | 模块 | 你能直接得到什么 |
 | :--- | :--- |
-| **全场景截图、超级钉图与统一临时中转浮岛** | 全屏、区域、应用窗口、第三方菜单栏弹窗、UI 智能元素、丝滑去重滚动长截图；`⇧⌘8` 直钉桌面，滚轮缩放低至 `5%`，支持 **Hover 顶部移动控制条**、按住 `Space` 抓手拖窗、**三档响应式精简控件**、Live Text 划词取字、边框美化开关与**统一便携临时中转浮岛（Drop Shelf）**（拖起文件即出 / 晃两下或按空格唤回手边 / 顶部菜单栏 Dropzone 提前滑出，统一提供寄存框 + 标注 / 拼图 / 翻译 / 压缩、Finder 自然排序、任意拖位与一键收边） |
+| **全场景截图、超级钉图与统一临时中转浮岛** | 默认开启**冻结屏幕所见即所截**（菜单栏弹层、通知中心与播放中视频帧瞬间定格），底部磨砂模式胶囊一键或按 `A` / 拖拽前 `Space` 切窗口、`F` 切冻结/实况；覆盖全屏、区域、窗口、UI 智能元素与丝滑去重滚动长截图（拼完直达标注）；`⇧⌘8` 直钉桌面，滚轮缩放低至 `5%`，支持 **Hover 顶部移动控制条**、按住 `Space` 抓手拖窗、**三档响应式精简控件**、Live Text 划词取字、边框美化开关与**统一便携临时中转浮岛（Drop Shelf）** |
 | **结构化 OCR / 取色 / 抠图 / 标尺** | 框选表格直接还原行列粘进飞书/Excel/Markdown；框选代码自动去行号保缩进；Snipaste 式实时放大镜取色（`X` 切格式 / `C` 即拷即退）、主体抠图、像素级标尺 |
 | **剪贴板融合面板与防膨胀护栏** | 文本/链接/代码/颜色/图片/音视频/文件自动分类（截图历史合一、双层中性卡片与列表分栏检查器）；原生 AppKit 文件拖出与微信 PNG 物化；`1/7/30天/永久` 四档保留与跨应用语义去重；斜杠秒筛、即敲即算/净链/脱敏灵动动作、连续粘贴栈与三档防膨胀护栏 |
 | **标注美化与多图同画布拼接** | 25 款丝绸流体渐变与默认四边等宽自动平衡留白、macOS/Arc 窗口顶栏外框、一键隐私脱敏与聊天头像昵称打码、原位擦字重写、焦点放大卡，支持多图拖入与「从剪贴板添加拼接图片」同画布自由排布 |
@@ -61,7 +61,7 @@
 | **Bob 式悬浮截图翻译（`⇧⌘1`）** | 0ms 即刻弹出识别中卡片再无缝译出（点外部自动收起、`⌘P` 钉住置顶、`⌘R` 重截、`⌘↩` 复制并关闭）；默认中英自动双向互译，支持 PDF 断行合并（`⌘⇧J`）、自然神经语音朗读译文与多引擎并排对照；截图并标注竖排栏、快速访问卡片、钉图（`T`）与剪贴板右键均可一键唤起 |
 | **长图语义切片与 Bento 拼图（`⌥⇧B`）** | 原生浅/深色自适应工作室，内置最近剪贴板快选胶片条与画廊选择器；长截图按小红书 `3:4`、`4:5`、`1:1`、`16:9` 零断行切片（左侧切线图点击跳页）；6 种矢量示意 Bento / 前后对比版式 |
 | **防翻车录屏与弹簧运镜剪辑** | 录前实时摄像头画中画预览与磁吸摆放、麦克风电平监测、静音提醒；录后自带弹簧跟随鼠标运镜、动态模糊与本机双语字幕 |
-| **无头 CLI 与极致内存表现** | 默认就绪 `~/.local/bin/rockshot`，支持无遮挡截窗口、丝绸美化与 OCR 步骤标注；Vision OCR 子进程隔离闲置 10s 自动归还约 `135MB` 权重内存 |
+| **无头 CLI 与极致速度内存表现** | 默认就绪 `~/.local/bin/rockshot`，支持无遮挡截窗口、丝绸美化与 OCR 步骤标注；截后零盘往返内存直传、阴影与背景 10× 渲染提速与 48MB 缓存上限、裁切后瞬时释放冻结底图、无字画面 `<1ms` 预筛免唤 OCR，Vision 子进程闲置 10s 自动归还约 `135MB` 权重内存 |
 
 ---
 
@@ -82,9 +82,9 @@ brew install --cask joeseesun/tap/rockshot
    - **逐项开启权限**：点击按钮自动跳转到对应系统设置页，并浮出可直接拖入列表的 Rockshot 图标；
    - **默认即用**：开机自启、`~/.local/bin/rockshot` 命令行符号链接与 Sparkle 后台增量自动更新开箱即配好。
 
-> **Windows 10/11（64 位）同步版本（v0.6.4）**：可前往 [joeseesun/rockshot-windows/releases](https://github.com/joeseesun/rockshot-windows/releases) 下载独立安装包，已同步支持区域/全屏/窗口/滚动长截图（含无闪烁全屏双对比光学引导线、手术刀级双描边镂空靶环准星、无色相 8× 放大镜与左下角上下文快捷键轻提示）、防翻车录屏（MP4/GIF）、标注与 3D 样机、长图切片与 Bento 拼图工作室（含 `Ctrl+Alt+Shift+B` 快捷键与剪贴板选图）、超级钉图（含边框美化、最小 5% 缩放、Hover 顶部移动控制条与三档响应式精简控件、右侧堆叠暂存架、一键 OCR 划词与 `T` 翻译）、结构化表格/代码 OCR、**Bob 式悬浮截图翻译（`Ctrl+Shift+1` 0ms 即时识别卡片、自动双向互译、自然神经语音朗读、多服务对照与 38 套云端/本机免 Key 模型预设）**、快捷键一键清空置空、连续粘贴栈与剪贴板防膨胀护栏，且与 Mac 版共享同一套 `config.toml` 配置契约。
+> **Windows 10/11（64 位）同步版本（v0.6.5）**：可前往 [joeseesun/rockshot-windows/releases](https://github.com/joeseesun/rockshot-windows/releases) 下载独立安装包，已同步支持区域/全屏/窗口/滚动长截图（默认冻结屏幕所见即所截、底部居中磨砂模式切换胶囊 `区域 / 窗口 A / 重冻 F`、`A` 或拖拽前 `Space` 切窗口、`F` 就地重新冻结、无闪烁全屏双对比光学引导线、手术刀级双描边镂空靶环准星、无色相 8× 放大镜与左下角上下文快捷键轻提示）、防翻车录屏（MP4/GIF）、标注与 3D 样机、长图切片与 Bento 拼图工作室（含 `Ctrl+Alt+Shift+B` 快捷键与剪贴板选图）、超级钉图（含边框美化、最小 5% 缩放、Hover 顶部移动控制条与三档响应式精简控件、右侧堆叠暂存架、一键 OCR 划词与 `T` 翻译）、结构化表格/代码 OCR、**Bob 式悬浮截图翻译（`Ctrl+Shift+1` 0ms 即时识别卡片、自动双向互译、自然神经语音朗读、多服务对照与 38 套云端/本机免 Key 模型预设）**、快捷键一键清空置空、连续粘贴栈与剪贴板防膨胀护栏，且与 Mac 版共享同一套 `config.toml` 配置契约。
 >
-> **Linux（X11 / Wayland，amd64 & arm64）完整版（v0.6.5）**：可前往 [joeseesun/rockshot-linux/releases/latest](https://github.com/joeseesun/rockshot-linux/releases/latest) 直接下载 `.deb`（Ubuntu/Debian）或便携 `.tar.gz`，基于 `.NET 10 + Avalonia + SkiaSharp` 构建，覆盖区域/全屏/窗口/滚动截图与 8× 放大镜及选区快捷键轻提示、全套 SkiaSharp 标注（内置霞鹜文楷/思源字体、自动打码、原位改字、3D 样机）、拼图与长图切片工作室、Bob 式截图翻译（`Ctrl+Shift+1` 0ms 即时识别卡片 + 全量 AI/本机模型/PKCE OAuth）、快捷键一键清空置空、融合剪贴板资料库与连续粘贴栈、超级钉图与暂存架、FFmpeg/PipeWire 录屏与 GIF、S3/R2/WebDAV/Imgbb 云分享及 `rockshot` CLI，并与 Mac/Windows 共享 `config.toml` 配置契约。
+> **Linux（X11 / Wayland，amd64 & arm64）完整版（v0.6.6）**：可前往 [joeseesun/rockshot-linux/releases/latest](https://github.com/joeseesun/rockshot-linux/releases/latest) 直接下载 `.deb`（Ubuntu/Debian）或便携 `.tar.gz`，基于 `.NET 10 + Avalonia + SkiaSharp` 构建，覆盖区域/全屏/窗口/滚动截图（默认冻结屏幕、底部居中磨砂模式胶囊 `区域 / 窗口 A / 重冻 F`、`A` 或拖拽前 `Space` 切窗口、`F` 就地重新冻结、8× 放大镜及选区快捷键轻提示）、全套 SkiaSharp 标注（内置霞鹜文楷/思源字体、自动打码、原位改字、3D 样机）、拼图与长图切片工作室、Bob 式截图翻译（`Ctrl+Shift+1` 0ms 即时识别卡片 + 全量 AI/本机模型/PKCE OAuth）、快捷键一键清空置空、融合剪贴板资料库与连续粘贴栈、超级钉图与暂存架、FFmpeg/PipeWire 录屏与 GIF、S3/R2/WebDAV/Imgbb 云分享及 `rockshot` CLI，并与 Mac/Windows 共享 `config.toml` 配置契约。
 
 <details>
 <summary><strong>从源码构建 / 卸载与权限重置命令</strong></summary>
@@ -124,7 +124,7 @@ curl -fsSL https://raw.githubusercontent.com/joeseesun/rockshot/master/reset-per
 ### 1. 截图（Capture）
 <img src="docs/assets/settings-capture.webp" width="760" alt="Rockshot 截图与录屏设置" />
 
-- **全维度捕捉**：截取全屏（`⇧⌘3`）、选定区域（`⇧⌘4`）、应用窗口（`⇧⌘9`），或自动吸附界面里的单个按钮、卡片（智能元素识别）；已展开的第三方菜单栏弹窗同样可直接截取，并自动滤除第三方软件光标图层。
+- **全维度所见即所截**：默认开启**冻结屏幕**，触发截图瞬间定格第三方菜单栏弹窗、通知中心与正在播放的视频帧；底部居中磨砂模式胶囊支持点击或按 `A` / 拖拽前 `Space` 在区域与窗口模式间切换（拖拽中按 `Space` 仍平移选区）、按 `F` 随时切换冻结/实况；覆盖全屏（`⇧⌘3`）、区域（`⇧⌘4`）、应用窗口（`⇧⌘9`）与单个按钮/卡片智能元素吸附，并自动滤除第三方软件光标图层。
 - **去重滚动长截图（`⇧⌘6`）**：边滚边拼并实时预览，自动识别网页吸顶导航栏与右下角悬浮按钮，长图里只保留一次、不重复堆叠。
 - **高频连拍细节**：`⌃⌘⇧4` 重复上一次框选区域，做系列教程截图无需反复对齐；支持截图时自动隐藏桌面图标与小组件，保持桌面干净。
 
@@ -259,7 +259,7 @@ rockshot record window --app "Cursor" --duration 8 --gif -o demo.gif
 
 | 快捷键 | 功能 | 快捷键 | 功能 |
 | :--- | :--- | :--- | :--- |
-| `⇧⌘4` | 区域截图（按 `A` 切换窗口模式） | `⌘⇧V` | 唤出剪贴板与截图融合面板 |
+| `⇧⌘4` | 区域截图（`A`/`Space` 切窗口，`F` 切冻结） | `⌘⇧V` | 唤出剪贴板与截图融合面板 |
 | `⇧⌘3` | 全屏截图 | `⇧⌘2` | 识别文字 / 结构化表格代码 OCR |
 | `⇧⌘9` | 截取当前活动窗口 | `⇧⌘1` | 框选截图翻译（悬浮卡片） |
 | `⇧⌘6` | 滚动长截图（吸顶栏自动去重） | `⇧⌘1` | 提取图像主体（一键抠图） |
@@ -340,7 +340,7 @@ Or install manually:
 ## Complete Feature Guide (Aligned with Official Website)
 
 ### 1. Capture
-- **Full screen, area, window, and Smart Element**: Capture the entire display (`⇧⌘3`), a custom region (`⇧⌘4`), an active or occluded window (`⇧⌘9`), single UI buttons/cards via Smart Element detection, or open third-party menu bar popovers (with software cursor overlays automatically filtered out).
+- **WYSIWYG Freeze & Full-spectrum capture**: Screen freezing is enabled by default so transient menu bar popovers, Notification Center, and live playing video frames lock on the exact frame you hit capture. A bottom-center frosted mode pill (`Region` / `Window A` / `Frozen F`) lets you click or press `A` / pre-drag `Space` to toggle Region ⇄ Window mode (mid-drag `Space` still moves the selection) and `F` to toggle Frozen ⇄ Live in place. Supports fullscreen (`⇧⌘3`), area (`⇧⌘4`), window (`⇧⌘9`), Smart Element snapping, and software cursor filtering.
 - **De-duplicated Scrolling Capture (`⇧⌘6`)**: Stitches long pages with a live preview while automatically detecting sticky headers and floating corner buttons so they only appear once.
 - **Series-friendly workflow**: Repeat the last region with `⌃⌘⇧4`, and optionally hide desktop icons & widgets during captures.
 

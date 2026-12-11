@@ -12,7 +12,7 @@ import Foundation
 
 @MainActor
 enum RockshotRecommendedDefaults {
-  static let currentProfileVersion = 4
+  static let currentProfileVersion = 5
 
   static func recommendedValues() -> [String: Any] {
     [
@@ -28,6 +28,7 @@ enum RockshotRecommendedDefaults {
 
       // Capture & Recording
       PreferencesKeys.screenshotAutoDetectWindowUnderCursor: true,
+      PreferencesKeys.screenshotFreezeArea: true,
       PreferencesKeys.screenshotShowMagnifierByDefault: true,
       PreferencesKeys.recordingGIFQuality: GIFQualityPreset.wechat.rawValue,
       PreferencesKeys.recordingRememberLastArea: true,
@@ -102,6 +103,16 @@ enum RockshotRecommendedDefaults {
         didMigrate = true
       }
       userDefaults.set(true, forKey: PreferencesKeys.quickAccessPinZoomModeMigratedToWindowFollows)
+    }
+
+    // Profile v5: enable WYSIWYG frozen screen by default once for existing installs
+    // that inherited the old factory `false` default (including values re-imported from
+    // an older `config.toml` during launch), then force-sync `config.toml`.
+    if appliedVersion < 5 {
+      if userDefaults.object(forKey: PreferencesKeys.screenshotFreezeArea) as? Bool != true {
+        userDefaults.set(true, forKey: PreferencesKeys.screenshotFreezeArea)
+        didMigrate = true
+      }
     }
 
     if userDefaults.string(forKey: PreferencesKeys.recordingGIFQuality) == nil {

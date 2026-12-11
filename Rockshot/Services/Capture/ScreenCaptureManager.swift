@@ -1320,6 +1320,24 @@ final class ScreenCaptureManager: ObservableObject {
           captureOrigin: target.frame
         )
       } catch {
+        if let immediateMenuBarPopoverCapture {
+          DiagnosticLogger.shared.log(
+            .info,
+            .capture,
+            "Exact window capture failed for menu bar popover; using retained popover capture",
+            context: ["windowID": "\(target.windowID)"]
+          )
+          return await saveImage(
+            immediateMenuBarPopoverCapture.image,
+            to: saveDirectory,
+            fileName: fileName,
+            format: format,
+            scaleFactor: immediateMenuBarPopoverCapture.scaleFactor,
+            emitCompletion: invocation.emitsCompletion,
+            context: context,
+            captureOrigin: target.frame
+          )
+        }
         DiagnosticLogger.shared.logError(
           .capture,
           error,
@@ -1472,6 +1490,7 @@ final class ScreenCaptureManager: ObservableObject {
       baseName: baseName,
       fileExtension: fileExtension
     )
+    let resolvedScale = max(scaleFactor ?? 1.0, 1.0)
     let writeResult: Result<URL, CaptureError> = await Task.detached {
       // Create directory if needed
       do {
@@ -1483,6 +1502,7 @@ final class ScreenCaptureManager: ObservableObject {
         return .failure(.saveFailed(L10n.ScreenCapture.couldNotCreateDirectory(error.localizedDescription)))
       }
 
+      var encodedDataForCache: Data?
       if isWebP {
         // WebP: use WebPEncoder (cwebp CLI) since ImageIO doesn't support WebP encoding
         guard WebPEncoderService.write(image, to: fileURL) else {
@@ -1494,6 +1514,7 @@ final class ScreenCaptureManager: ObservableObject {
         }
         do {
           try pngData.write(to: fileURL, options: .atomic)
+          encodedDataForCache = pngData
         } catch {
           return .failure(.saveFailed(L10n.ScreenCapture.failedToWriteImageToDisk))
         }
@@ -1521,6 +1542,12 @@ final class ScreenCaptureManager: ObservableObject {
       // Verify file is fully written
       let verified = await Self.verifyFileWritten(at: fileURL)
       if verified {
+        CaptureInMemoryImageStore.shared.store(
+          url: fileURL,
+          cgImage: image,
+          scaleFactor: resolvedScale,
+          encodedData: encodedDataForCache
+        )
         return .success(fileURL)
       } else {
         return .failure(.saveFailed(L10n.ScreenCapture.fileWriteVerificationFailed(fileURL.lastPathComponent)))

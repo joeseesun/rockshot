@@ -5,9 +5,10 @@
 //  Per-display overlays for selecting and annotating a screenshot region.
 //
 //  [INPUT]: 依赖 AnnotateState（与编辑器共用的标注状态与 quickProperties 绑定）、InlineAreaAnnotateSession、
-//           AnnotateTextFontMenu、BlurStyleGlyphView、BlurOverflowMenuButton 与 ChatPrivacyGlyphView
-//  [OUTPUT]: 提供 InlineAreaAnnotateCoordinator 与选区内标注面板（工具条、属性条、含完成/复制/钉图/OCR/翻译/取消的竖向动作栏及避让碰撞几何）
+//           InlineAnnotateToolbarLayout、AnnotateTextFontMenu、BlurStyleGlyphView、BlurOverflowMenuButton 与 ChatPrivacyGlyphView
+//  [OUTPUT]: 提供 InlineAreaAnnotateCoordinator 与选区内标注面板（含可自定义「更多」折叠的工具条、属性条、含完成/复制/钉图/滚动长截图/OCR/翻译/取消的竖向动作栏及避让碰撞几何）
 //  [POS]: 截图选区内直接标注的界面层。属性条与编辑器浮动检查器读同一组 state 绑定，行为一致。
+//         横条按独立布局（annotateInlineToolbarLayout）常驻高频工具并将低频工具收进「更多」浮层且支持就地自定义；
 //         横条先放在用户偏好的一侧（annotateInlineToolbarSide），竖向动作栏按自由纵向带避开横条与属性条防止重叠
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
@@ -31,6 +32,7 @@ final class InlineAreaAnnotateCoordinator {
     context: CaptureContext = .empty,
     prefetchedContentTask: ShareableContentPrefetchTask? = nil,
     excludeOwnApplication: Bool = false,
+    onStartScrollingCapture: ((CGRect) -> Void)? = nil,
     onComplete: @escaping (CaptureResult) -> Void
   ) {
     closeActiveWindows()
@@ -54,6 +56,18 @@ final class InlineAreaAnnotateCoordinator {
       self.previouslyActiveApplication?.activate(options: [])
       self.previouslyActiveApplication = nil
       onComplete(result)
+    }
+
+    let wrappedOnStartScrollingCapture: ((CGRect) -> Void)? = onStartScrollingCapture.map { handler in
+      { [weak self] rect in
+        guard let self else {
+          handler(rect)
+          return
+        }
+        self.previouslyActiveApplication?.activate(options: [])
+        self.previouslyActiveApplication = nil
+        handler(rect)
+      }
     }
 
     let desktopFrame = InlineAreaAnnotateSession.desktopFrame(for: availableScreens.map(\.frame))
@@ -84,6 +98,7 @@ final class InlineAreaAnnotateCoordinator {
       context: context,
       prefetchedContentTask: prefetchedContentTask,
       excludeOwnApplication: excludeOwnApplication,
+      onStartScrollingCapture: wrappedOnStartScrollingCapture,
       onComplete: wrappedOnComplete
     )
 
@@ -239,6 +254,8 @@ private struct InlineAreaAnnotateRootView: View {
   @State private var pendingWindowSelectionStart: CGPoint?
   @AppStorage(PreferencesKeys.annotateInlineToolbarSide)
   private var preferredToolbarSide = InlineAreaVerticalSide.above
+  @AppStorage(PreferencesKeys.annotateInlineToolbarLayout)
+  private var toolbarLayout = InlineAnnotateToolbarLayout.default
   @AppStorage(PreferencesKeys.screenshotShowShortcutTips)
   private var showShortcutTips = true
   private let windowDetectionDragThreshold: CGFloat = 4.0
@@ -663,6 +680,8 @@ private struct InlineAreaAnnotateRootView: View {
 
     InlineAreaControlDeck(
       session: session,
+      toolbarLayout: $toolbarLayout,
+      popoverEdge: placement.toolbarPopoverEdge,
       maxWidth: placement.toolbarWidth,
       moveGesture: moveGesture(for: desktopRect)
     )
@@ -888,7 +907,8 @@ private struct InlineAreaAnnotateRootView: View {
       showsProperties: showsProperties,
       propertiesContentWidth: propertiesContentWidth,
       controlInsets: controlInsets,
-      preferredSide: preferredToolbarSide
+      preferredSide: preferredToolbarSide,
+      toolbarLayout: toolbarLayout
     )
   }
 
@@ -1363,6 +1383,7 @@ struct InlineAreaControlPlacement {
   let toolbarWidth: CGFloat
   let propertiesWidth: CGFloat
   let toolbarCenter: CGPoint
+  let toolbarPopoverEdge: Edge
   let propertiesCenter: CGPoint
   let propertiesPopoverEdge: Edge
   let actionRailCenter: CGPoint
@@ -1432,27 +1453,31 @@ enum InlineAreaLayout {
   /// Distance from the selection edge when the dock has to sit inside it.
   static let intelligenceDockInnerInset: CGFloat = 12
 
-  /// Width that fits every toolbar item exactly: move grip, tool groups, undo and redo.
-  static let toolbarPreferredWidth: CGFloat = {
-    let groups = AnnotationToolType.inlineToolGroups
+  /// Width that fits every toolbar item exactly: move grip, pinned tool groups, overflow button, undo and redo.
+  static func toolbarPreferredWidth(for layout: InlineAnnotateToolbarLayout = .default) -> CGFloat {
+    let groups = layout.displayGroups
     let button = InlineAreaToolbarMetrics.iconButtonSize
     let toolCount = groups.reduce(0) { $0 + $1.count }
     let groupSpacing = groups.reduce(CGFloat(0)) {
       $0 + CGFloat(max($1.count - 1, 0)) * InlineAreaToolbarMetrics.groupSpacing
     }
     let dividerCount = groups.count + 1
-    // Move grip + undo + redo, next to the tools.
-    let buttonCount = toolCount + 3
-    let itemCount = 1 + dividerCount + groups.count + 2
+    // Move grip + overflow (`...`) + undo + redo, alongside the pinned tools.
+    let buttonCount = toolCount + 4
+    let itemCount = 1 + dividerCount + groups.count + 1 + 2
     return CGFloat(buttonCount) * button
       + groupSpacing
       + CGFloat(dividerCount) * InlineAreaToolbarMetrics.dividerWidth
       + CGFloat(itemCount - 1) * InlineAreaToolbarMetrics.itemSpacing
       + InlineAreaToolbarMetrics.horizontalPadding * 2
-  }()
+  }
+
+  static var toolbarPreferredWidth: CGFloat {
+    toolbarPreferredWidth(for: .default)
+  }
   static let minimumSelectionSize: CGFloat = 24
-  /// Done, Copy, Pin, OCR, Translate, plus Cancel below the divider.
-  static let actionRailButtonCount: CGFloat = 6
+  /// Done, Copy, Pin, Scrolling Capture, OCR, Translate, plus Cancel below the divider.
+  static let actionRailButtonCount: CGFloat = 7
   static let actionRailWidth: CGFloat = InlineAreaToolbarMetrics.iconButtonSize + InlineAreaToolbarMetrics.actionRailPadding * 2
   static let actionRailHeight: CGFloat = InlineAreaToolbarMetrics.iconButtonSize * actionRailButtonCount
     + InlineAreaToolbarMetrics.actionRailSpacing * actionRailButtonCount
@@ -1475,11 +1500,13 @@ enum InlineAreaControlGeometry {
     showsProperties: Bool,
     propertiesContentWidth: CGFloat,
     controlInsets: InlineAreaControlInsets,
-    preferredSide: InlineAreaVerticalSide = .above
+    preferredSide: InlineAreaVerticalSide = .above,
+    toolbarLayout: InlineAnnotateToolbarLayout = .default
   ) -> InlineAreaControlPlacement {
     let toolbarWidth = controlDeckWidth(
       for: containerSize,
-      controlInsets: controlInsets
+      controlInsets: controlInsets,
+      toolbarLayout: toolbarLayout
     )
     let propertiesWidth = propertiesBarWidth(
       for: containerSize,
@@ -1539,10 +1566,11 @@ enum InlineAreaControlGeometry {
         containerSize: containerSize,
         controlInsets: controlInsets
       )
+    let toolbarSide = splitSides?.toolbar ?? verticalSide
     let propertiesSide = splitSides?.properties ?? verticalSide
     let dock = intelligenceDockPlacement(
       for: rect,
-      occupiedSides: [splitSides?.toolbar ?? verticalSide, propertiesSide],
+      occupiedSides: [toolbarSide, propertiesSide],
       controlsCenterY: showsProperties ? (toolbarCenterY + propertiesCenterY) / 2 : toolbarCenterY,
       containerSize: containerSize,
       controlInsets: controlInsets
@@ -1570,6 +1598,7 @@ enum InlineAreaControlGeometry {
       toolbarWidth: toolbarWidth,
       propertiesWidth: propertiesWidth,
       toolbarCenter: CGPoint(x: toolbarX, y: toolbarCenterY),
+      toolbarPopoverEdge: toolbarSide == .above ? .bottom : .top,
       propertiesCenter: CGPoint(x: propertiesX, y: propertiesCenterY),
       propertiesPopoverEdge: propertiesSide == .above ? .bottom : .top,
       actionRailCenter: actionRailPosition(
@@ -1615,10 +1644,11 @@ enum InlineAreaControlGeometry {
 
   private static func controlDeckWidth(
     for containerSize: CGSize,
-    controlInsets: InlineAreaControlInsets
+    controlInsets: InlineAreaControlInsets,
+    toolbarLayout: InlineAnnotateToolbarLayout = .default
   ) -> CGFloat {
     min(
-      InlineAreaLayout.toolbarPreferredWidth,
+      InlineAreaLayout.toolbarPreferredWidth(for: toolbarLayout),
       availableControlWidth(for: containerSize, controlInsets: controlInsets)
     )
   }
@@ -2094,10 +2124,17 @@ private enum InlineAreaResizeCursor {
 
 private struct InlineAreaControlDeck<MoveGesture: Gesture>: View {
   @ObservedObject var session: InlineAreaAnnotateSession
+  @Binding var toolbarLayout: InlineAnnotateToolbarLayout
+  let popoverEdge: Edge
   let maxWidth: CGFloat
   let moveGesture: MoveGesture
 
+  @State private var showsOverflowPopover = false
+  @State private var isCustomizingToolbar = false
+
   var body: some View {
+    let groups = toolbarLayout.displayGroups
+
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: InlineAreaToolbarMetrics.itemSpacing) {
         InlineAreaMoveHandle()
@@ -2105,7 +2142,7 @@ private struct InlineAreaControlDeck<MoveGesture: Gesture>: View {
 
         InlineAreaDivider()
 
-        ForEach(Array(AnnotationToolType.inlineToolGroups.enumerated()), id: \.offset) { index, tools in
+        ForEach(Array(groups.enumerated()), id: \.offset) { index, tools in
           if index > 0 {
             InlineAreaDivider()
           }
@@ -2113,6 +2150,14 @@ private struct InlineAreaControlDeck<MoveGesture: Gesture>: View {
             session.state.activateTool(tool)
           }
         }
+
+        InlineAreaOverflowButton(
+          session: session,
+          toolbarLayout: $toolbarLayout,
+          popoverEdge: popoverEdge,
+          showsPopover: $showsOverflowPopover,
+          isCustomizing: $isCustomizingToolbar
+        )
 
         InlineAreaDivider()
 
@@ -2139,6 +2184,368 @@ private struct InlineAreaControlDeck<MoveGesture: Gesture>: View {
     .padding(.horizontal, InlineAreaToolbarMetrics.horizontalPadding)
     .padding(.vertical, InlineAreaToolbarMetrics.verticalPadding)
     .inlineAreaPanelChrome(cornerRadius: InlineAreaLayout.toolbarHeight / 2)
+    .contextMenu {
+      Button(L10n.AnnotateUI.customizeToolbarEllipsis) {
+        isCustomizingToolbar = true
+        showsOverflowPopover = true
+      }
+    }
+  }
+}
+
+private struct InlineAreaOverflowButton: View {
+  @ObservedObject var session: InlineAreaAnnotateSession
+  @Binding var toolbarLayout: InlineAnnotateToolbarLayout
+  let popoverEdge: Edge
+  @Binding var showsPopover: Bool
+  @Binding var isCustomizing: Bool
+
+  private var activeOverflowTool: AnnotationToolType? {
+    toolbarLayout.overflow.contains(session.state.selectedTool) ? session.state.selectedTool : nil
+  }
+
+  private var tooltipText: String {
+    if let active = activeOverflowTool {
+      return AnnotateToolbarHelp.text(active.displayName, tool: active)
+    }
+    return L10n.Common.more
+  }
+
+  var body: some View {
+    ToolbarButton(
+      icon: activeOverflowTool?.icon ?? "lucide.ellipsis",
+      isSelected: activeOverflowTool != nil || showsPopover,
+      activeGlassTint: nil
+    ) {
+      if !showsPopover {
+        isCustomizing = toolbarLayout.overflow.isEmpty
+      }
+      showsPopover.toggle()
+    }
+    .frame(width: InlineAreaChrome.controlSize, height: InlineAreaChrome.controlSize)
+    .tip(tooltipText)
+    .accessibilityLabel(activeOverflowTool?.displayName ?? L10n.Common.more)
+    .popover(isPresented: $showsPopover, arrowEdge: popoverEdge) {
+      InlineAreaOverflowPopoverContent(
+        session: session,
+        toolbarLayout: $toolbarLayout,
+        isCustomizing: $isCustomizing,
+        onDismiss: { showsPopover = false }
+      )
+    }
+    .onChange(of: showsPopover) { isOpen in
+      if !isOpen {
+        isCustomizing = false
+      }
+    }
+  }
+}
+
+private struct InlineAreaOverflowPopoverContent: View {
+  @ObservedObject var session: InlineAreaAnnotateSession
+  @Binding var toolbarLayout: InlineAnnotateToolbarLayout
+  @Binding var isCustomizing: Bool
+  let onDismiss: () -> Void
+
+  var body: some View {
+    if isCustomizing {
+      customizeContent
+    } else {
+      overflowMenuContent
+    }
+  }
+
+  private var overflowMenuContent: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      if toolbarLayout.overflow.isEmpty {
+        Text(L10n.AnnotateUI.allToolsPinnedHint)
+          .font(.system(size: 12))
+          .foregroundStyle(.secondary)
+          .padding(.horizontal, 10)
+          .padding(.vertical, 8)
+      } else {
+        ForEach(toolbarLayout.overflow) { tool in
+          InlineAreaOverflowToolRow(
+            tool: tool,
+            isSelected: session.state.selectedTool == tool,
+            shortcutKey: AnnotateToolbarHelp.menuKey(for: tool).uppercased()
+          ) {
+            session.state.activateTool(tool)
+            onDismiss()
+          }
+        }
+      }
+
+      Divider()
+        .padding(.vertical, 4)
+
+      InlineAreaOverflowActionRow(
+        icon: "slider.horizontal.3",
+        title: L10n.AnnotateUI.customizeToolbarEllipsis
+      ) {
+        isCustomizing = true
+      }
+    }
+    .padding(6)
+    .frame(width: 212)
+  }
+
+  private var customizeContent: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 6) {
+        if !toolbarLayout.overflow.isEmpty {
+          Button {
+            isCustomizing = false
+          } label: {
+            Image(systemName: "chevron.left")
+              .font(.system(size: 11, weight: .semibold))
+              .frame(width: 22, height: 22)
+              .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .foregroundStyle(.secondary)
+        }
+
+        Text(L10n.AnnotateUI.customizeInlineToolbarTitle)
+          .font(.system(size: 12.5, weight: .semibold))
+          .lineLimit(1)
+
+        Spacer(minLength: 0)
+      }
+
+      ScrollView(.vertical, showsIndicators: true) {
+        VStack(alignment: .leading, spacing: 2) {
+          ForEach(Array(toolbarLayout.pinned.enumerated()), id: \.element.id) { index, tool in
+            customizeRow(
+              tool: tool,
+              isPinned: true,
+              canMoveUp: index > 0,
+              canMoveDown: index < toolbarLayout.pinned.count - 1,
+              onMoveUp: { movePinned(from: index, to: index - 1) },
+              onMoveDown: { movePinned(from: index, to: index + 1) }
+            )
+          }
+
+          HStack(spacing: 6) {
+            Image(systemName: "ellipsis.circle")
+              .font(.system(size: 10, weight: .medium))
+              .foregroundStyle(.secondary)
+            Text(L10n.Common.more)
+              .font(.system(size: 10.5, weight: .medium))
+              .foregroundStyle(.secondary)
+            Rectangle()
+              .fill(Color.secondary.opacity(0.22))
+              .frame(height: 1)
+          }
+          .padding(.horizontal, 6)
+          .padding(.vertical, 6)
+
+          ForEach(toolbarLayout.overflow) { tool in
+            customizeRow(
+              tool: tool,
+              isPinned: false,
+              canMoveUp: false,
+              canMoveDown: false,
+              onMoveUp: {},
+              onMoveDown: {}
+            )
+          }
+        }
+      }
+      .frame(maxHeight: 300)
+
+      Divider()
+
+      HStack {
+        Button(L10n.AnnotateUI.restoreDefaultToolbar) {
+          UserDefaults.standard.removeObject(forKey: PreferencesKeys.annotateInlineToolbarLayout)
+        }
+        .buttonStyle(.borderless)
+        .font(.system(size: 11.5))
+        .foregroundStyle(toolbarLayout == .default ? .tertiary : .secondary)
+        .disabled(toolbarLayout == .default)
+
+        Spacer()
+
+        Button(L10n.Common.done) {
+          onDismiss()
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.small)
+      }
+    }
+    .padding(12)
+    .frame(width: 264)
+  }
+
+  private func customizeRow(
+    tool: AnnotationToolType,
+    isPinned: Bool,
+    canMoveUp: Bool,
+    canMoveDown: Bool,
+    onMoveUp: @escaping () -> Void,
+    onMoveDown: @escaping () -> Void
+  ) -> some View {
+    HStack(spacing: 8) {
+      Toggle("", isOn: pinnedBinding(tool))
+        .toggleStyle(.checkbox)
+        .labelsHidden()
+        .disabled(isPinned && toolbarLayout.pinned.count == 1)
+
+      Image.glyph(tool.icon)
+        .frame(width: 15, height: 15)
+        .foregroundStyle(isPinned ? .primary : .secondary)
+
+      Text(tool.displayName)
+        .font(.system(size: 12))
+        .foregroundStyle(isPinned ? .primary : .secondary)
+        .lineLimit(1)
+
+      Spacer(minLength: 0)
+
+      if isPinned {
+        HStack(spacing: 2) {
+          Button(action: onMoveUp) {
+            Image(systemName: "chevron.up")
+              .font(.system(size: 9.5, weight: .semibold))
+              .frame(width: 18, height: 18)
+              .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .foregroundStyle(canMoveUp ? .secondary : .quaternary)
+          .disabled(!canMoveUp)
+
+          Button(action: onMoveDown) {
+            Image(systemName: "chevron.down")
+              .font(.system(size: 9.5, weight: .semibold))
+              .frame(width: 18, height: 18)
+              .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .foregroundStyle(canMoveDown ? .secondary : .quaternary)
+          .disabled(!canMoveDown)
+        }
+      }
+    }
+    .padding(.horizontal, 6)
+    .padding(.vertical, 4)
+  }
+
+  private func pinnedBinding(_ tool: AnnotationToolType) -> Binding<Bool> {
+    Binding(
+      get: { toolbarLayout.pinned.contains(tool) },
+      set: { isOn in
+        var pinned = toolbarLayout.pinned
+        if isOn {
+          if !pinned.contains(tool) { pinned.append(tool) }
+        } else if pinned.count > 1 {
+          pinned.removeAll { $0 == tool }
+        }
+        toolbarLayout = InlineAnnotateToolbarLayout(pinned: pinned)
+      }
+    )
+  }
+
+  private func movePinned(from sourceIndex: Int, to targetIndex: Int) {
+    var pinned = toolbarLayout.pinned
+    guard pinned.indices.contains(sourceIndex), pinned.indices.contains(targetIndex) else { return }
+    let item = pinned.remove(at: sourceIndex)
+    pinned.insert(item, at: targetIndex)
+    toolbarLayout = InlineAnnotateToolbarLayout(pinned: pinned)
+  }
+}
+
+private struct InlineAreaOverflowToolRow: View {
+  let tool: AnnotationToolType
+  let isSelected: Bool
+  let shortcutKey: String
+  let action: () -> Void
+
+  @State private var isHovering = false
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 8) {
+        Image.glyph(tool.icon)
+          .frame(width: 16, height: 16)
+          .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+
+        Text(tool.displayName)
+          .font(.system(size: 12.5, weight: isSelected ? .medium : .regular))
+          .foregroundStyle(Color.primary)
+          .lineLimit(1)
+
+        Spacer(minLength: 8)
+
+        if isSelected {
+          Image(systemName: "checkmark")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(Color.accentColor)
+        }
+
+        if !shortcutKey.isEmpty {
+          Text(shortcutKey)
+            .font(.system(size: 10, weight: .semibold, design: .rounded))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1.5)
+            .background(
+              RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(Color.primary.opacity(0.07))
+            )
+        }
+      }
+      .padding(.horizontal, 8)
+      .padding(.vertical, 6)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+          .fill(isHovering ? Color.primary.opacity(0.08) : (isSelected ? Color.accentColor.opacity(0.10) : Color.clear))
+      )
+      .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+    .buttonStyle(.plain)
+    .onHover { hovering in
+      isHovering = hovering
+    }
+  }
+}
+
+private struct InlineAreaOverflowActionRow: View {
+  let icon: String
+  let title: String
+  let action: () -> Void
+
+  @State private var isHovering = false
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 8) {
+        Image(systemName: icon)
+          .font(.system(size: 12, weight: .medium))
+          .frame(width: 16, height: 16)
+          .foregroundStyle(.secondary)
+
+        Text(title)
+          .font(.system(size: 12.5))
+          .foregroundStyle(Color.primary)
+          .lineLimit(1)
+
+        Spacer(minLength: 0)
+      }
+      .padding(.horizontal, 8)
+      .padding(.vertical, 6)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+          .fill(isHovering ? Color.primary.opacity(0.08) : Color.clear)
+      )
+      .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+    .buttonStyle(.plain)
+    .onHover { hovering in
+      isHovering = hovering
+    }
   }
 }
 
@@ -3466,8 +3873,8 @@ private struct InlineAreaPropertyGroup<Content: View>: View {
   }
 }
 
-/// Done first (the one accent control), then Copy, Pin, OCR, Translate, and Cancel
-/// set apart below the hairline.
+/// Done first (the one accent control), then Copy, Pin, Scrolling Capture, OCR, Translate,
+/// and Cancel set apart below the hairline.
 private struct InlineAreaActionRail: View {
   @ObservedObject var session: InlineAreaAnnotateSession
 
@@ -3495,6 +3902,16 @@ private struct InlineAreaActionRail: View {
         isEnabled: !session.isIntelligenceBusy
       ) {
         Task { await session.finishAndPin() }
+      }
+
+      InlineAreaIconButton(
+        icon: "arrow.up.and.down",
+        tooltip: session.state.annotations.isEmpty
+          ? L10n.Actions.scrollingCapture
+          : L10n.AnnotateUI.scrollingCaptureDisabledAfterAnnotating,
+        isEnabled: session.canStartScrollingCapture
+      ) {
+        session.startScrollingCapture()
       }
 
       InlineAreaIconButton(

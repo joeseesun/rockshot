@@ -72,7 +72,7 @@ nonisolated struct AppIdentityHealth: Equatable, Sendable {
 /// Cheap fingerprint of the bundle on disk. Strict signature validation costs
 /// hundreds of milliseconds, so its result is reused until the executable that
 /// actually carries the signature changes (reinstall, `brew upgrade --cask`).
-nonisolated struct AppBundleSignature: Equatable {
+nonisolated struct AppBundleSignature: Equatable, Codable {
   let path: String
   let modificationTime: TimeInterval
   let size: Int64
@@ -81,6 +81,8 @@ nonisolated struct AppBundleSignature: Equatable {
 @MainActor
 final class AppIdentityManager: ObservableObject {
   static let shared = AppIdentityManager()
+
+  private static let cachedHealthySignatureKey = "appIdentity.cachedHealthySignature"
 
   @Published private(set) var health = AppIdentityHealth(
     bundleURL: Bundle.main.bundleURL.standardizedFileURL,
@@ -105,6 +107,11 @@ final class AppIdentityManager: ObservableObject {
     guard force || Self.needsRevalidation(previous: evaluatedSignature, current: signature) else {
       return
     }
+    if !force, let signature, Self.matchesPersistedHealthySignature(signature, bundleURL: bundleURL) {
+      health = AppIdentityHealth(bundleURL: bundleURL, issues: [])
+      evaluatedSignature = signature
+      return
+    }
 
     backgroundRefreshTask?.cancel()
     backgroundRefreshTask = nil
@@ -112,6 +119,11 @@ final class AppIdentityManager: ObservableObject {
     let startedAt = Date()
     health = Self.evaluate()
     evaluatedSignature = signature
+    if health.isHealthy, let signature {
+      Self.persistHealthySignature(signature)
+    } else {
+      Self.clearPersistedHealthySignature()
+    }
     DiagnosticLogger.shared.log(.info, .system, "App identity revalidated", context: [
       "duration_ms": "\(Int(Date().timeIntervalSince(startedAt) * 1000))",
       "forced": "\(force)",
@@ -126,6 +138,11 @@ final class AppIdentityManager: ObservableObject {
     guard force || Self.needsRevalidation(previous: evaluatedSignature, current: signature) else {
       return
     }
+    if !force, let signature, Self.matchesPersistedHealthySignature(signature, bundleURL: bundleURL) {
+      health = AppIdentityHealth(bundleURL: bundleURL, issues: [])
+      evaluatedSignature = signature
+      return
+    }
 
     backgroundRefreshTask?.cancel()
     validationGeneration &+= 1
@@ -138,6 +155,11 @@ final class AppIdentityManager: ObservableObject {
         guard let self, self.validationGeneration == generation else { return }
         self.health = evaluatedHealth
         self.evaluatedSignature = signature
+        if evaluatedHealth.isHealthy, let signature {
+          Self.persistHealthySignature(signature)
+        } else {
+          Self.clearPersistedHealthySignature()
+        }
         self.backgroundRefreshTask = nil
         DiagnosticLogger.shared.log(.info, .system, "App identity revalidated", context: [
           "duration_ms": "\(elapsedMs)",
@@ -147,6 +169,32 @@ final class AppIdentityManager: ObservableObject {
         ])
       }
     }
+  }
+
+  nonisolated static func matchesPersistedHealthySignature(
+    _ current: AppBundleSignature,
+    bundleURL: URL,
+    defaults: UserDefaults = .standard
+  ) -> Bool {
+    guard AppBundleIdentity.matches(Bundle.main.bundleIdentifier),
+          !isQuarantined(bundleURL),
+          let data = defaults.data(forKey: cachedHealthySignatureKey),
+          let cached = try? JSONDecoder().decode(AppBundleSignature.self, from: data) else {
+      return false
+    }
+    return cached == current
+  }
+
+  nonisolated static func persistHealthySignature(
+    _ signature: AppBundleSignature,
+    defaults: UserDefaults = .standard
+  ) {
+    guard let data = try? JSONEncoder().encode(signature) else { return }
+    defaults.set(data, forKey: cachedHealthySignatureKey)
+  }
+
+  nonisolated static func clearPersistedHealthySignature(defaults: UserDefaults = .standard) {
+    defaults.removeObject(forKey: cachedHealthySignatureKey)
   }
 
   nonisolated static func needsRevalidation(

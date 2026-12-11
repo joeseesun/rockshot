@@ -18,6 +18,7 @@ final class ScrollingCaptureHUDWindow: NSPanel {
     model: ScrollingCaptureSessionModel,
     onStart: @escaping () -> Void,
     onDone: @escaping () -> Void,
+    onDoneAndAnnotate: @escaping () -> Void = {},
     onCancel: @escaping () -> Void,
     onToggleAutoScroll: @escaping () -> Void
   ) {
@@ -43,6 +44,7 @@ final class ScrollingCaptureHUDWindow: NSPanel {
       model: model,
       onStart: onStart,
       onDone: onDone,
+      onDoneAndAnnotate: onDoneAndAnnotate,
       onCancel: onCancel,
       onToggleAutoScroll: onToggleAutoScroll
     ))

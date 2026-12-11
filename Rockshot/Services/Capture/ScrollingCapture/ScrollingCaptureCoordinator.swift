@@ -102,6 +102,7 @@ final class ScrollingCaptureCoordinator {
     format: ImageFormat,
     prefetchedContentTask: ShareableContentPrefetchTask?,
     routing: PostCaptureRouting = .standard,
+    autoStart: Bool = false,
     onSessionEnded: (@MainActor () -> Void)? = nil
   ) {
     cancel()
@@ -142,36 +143,35 @@ final class ScrollingCaptureCoordinator {
     self.didFlushSessionMetrics = false
     self.isFinishRequested = false
 
-    showRegionOverlay(for: rect)
+    showRegionOverlay(for: rect, interactionEnabled: !autoStart)
     bindRegionOverlayGuidance(to: model)
     hudWindow = ScrollingCaptureHUDWindow(
       anchorRect: rect,
       model: model,
       onStart: { [weak self] in self?.startCapture() },
       onDone: { [weak self] in self?.finish() },
+      onDoneAndAnnotate: { [weak self] in self?.finish(openAnnotate: true) },
       onCancel: { [weak self] in self?.cancel() },
       onToggleAutoScroll: { [weak self] in self?.toggleAutoScrolling() }
     )
     previewWindow = ScrollingCapturePreviewWindow(anchorRect: rect, model: model)
 
-    hudWindow?.orderFrontRegardless()
-    previewWindow?.orderFrontRegardless()
     installSessionKeyMonitorsIfNeeded()
     prewarmCaptureContext(for: rect)
     updatePreviewTruthState()
 
-    if ScrollingCaptureConfiguration.showHints {
-      AppToastManager.shared.show(
-        message: L10n.ScrollingCaptureStatus.readyHintToast,
-        style: .info,
-        position: .topCenter
-      )
+    if autoStart {
+      startCapture()
+      hudWindow?.refreshContentSize()
     }
+
+    hudWindow?.orderFrontRegardless()
+    previewWindow?.orderFrontRegardless()
 
     DiagnosticLogger.shared.log(
       .info,
       .capture,
-      "Scrolling capture session ready",
+      autoStart ? "Scrolling capture session auto-started" : "Scrolling capture session ready",
       context: ["rect": "\(Int(rect.width))x\(Int(rect.height))"]
     )
   }
@@ -649,7 +649,7 @@ final class ScrollingCaptureCoordinator {
     return CGPoint(x: point.x, y: mainScreenHeight - point.y)
   }
 
-  private func finish(calledFromAutoScrollLoop: Bool = false) {
+  private func finish(calledFromAutoScrollLoop: Bool = false, openAnnotate: Bool = false) {
     guard let sessionModel else { return }
     guard sessionModel.phase == .capturing else {
       if sessionModel.isInteractionLocked {
@@ -729,7 +729,7 @@ final class ScrollingCaptureCoordinator {
       )
 
       switch result {
-      case .success:
+      case .success(let savedURL):
         // The completion event carries the routing; the run now owns the file.
         if self.routing == routing { self.routing = .standard }
         flushSessionMetricsIfNeeded(reason: "saved")
@@ -739,6 +739,9 @@ final class ScrollingCaptureCoordinator {
           style: .info
         )
         cancel()
+        if openAnnotate {
+          AnnotateManager.shared.openAnnotation(url: savedURL)
+        }
       case .failure(let error):
         isFinishRequested = false
         sessionModel.phase = .capturing
@@ -1108,7 +1111,7 @@ final class ScrollingCaptureCoordinator {
     }
   }
 
-  private func showRegionOverlay(for rect: CGRect) {
+  private func showRegionOverlay(for rect: CGRect, interactionEnabled: Bool = true) {
     for overlay in regionOverlayWindows {
       overlay.close()
     }
@@ -1121,7 +1124,7 @@ final class ScrollingCaptureCoordinator {
         chromeRole: .captureOverlay
       )
       overlay.interactionDelegate = self
-      overlay.setInteractionEnabled(true)
+      overlay.setInteractionEnabled(interactionEnabled)
       overlay.updateGuidance(currentRegionOverlayGuidance())
       overlay.orderFrontRegardless()
       regionOverlayWindows.append(overlay)
@@ -1148,24 +1151,19 @@ final class ScrollingCaptureCoordinator {
   }
 
   private func currentRegionOverlayGuidance() -> RecordingRegionOverlayGuidance? {
-    guard let guidance = sessionModel?.selectionGuidance else { return nil }
-    let tone: RecordingRegionOverlayGuidanceTone
-
-    switch guidance.tone {
-    case .neutral:
-      tone = .neutral
-    case .active:
-      tone = .active
-    case .warning:
-      tone = .warning
-    case .progress:
-      tone = .progress
+    // Keep the capture viewport unobstructed during normal capture; only surface a compact
+    // warning pill when actionable feedback is needed (reverse scroll, too fast, pointer outside).
+    guard ScrollingCaptureConfiguration.showHints,
+          let guidance = sessionModel?.selectionGuidance,
+          guidance.tone == .warning
+    else {
+      return nil
     }
 
     return RecordingRegionOverlayGuidance(
       title: guidance.title,
-      detail: guidance.detail,
-      tone: tone
+      detail: nil,
+      tone: .warning
     )
   }
 

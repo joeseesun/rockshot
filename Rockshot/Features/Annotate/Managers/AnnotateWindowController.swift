@@ -48,6 +48,9 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
   private let quickAccessItemId: UUID?
   private var cancellables = Set<AnyCancellable>()
 
+  /// File URL currently bound to this annotation window, if any.
+  var sourceURL: URL? { state.sourceURL }
+
   /// Compressed PNG data of the original source image (before annotations are baked).
   /// Captured on first open, reused across saves for session caching.
   private var originalImageData: Data?
@@ -109,11 +112,17 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
       }
       self.state.includesTranslationsInExport = !sessionData.excludesTranslationsFromExport
     } else {
-      // First open: read file bytes once and decode from memory (no double disk read)
-      let fileData = Self.readFileData(from: item.url)
-      let image = fileData.flatMap(AnnotateState.loadImageWithCorrectScale(from:)) ?? item.thumbnail
-      self.originalImageData = fileData
-      self.state = AnnotateState(image: image, url: item.url, quickAccessItemId: item.id, cloudURL: item.cloudURL, cloudKey: item.cloudKey, isCloudStale: item.isCloudStale)
+      // First open: prefer fresh in-memory capture pixels to skip redundant disk read & PNG decode
+      if let cached = CaptureInMemoryImageStore.shared.entry(for: item.url) {
+        let image = cached.makeNSImage()
+        self.originalImageData = cached.encodedData ?? Self.readFileData(from: item.url)
+        self.state = AnnotateState(image: image, url: item.url, quickAccessItemId: item.id, cloudURL: item.cloudURL, cloudKey: item.cloudKey, isCloudStale: item.isCloudStale)
+      } else {
+        let fileData = Self.readFileData(from: item.url)
+        let image = fileData.flatMap(AnnotateState.loadImageWithCorrectScale(from:)) ?? item.thumbnail
+        self.originalImageData = fileData
+        self.state = AnnotateState(image: image, url: item.url, quickAccessItemId: item.id, cloudURL: item.cloudURL, cloudKey: item.cloudKey, isCloudStale: item.isCloudStale)
+      }
     }
 
     // Fixed window size for consistent experience
@@ -225,11 +234,17 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
       }
       self.state.includesTranslationsInExport = !sessionData.excludesTranslationsFromExport
     } else {
-      let fileData = Self.readFileData(from: url)
-      let image = fileData.flatMap(AnnotateState.loadImageWithCorrectScale(from:))
-        ?? NSImage(size: NSSize(width: 400, height: 300))
-      self.originalImageData = fileData
-      self.state = AnnotateState(image: image, url: url)
+      if let cached = CaptureInMemoryImageStore.shared.entry(for: url) {
+        let image = cached.makeNSImage()
+        self.originalImageData = cached.encodedData ?? Self.readFileData(from: url)
+        self.state = AnnotateState(image: image, url: url)
+      } else {
+        let fileData = Self.readFileData(from: url)
+        let image = fileData.flatMap(AnnotateState.loadImageWithCorrectScale(from:))
+          ?? NSImage(size: NSSize(width: 400, height: 300))
+        self.originalImageData = fileData
+        self.state = AnnotateState(image: image, url: url)
+      }
     }
 
     let windowWidth: CGFloat = 1200

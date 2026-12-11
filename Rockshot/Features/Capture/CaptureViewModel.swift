@@ -188,11 +188,11 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     UserDefaults.standard.object(forKey: PreferencesKeys.screenshotShowCursor) as? Bool ?? false
   }
 
-  /// When enabled, area capture selects against a frozen snapshot of the screen. When
-  /// disabled (default), the screen stays live during selection (e.g. video keeps playing) and the region is
-  /// captured at the moment selection completes.
+  /// When enabled (default), area capture freezes the screen at shortcut time so transient
+  /// menus, popovers, and hover UI are captured WYSIWYG. Users can also press `F` during
+  /// selection to toggle between Frozen and Live at any time.
   private var freezesAreaCapture: Bool {
-    UserDefaults.standard.object(forKey: PreferencesKeys.screenshotFreezeArea) as? Bool ?? false
+    UserDefaults.standard.object(forKey: PreferencesKeys.screenshotFreezeArea) as? Bool ?? true
   }
 
   private var isBackgroundCutoutAutoCropEnabled: Bool {
@@ -354,6 +354,20 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
         "count": "\(liveEntries.count)",
       ])
     }
+  }
+
+  private func visibleNormalWindowIDsForExclusion() -> Set<CGWindowID> {
+    Set(
+      NSApp.windows.compactMap { window in
+        guard window.isVisible,
+              window.level == .normal,
+              window.className != "NSStatusBarWindow",
+              window.windowNumber > 0 else {
+          return nil
+        }
+        return CGWindowID(window.windowNumber)
+      }
+    )
   }
 
   private func hideVisibleNormalWindowsIfNeeded(_ shouldHide: Bool) -> HiddenWindowSession {
@@ -952,11 +966,100 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     let excludeDesktopWidgets = DesktopIconManager.shared.isWidgetHidingEnabled
     let excludeOwnApplication = !includesOwnAppInScreenshots
     let freezesSelection = forceFrozenSelection || freezesAreaCapture
-    let immediateMenuBarPopoverCaptures = freezesSelection
-      ? []
-      : WindowSelectionQueryService.captureImmediateMenuBarPopoverCaptures(
-        excludeOwnApplication: excludeOwnApplication
-      )
+
+    // Fast-path WYSIWYG freeze at t=0ms: grab ONLY the active display synchronously before
+    // hiding windows or hopping queues, excluding Rockshot's own normal windows by ID instead of
+    // waiting 33ms for orderOut. Secondary displays snapshot in parallel off-main right away so
+    // dual-monitor 4K setups present in single-display latency (~20-45ms vs 200-340ms).
+    if freezesSelection, !showCursor, !excludeDesktopIcons, !excludeDesktopWidgets,
+       let activeScreen = NSScreen.screens.first(where: { $0.displayID == targetDisplayID }) {
+      let snapshotStartedAt = Date()
+      var excludedWindowIDs = CaptureChromeWindowRegistry.shared.screenshotExcludedWindowIDs()
+      if excludeOwnApplication {
+        excludedWindowIDs.formUnion(visibleNormalWindowIDsForExclusion())
+      }
+      if let activeSnapshot = captureManager.captureFastDisplaySnapshotOffMain(
+        displayID: targetDisplayID,
+        screenFrame: activeScreen.frame,
+        backingScaleFactor: activeScreen.backingScaleFactor,
+        colorSpaceName: captureManager.preferredCaptureColorSpaceName(for: activeScreen),
+        excludedWindowIDs: excludedWindowIDs
+      ) {
+        let frozenSession = FrozenAreaCaptureSession.fromSnapshot(activeSnapshot)
+        let snapshotDurationMs = Int(Date().timeIntervalSince(snapshotStartedAt) * 1000)
+        DiagnosticLogger.shared.log(
+          .info,
+          .capture,
+          "Frozen area snapshot prepared",
+          context: [
+            "displayID": "\(targetDisplayID)",
+            "displayCount": "1",
+            "duration_ms": "\(snapshotDurationMs)",
+            "mode": "coregraphics-sync",
+          ]
+        )
+        let immediateMenuBarPopoverCaptures = WindowSelectionQueryService.captureImmediateMenuBarPopoverCaptures(
+          excludeOwnApplication: excludeOwnApplication
+        )
+        let secondaryInputs: [(displayID: CGDirectDisplayID, screenFrame: CGRect, backingScaleFactor: CGFloat, colorSpaceName: CFString?)] =
+          NSScreen.screens.compactMap { screen in
+            guard let displayID = screen.displayID, displayID != targetDisplayID else { return nil }
+            return (
+              displayID,
+              screen.frame,
+              screen.backingScaleFactor,
+              captureManager.preferredCaptureColorSpaceName(for: screen)
+            )
+          }
+        let hiddenWindowSession = hideVisibleNormalWindowsIfNeeded(excludeOwnApplication)
+        startInteractiveAreaSelection(
+          initialFrozenSession: frozenSession,
+          saveDirectory: resolvedSaveDirectory,
+          prefetchedContentTask: nil,
+          showCursor: false,
+          excludeDesktopIcons: false,
+          excludeDesktopWidgets: false,
+          excludeOwnApplication: excludeOwnApplication,
+          immediateMenuBarPopoverCaptures: immediateMenuBarPopoverCaptures,
+          initialInteractionMode: initialInteractionMode,
+          hiddenWindowSession: hiddenWindowSession,
+          context: captureContext
+        )
+        // Snapshot secondary displays immediately in parallel off-main using the same t=0ms
+        // exclusion set so moving the cursor across monitors hits an already-frozen frame.
+        if !secondaryInputs.isEmpty, let sessionID = activeAreaSelectionSessionID {
+          let captureManager = self.captureManager
+          for input in secondaryInputs {
+            let task = Task { @MainActor [weak self] in
+              let snapshot = await Task.detached(priority: .userInteractive) {
+                captureManager.captureFastDisplaySnapshotOffMain(
+                  displayID: input.displayID,
+                  screenFrame: input.screenFrame,
+                  backingScaleFactor: input.backingScaleFactor,
+                  colorSpaceName: input.colorSpaceName,
+                  excludedWindowIDs: excludedWindowIDs
+                )
+              }.value
+              guard let self, self.activeAreaSelectionSessionID == sessionID, !Task.isCancelled else { return }
+              self.lazyAreaSnapshotTasks.removeValue(forKey: input.displayID)
+              guard let snapshot else { return }
+              frozenSession.addSnapshot(snapshot)
+              if let backdrop = frozenSession.backdrop(for: input.displayID) {
+                AreaSelectionController.shared.applyBackdrop(backdrop, for: input.displayID)
+              }
+            }
+            lazyAreaSnapshotTasks[input.displayID] = task
+          }
+        }
+        return
+      }
+    }
+
+    // Capture visible menu-bar popovers synchronously before any overlay or hide runs so
+    // both Frozen (window click) and Live (region + window) captures keep them reliably.
+    let immediateMenuBarPopoverCaptures = WindowSelectionQueryService.captureImmediateMenuBarPopoverCaptures(
+      excludeOwnApplication: excludeOwnApplication
+    )
     let prefetchedContentTask = captureManager.prefetchShareableContent(
       includeDesktopWindows: excludeDesktopIcons || excludeDesktopWidgets
     )
@@ -965,10 +1068,11 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     // Hide only normal-level app windows (not overlay panels) to avoid hiding pooled overlay windows
     let hiddenWindowSession = hideVisibleNormalWindowsIfNeeded(shouldHideOwnWindows)
 
-    // Live mode: skip the frozen snapshot so on-screen content keeps playing during selection,
-    // then capture the chosen region at completion time.
+    // Live mode: skip the initial frozen snapshot so on-screen content keeps playing during
+    // selection; the user can still press `F` mid-session to freeze the live frame on demand.
     if !freezesSelection {
-      startLiveAreaSelection(
+      startInteractiveAreaSelection(
+        initialFrozenSession: nil,
         saveDirectory: resolvedSaveDirectory,
         prefetchedContentTask: prefetchedContentTask,
         showCursor: showCursor,
@@ -1088,14 +1192,15 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           AutomationRunner.shared.abandon(routing: routing)
           return
         }
-        self.startFrozenAreaSelection(
-          with: frozenSession,
+        self.startInteractiveAreaSelection(
+          initialFrozenSession: frozenSession,
           saveDirectory: resolvedSaveDirectory,
           prefetchedContentTask: prefetchedContentTask,
           showCursor: showCursor,
           excludeDesktopIcons: excludeDesktopIcons,
           excludeDesktopWidgets: excludeDesktopWidgets,
           excludeOwnApplication: excludeOwnApplication,
+          immediateMenuBarPopoverCaptures: immediateMenuBarPopoverCaptures,
           initialInteractionMode: initialInteractionMode,
           hiddenWindowSession: hiddenWindowSession,
           context: captureContext
@@ -1221,7 +1326,24 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           outputFormat: self.resolvedFormat,
           context: captureContext,
           prefetchedContentTask: prefetchedContentTask,
-          excludeOwnApplication: excludeOwnApplication
+          excludeOwnApplication: excludeOwnApplication,
+          onStartScrollingCapture: { [weak self] selectedRect in
+            guard let self else {
+              hiddenWindowSession.restore()
+              return
+            }
+            self.isAreaSelectionActive = false
+            ScrollingCaptureCoordinator.shared.beginSession(
+              rect: selectedRect,
+              saveDirectory: actualSaveDirectory,
+              format: self.resolvedFormat,
+              prefetchedContentTask: prefetchedContentTask,
+              autoStart: true,
+              onSessionEnded: {
+                hiddenWindowSession.restore()
+              }
+            )
+          }
         ) { [weak self] result in
           guard let self else {
             hiddenWindowSession.restore()
@@ -1305,14 +1427,30 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     return (session, "screencapturekit-all")
   }
 
-  private func startFrozenAreaSelection(
-    with frozenSession: FrozenAreaCaptureSession,
+  @MainActor
+  private final class AreaCaptureSessionState {
+    var frozenSession: FrozenAreaCaptureSession?
+
+    init(frozenSession: FrozenAreaCaptureSession?) {
+      self.frozenSession = frozenSession
+    }
+
+    var isFrozen: Bool {
+      frozenSession != nil
+    }
+  }
+
+  /// Unified area-selection session supporting both Frozen (WYSIWYG default) and Live modes,
+  /// plus instant mid-session `F` toggling between them without tearing down the overlay.
+  private func startInteractiveAreaSelection(
+    initialFrozenSession: FrozenAreaCaptureSession?,
     saveDirectory resolvedSaveDirectory: URL,
     prefetchedContentTask: ShareableContentPrefetchTask?,
     showCursor: Bool,
     excludeDesktopIcons: Bool,
     excludeDesktopWidgets: Bool,
     excludeOwnApplication: Bool,
+    immediateMenuBarPopoverCaptures: [ImmediateMenuBarPopoverCapture],
     initialInteractionMode: AreaSelectionInteractionMode = .manualRegion,
     hiddenWindowSession: HiddenWindowSession,
     context: CaptureContext = .empty
@@ -1320,17 +1458,23 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     cancelLazyAreaSnapshotTasks()
     let sessionID = UUID()
     activeAreaSelectionSessionID = sessionID
+    let sessionState = AreaCaptureSessionState(frozenSession: initialFrozenSession)
 
+    // Always keep `dismissesAfterSelection: false` so live sessions (including sessions that
+    // unfroze mid-capture via `F`) secure synchronous mouse-up snapshots before dismissing.
     AreaSelectionController.shared.startSelection(
       mode: .screenshot,
-      backdrops: frozenSession.backdrops,
+      backdrops: initialFrozenSession?.backdrops ?? [:],
       applicationConfiguration: AreaSelectionApplicationConfiguration(
         prefetchedContentTask: prefetchedContentTask,
-        excludeOwnApplication: excludeOwnApplication
+        excludeOwnApplication: excludeOwnApplication,
+        immediateMenuBarPopoverCaptures: immediateMenuBarPopoverCaptures
       ),
       initialInteractionMode: initialInteractionMode,
+      dismissesAfterSelection: false,
       onDisplayActivationRequested: { [weak self] displayID in
-        self?.prepareLazyFrozenDisplay(
+        guard let self, let frozenSession = sessionState.frozenSession else { return }
+        self.prepareLazyFrozenDisplay(
           displayID,
           sessionID: sessionID,
           frozenSession: frozenSession,
@@ -1342,7 +1486,8 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
         )
       },
       onTransitionRecapture: { [weak self] in
-        self?.refreshFrozenDisplaysAfterTransition(
+        guard let self, let frozenSession = sessionState.frozenSession else { return }
+        self.refreshFrozenDisplaysAfterTransition(
           sessionID: sessionID,
           frozenSession: frozenSession,
           showCursor: showCursor,
@@ -1351,11 +1496,65 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           excludeOwnApplication: excludeOwnApplication
         )
       },
+      isFrozen: sessionState.isFrozen,
+      onFreezeToggleRequested: { [weak self] wantsFrozen in
+        guard let self, self.activeAreaSelectionSessionID == sessionID else { return }
+        if !wantsFrozen {
+          self.cancelLazyAreaSnapshotTasks()
+          sessionState.frozenSession?.invalidate()
+          sessionState.frozenSession = nil
+          AreaSelectionController.shared.setFrozenMode(false, backdrops: [:])
+          return
+        }
+
+        let targetDisplayID = ScreenUtility.activeDisplayID()
+        if !showCursor, !excludeDesktopIcons, !excludeDesktopWidgets,
+           let fastSnapshot = self.captureManager.captureFastDisplaySnapshot(
+             displayID: targetDisplayID,
+             showCursor: false,
+             excludeDesktopIcons: false,
+             excludeDesktopWidgets: false,
+             excludeOwnApplication: false
+           ) {
+          let newFrozenSession = FrozenAreaCaptureSession.fromSnapshot(fastSnapshot)
+          sessionState.frozenSession?.invalidate()
+          sessionState.frozenSession = newFrozenSession
+          AreaSelectionController.shared.setFrozenMode(true, backdrops: newFrozenSession.backdrops)
+          return
+        }
+
+        Task { @MainActor [weak self] in
+          guard let self, self.activeAreaSelectionSessionID == sessionID else { return }
+          do {
+            let newFrozenSession = try await FrozenAreaCaptureSession.prepare(
+              displayIDs: [targetDisplayID],
+              showCursor: showCursor,
+              excludeDesktopIcons: excludeDesktopIcons,
+              excludeDesktopWidgets: excludeDesktopWidgets,
+              excludeOwnApplication: excludeOwnApplication,
+              prefetchedContentTask: nil
+            )
+            guard self.activeAreaSelectionSessionID == sessionID else {
+              newFrozenSession.invalidate()
+              return
+            }
+            sessionState.frozenSession?.invalidate()
+            sessionState.frozenSession = newFrozenSession
+            AreaSelectionController.shared.setFrozenMode(true, backdrops: newFrozenSession.backdrops)
+          } catch {
+            DiagnosticLogger.shared.log(
+              .warning,
+              .capture,
+              "Mid-session freeze toggle failed: \(error.localizedDescription)"
+            )
+          }
+        }
+      },
       allowsRepeatAreaCompletion: true
     ) { [weak self] selection in
       guard let self else {
         DiagnosticLogger.shared.log(.warning, .capture, "captureArea completion: self deallocated")
-        frozenSession.invalidate()
+        sessionState.frozenSession?.invalidate()
         hiddenWindowSession.restore()
         return
       }
@@ -1365,7 +1564,8 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
 
       guard let selection else {
         cancelLazyAreaSnapshotTasks()
-        frozenSession.invalidate()
+        sessionState.frozenSession?.invalidate()
+        sessionState.frozenSession = nil
         hiddenWindowSession.restore()
         DiagnosticLogger.shared.log(.info, .capture, "Area capture cancelled by user")
         AutomationRunner.shared.abandon(routing: context.postCaptureRouting)
@@ -1386,84 +1586,130 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
         context
       }
 
-      cancelLazyAreaSnapshotTasks(clearFailures: false)
+      let activeRetainedPopovers = AreaSelectionController.shared.retainedMenuBarPopoverCapturesForSession
 
-      Task { @MainActor in
-        defer {
-          self.lazyAreaSnapshotFailedDisplayIDs.removeAll()
-          hiddenWindowSession.restore()
-        }
-        self.isCapturing = true
-        await Task.yield()
+      if let frozenSession = sessionState.frozenSession {
+        // Frozen pixels are already locked; dismiss overlay immediately.
+        AreaSelectionController.shared.cancelSelection()
+        cancelLazyAreaSnapshotTasks(clearFailures: false)
 
-        let actualSaveDirectory = self.tempCaptureManager.resolveSaveDirectory(
-          for: .screenshot,
-          exportDirectory: resolvedSaveDirectory,
-          saveOverride: self.automationSaveOverride(for: selectionContext.postCaptureRouting)
-        )
+        Task { @MainActor in
+          defer {
+            self.lazyAreaSnapshotFailedDisplayIDs.removeAll()
+            hiddenWindowSession.restore()
+          }
+          self.isCapturing = true
+          await Task.yield()
 
-        switch selection.target {
-        case .rect, .display:
-          DiagnosticLogger.shared.log(
-            .info,
-            .capture,
-            "Area selected from frozen snapshot",
-            context: ["rect": "\(Int(selection.rect.width))x\(Int(selection.rect.height))"]
+          let actualSaveDirectory = self.tempCaptureManager.resolveSaveDirectory(
+            for: .screenshot,
+            exportDirectory: resolvedSaveDirectory,
+            saveOverride: self.automationSaveOverride(for: selectionContext.postCaptureRouting)
           )
 
-          if selection.spansMultipleDisplays || frozenSession.containsSnapshot(for: selection.displayID) {
-            do {
-              if selection.spansMultipleDisplays {
-                try await self.ensureFrozenSnapshots(
-                  for: selection.displayIDs,
-                  frozenSession: frozenSession,
-                  prefetchedContentTask: prefetchedContentTask,
-                  showCursor: showCursor,
-                  excludeDesktopIcons: excludeDesktopIcons,
-                  excludeDesktopWidgets: excludeDesktopWidgets,
-                  excludeOwnApplication: excludeOwnApplication
+          switch selection.target {
+          case .rect, .display:
+            DiagnosticLogger.shared.log(
+              .info,
+              .capture,
+              "Area selected from frozen snapshot",
+              context: ["rect": "\(Int(selection.rect.width))x\(Int(selection.rect.height))"]
+            )
+
+            if selection.spansMultipleDisplays || frozenSession.containsSnapshot(for: selection.displayID) {
+              do {
+                if selection.spansMultipleDisplays {
+                  try await self.ensureFrozenSnapshots(
+                    for: selection.displayIDs,
+                    frozenSession: frozenSession,
+                    prefetchedContentTask: prefetchedContentTask,
+                    showCursor: showCursor,
+                    excludeDesktopIcons: excludeDesktopIcons,
+                    excludeDesktopWidgets: excludeDesktopWidgets,
+                    excludeOwnApplication: excludeOwnApplication
+                  )
+                }
+                let snapshotsByID = frozenSession.allSnapshots()
+                let outputScaleFactor = self.preferredScreenshotOutputScaleFactor
+                let cropStartedAt = Date()
+                let cropResult: FrozenAreaCropResult
+                if selection.spansMultipleDisplays {
+                  cropResult = try await Task.detached {
+                    try FrozenAreaCaptureSession.cropCompositeImage(
+                      snapshots: snapshotsByID,
+                      for: selection,
+                      minimumOutputScaleFactor: outputScaleFactor
+                    )
+                  }.value
+                } else {
+                  cropResult = try await Task.detached {
+                    try FrozenAreaCaptureSession.cropImage(
+                      snapshots: snapshotsByID,
+                      for: selection,
+                      minimumOutputScaleFactor: outputScaleFactor
+                    )
+                  }.value
+                }
+                // Release ~20-57 MB of full-display frozen CGImages immediately after crop,
+                // before PNG encoding and disk I/O run.
+                frozenSession.invalidate()
+                DiagnosticLogger.shared.log(
+                  .debug,
+                  .capture,
+                  "Frozen area crop completed",
+                  context: [
+                    "duration_ms": "\(Int(Date().timeIntervalSince(cropStartedAt) * 1000))",
+                    "mode": selection.spansMultipleDisplays ? "composite" : "single",
+                    "width": "\(cropResult.image.width)",
+                    "height": "\(cropResult.image.height)",
+                  ]
                 )
+                let result = await self.captureManager.saveProcessedImage(
+                  cropResult.image,
+                  to: actualSaveDirectory,
+                  format: self.resolvedFormat,
+                  scaleFactor: cropResult.scaleFactor,
+                  context: selectionContext
+                )
+
+                self.isCapturing = false
+                self.lastCaptureResult = result
+                if case .failure = self.lastCaptureResult { AutomationRunner.shared.abandon(routing: selectionContext.postCaptureRouting) }
+
+                if case .success = result {
+                  SoundManager.playScreenshotCapture()
+                }
+              } catch let error as CaptureError {
+                frozenSession.invalidate()
+                self.isCapturing = false
+                self.lastCaptureResult = .failure(error)
+                if case .failure = self.lastCaptureResult { AutomationRunner.shared.abandon(routing: selectionContext.postCaptureRouting) }
+                DiagnosticLogger.shared.log(.error, .capture, "Frozen area crop failed: \(error.localizedDescription)")
+              } catch {
+                frozenSession.invalidate()
+                self.isCapturing = false
+                self.lastCaptureResult = .failure(.captureFailed(error.localizedDescription))
+                if case .failure = self.lastCaptureResult { AutomationRunner.shared.abandon(routing: selectionContext.postCaptureRouting) }
+                DiagnosticLogger.shared.log(.error, .capture, "Frozen area crop failed: \(error.localizedDescription)")
               }
-              let snapshotsByID = frozenSession.allSnapshots()
-              let outputScaleFactor = self.preferredScreenshotOutputScaleFactor
-              let cropStartedAt = Date()
-              let cropResult: FrozenAreaCropResult
-              if selection.spansMultipleDisplays {
-                cropResult = try await Task.detached {
-                  try FrozenAreaCaptureSession.cropCompositeImage(
-                    snapshots: snapshotsByID,
-                    for: selection,
-                    minimumOutputScaleFactor: outputScaleFactor
-                  )
-                }.value
-              } else {
-                cropResult = try await Task.detached {
-                  try FrozenAreaCaptureSession.cropImage(
-                    snapshots: snapshotsByID,
-                    for: selection,
-                    minimumOutputScaleFactor: outputScaleFactor
-                  )
-                }.value
-              }
+            } else if self.lazyAreaSnapshotFailedDisplayIDs.contains(selection.displayID) {
               DiagnosticLogger.shared.log(
-                .debug,
+                .info,
                 .capture,
-                "Frozen area crop completed",
-                context: [
-                  "duration_ms": "\(Int(Date().timeIntervalSince(cropStartedAt) * 1000))",
-                  "mode": selection.spansMultipleDisplays ? "composite" : "single",
-                  "width": "\(cropResult.image.width)",
-                  "height": "\(cropResult.image.height)",
-                ]
+                "Using live area capture fallback after lazy snapshot failure",
+                context: ["displayID": "\(selection.displayID)"]
               )
-              let result = await self.captureManager.saveProcessedImage(
-                cropResult.image,
-                to: actualSaveDirectory,
+              let result = await self.captureManager.captureArea(
+                rect: selection.rect,
+                saveDirectory: actualSaveDirectory,
                 format: self.resolvedFormat,
-                scaleFactor: cropResult.scaleFactor,
+                showCursor: showCursor,
+                excludeDesktopIcons: excludeDesktopIcons,
+                excludeDesktopWidgets: excludeDesktopWidgets,
+                excludeOwnApplication: excludeOwnApplication,
+                prefetchedContentTask: prefetchedContentTask,
                 context: selectionContext
               )
-
               frozenSession.invalidate()
               self.isCapturing = false
               self.lastCaptureResult = result
@@ -1472,28 +1718,30 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
               if case .success = result {
                 SoundManager.playScreenshotCapture()
               }
-            } catch let error as CaptureError {
+            } else {
               frozenSession.invalidate()
               self.isCapturing = false
-              self.lastCaptureResult = .failure(error)
+              self.lastCaptureResult = .failure(.captureFailed(L10n.ScreenCapture.selectionOutsideDisplayBounds))
               if case .failure = self.lastCaptureResult { AutomationRunner.shared.abandon(routing: selectionContext.postCaptureRouting) }
-              DiagnosticLogger.shared.log(.error, .capture, "Frozen area crop failed: \(error.localizedDescription)")
-            } catch {
-              frozenSession.invalidate()
-              self.isCapturing = false
-              self.lastCaptureResult = .failure(.captureFailed(error.localizedDescription))
-              if case .failure = self.lastCaptureResult { AutomationRunner.shared.abandon(routing: selectionContext.postCaptureRouting) }
-              DiagnosticLogger.shared.log(.error, .capture, "Frozen area crop failed: \(error.localizedDescription)")
+              DiagnosticLogger.shared.log(
+                .error,
+                .capture,
+                "Area selection completed without a frozen snapshot",
+                context: ["displayID": "\(selection.displayID)"]
+              )
             }
-          } else if self.lazyAreaSnapshotFailedDisplayIDs.contains(selection.displayID) {
+          case .window(let target):
             DiagnosticLogger.shared.log(
               .info,
               .capture,
-              "Using live area capture fallback after lazy snapshot failure",
-              context: ["displayID": "\(selection.displayID)"]
+              "Application mode target selected",
+              context: [
+                "windowID": "\(target.windowID)",
+                "rect": "\(Int(target.frame.width))x\(Int(target.frame.height))",
+              ]
             )
-            let result = await self.captureManager.captureArea(
-              rect: selection.rect,
+            let result = await self.captureManager.captureWindow(
+              target: target,
               saveDirectory: actualSaveDirectory,
               format: self.resolvedFormat,
               showCursor: showCursor,
@@ -1501,8 +1749,12 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
               excludeDesktopWidgets: excludeDesktopWidgets,
               excludeOwnApplication: excludeOwnApplication,
               prefetchedContentTask: prefetchedContentTask,
+              immediateMenuBarPopoverCapture: activeRetainedPopovers.first {
+                $0.target.windowID == target.windowID
+              },
               context: selectionContext
             )
+
             frozenSession.invalidate()
             self.isCapturing = false
             self.lastCaptureResult = result
@@ -1511,119 +1763,14 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
             if case .success = result {
               SoundManager.playScreenshotCapture()
             }
-          } else {
-            frozenSession.invalidate()
-            self.isCapturing = false
-            self.lastCaptureResult = .failure(.captureFailed(L10n.ScreenCapture.selectionOutsideDisplayBounds))
-            if case .failure = self.lastCaptureResult { AutomationRunner.shared.abandon(routing: selectionContext.postCaptureRouting) }
-            DiagnosticLogger.shared.log(
-              .error,
-              .capture,
-              "Area selection completed without a frozen snapshot",
-              context: ["displayID": "\(selection.displayID)"]
-            )
-          }
-        case .window(let target):
-          DiagnosticLogger.shared.log(
-            .info,
-            .capture,
-            "Application mode target selected",
-            context: [
-              "windowID": "\(target.windowID)",
-              "rect": "\(Int(target.frame.width))x\(Int(target.frame.height))",
-            ]
-          )
-          let result = await self.captureManager.captureWindow(
-            target: target,
-            saveDirectory: actualSaveDirectory,
-            format: self.resolvedFormat,
-            showCursor: showCursor,
-            excludeDesktopIcons: excludeDesktopIcons,
-            excludeDesktopWidgets: excludeDesktopWidgets,
-            excludeOwnApplication: excludeOwnApplication,
-            prefetchedContentTask: prefetchedContentTask,
-            context: selectionContext
-          )
-
-          frozenSession.invalidate()
-          self.isCapturing = false
-          self.lastCaptureResult = result
-          if case .failure = self.lastCaptureResult { AutomationRunner.shared.abandon(routing: selectionContext.postCaptureRouting) }
-
-          if case .success = result {
-            SoundManager.playScreenshotCapture()
           }
         }
-      }
-    }
-  }
-
-  /// Area selection without a frozen backdrop: the overlay sits over the live screen (excluded from
-  /// capture via its `.none` sharing type), and the region is captured when the user commits.
-  private func startLiveAreaSelection(
-    saveDirectory resolvedSaveDirectory: URL,
-    prefetchedContentTask: ShareableContentPrefetchTask?,
-    showCursor: Bool,
-    excludeDesktopIcons: Bool,
-    excludeDesktopWidgets: Bool,
-    excludeOwnApplication: Bool,
-    immediateMenuBarPopoverCaptures: [ImmediateMenuBarPopoverCapture],
-    initialInteractionMode: AreaSelectionInteractionMode,
-    hiddenWindowSession: HiddenWindowSession,
-    context: CaptureContext = .empty
-  ) {
-    activeAreaSelectionSessionID = UUID()
-
-    // `dismissesAfterSelection: false` keeps the overlay visible until the mouse-up snapshots
-    // are secured inside the completion (which then calls `cancelSelection()` itself). Passed
-    // as a start parameter — not `setDismissesAfterSelection` — so a session-replacement
-    // teardown cannot wipe or inherit the policy.
-    AreaSelectionController.shared.startSelection(
-      mode: .screenshot,
-      backdrops: [:],
-      applicationConfiguration: AreaSelectionApplicationConfiguration(
-        prefetchedContentTask: prefetchedContentTask,
-        excludeOwnApplication: excludeOwnApplication,
-        immediateMenuBarPopoverCaptures: immediateMenuBarPopoverCaptures
-      ),
-      initialInteractionMode: initialInteractionMode,
-      dismissesAfterSelection: false,
-      allowsRepeatAreaCompletion: true
-    ) { [weak self] selection in
-      guard let self else {
-        hiddenWindowSession.restore()
-        return
-      }
-      defer { self.isAreaSelectionActive = false }
-
-      guard let selection else {
-        hiddenWindowSession.restore()
-        DiagnosticLogger.shared.log(.info, .capture, "Live area capture cancelled by user")
-        AutomationRunner.shared.abandon(routing: context.postCaptureRouting)
-        lastCaptureResult = .failure(.cancelled)
         return
       }
 
-      // Remember the manual area selection for instant repeat capture
-      if case .rect(let rect) = selection.target {
-        ScreenshotLastAreaStore.save(rect)
-      }
-
-      let selectionContext: CaptureContext = switch selection.target {
-      case .window(let target):
-        CaptureContext.fromPID(target.ownerPID, windowTitle: target.title)
-          .withRouting(context.postCaptureRouting)
-      case .rect, .display:
-        context
-      }
-
-      // Frame lock: synchronously snapshot every display the `.rect` selection touches at
-      // the instant of mouse-up (~5-20ms per display via the existing CGDisplayCreateImage
-      // fast path), BEFORE any async hop — every await/Task suspension widens the window in
-      // which a post-release Cmd+Tab could recomposite the screen and change the captured
-      // pixels. Empty when the fast path can't honor the capture options; the capture task
-      // then falls back to captureArea() (status quo).
-      let mouseUpSnapshots: [FrozenDisplaySnapshot]
+      // Live mode: synchronously snapshot touched displays at mouse-up BEFORE dismissing the overlay,
+      // and composite any disappeared menu-bar popovers that the overlay was keeping visible.
+      var mouseUpSnapshots: [FrozenDisplaySnapshot]
       if case .rect = selection.target {
         mouseUpSnapshots = self.captureLiveMouseUpSnapshots(
           selection: selection,
@@ -1631,11 +1778,20 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           excludeDesktopIcons: excludeDesktopIcons,
           excludeDesktopWidgets: excludeDesktopWidgets
         )
+        if !mouseUpSnapshots.isEmpty, !activeRetainedPopovers.isEmpty {
+          let visiblePopoverWindowIDs = WindowSelectionQueryService.visibleWindowIDs(
+            for: activeRetainedPopovers.map(\.target)
+          )
+          mouseUpSnapshots = FrozenAreaCaptureSession.compositingRetainedPopovers(
+            into: mouseUpSnapshots,
+            popovers: activeRetainedPopovers,
+            visibleWindowIDs: visiblePopoverWindowIDs
+          )
+        }
       } else {
         mouseUpSnapshots = []
       }
 
-      // Secure pixels first: immediately after the snapshot is taken, we dismiss the overlay
       AreaSelectionController.shared.cancelSelection()
 
       Task { @MainActor in
@@ -1673,7 +1829,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
             excludeDesktopWidgets: excludeDesktopWidgets,
             excludeOwnApplication: excludeOwnApplication,
             prefetchedContentTask: prefetchedContentTask,
-            immediateMenuBarPopoverCapture: immediateMenuBarPopoverCaptures.first {
+            immediateMenuBarPopoverCapture: activeRetainedPopovers.first {
               $0.target.windowID == target.windowID
             },
             context: selectionContext
@@ -1941,7 +2097,20 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
 
     if !mouseUpSnapshots.isEmpty {
       do {
-        let snapshotsByID = FrozenAreaCaptureSession.fromSnapshots(mouseUpSnapshots).allSnapshots()
+        let effectiveSnapshots: [FrozenDisplaySnapshot]
+        if !immediateMenuBarPopoverCaptures.isEmpty {
+          let visiblePopoverWindowIDs = WindowSelectionQueryService.visibleWindowIDs(
+            for: immediateMenuBarPopoverCaptures.map(\.target)
+          )
+          effectiveSnapshots = FrozenAreaCaptureSession.compositingRetainedPopovers(
+            into: mouseUpSnapshots,
+            popovers: immediateMenuBarPopoverCaptures,
+            visibleWindowIDs: visiblePopoverWindowIDs
+          )
+        } else {
+          effectiveSnapshots = mouseUpSnapshots
+        }
+        let snapshotsByID = FrozenAreaCaptureSession.fromSnapshots(effectiveSnapshots).allSnapshots()
         let cropResult: FrozenAreaCropResult
         if selection.spansMultipleDisplays {
           cropResult = try await Task.detached {

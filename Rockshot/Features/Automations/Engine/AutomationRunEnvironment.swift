@@ -35,7 +35,7 @@ struct AutomationNotificationContext: Equatable {
 @MainActor
 protocol AutomationRunEnvironment: AnyObject {
   /// Bake the default canvas preset into a fresh screenshot (as standard routing does).
-  func prepareScreenshot(_ url: URL) -> AnnotationSessionData?
+  func prepareScreenshot(_ url: URL) async -> AnnotationSessionData?
   /// Copies image(s) and returns the pasteboard change count after the write.
   func copyImages(_ urls: [URL]) -> Int
   /// Copies one video / GIF as a file reference; returns the change count after the write.
@@ -103,8 +103,8 @@ protocol AutomationRunEnvironment: AnyObject {
 /// Not final: standard captures subclass it to use the post-capture handler's services.
 @MainActor
 class LiveAutomationRunEnvironment: AutomationRunEnvironment {
-  func prepareScreenshot(_ url: URL) -> AnnotationSessionData? {
-    PostCaptureActionHandler.shared.applyDefaultPreset(toScreenshot: url)
+  func prepareScreenshot(_ url: URL) async -> AnnotationSessionData? {
+    await PostCaptureActionHandler.shared.applyDefaultPresetAsync(toScreenshot: url)
   }
 
   func copyImages(_ urls: [URL]) -> Int {

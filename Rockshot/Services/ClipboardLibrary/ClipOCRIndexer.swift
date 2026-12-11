@@ -254,10 +254,55 @@ final class ClipOCRIndexer {
     }
   }
 
+  /// Fast `<1ms` grayscale gradient pre-filter for silent background indexing.
+  /// Skips cold-starting the ~135 MB Vision OCR helper daemon on solid colors, smooth gradients,
+  /// or blank wallpapers that have virtually zero sharp stroke transitions.
+  nonisolated static func likelyContainsText(_ image: CGImage) -> Bool {
+    guard image.width > 8, image.height > 8 else { return false }
+    let maxSide = 128
+    let scale = min(1.0, Double(maxSide) / Double(max(image.width, image.height)))
+    let width = max(8, Int((Double(image.width) * scale).rounded()))
+    let height = max(8, Int((Double(image.height) * scale).rounded()))
+    var gray = [UInt8](repeating: 0, count: width * height)
+    guard let context = CGContext(
+      data: &gray,
+      width: width,
+      height: height,
+      bitsPerComponent: 8,
+      bytesPerRow: width,
+      space: CGColorSpaceCreateDeviceGray(),
+      bitmapInfo: CGImageAlphaInfo.none.rawValue
+    ) else {
+      return true
+    }
+    context.interpolationQuality = .low
+    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+    let threshold = 26
+    var sharpEdges = 0
+    for y in 0 ..< (height - 1) {
+      let rowOffset = y * width
+      let nextRowOffset = (y + 1) * width
+      for x in 0 ..< (width - 1) {
+        let p = Int(gray[rowOffset + x])
+        let dx = abs(Int(gray[rowOffset + x + 1]) - p)
+        let dy = abs(Int(gray[nextRowOffset + x]) - p)
+        if dx >= threshold || dy >= threshold {
+          sharpEdges += 1
+        }
+      }
+    }
+    let total = max(1, (width - 1) * (height - 1))
+    // Conservative 0.35% threshold keeps even a single short line of text on a large canvas.
+    return Double(sharpEdges) / Double(total) >= 0.0035
+  }
+
   /// 识别失败或无文字时返回空串：同一张图不再重试。
   private func recognize(_ image: CGImage) async -> String {
+    let shouldRunVision = await OCRWorkQueue.run { Self.likelyContainsText(image) }
+    guard shouldRunVision else { return "" }
     do {
-      let result = try await OCRService.shared.recognizeWithVision(OCRRequest(image: image))
+      let result = try await OCRService.shared.recognizeForBackgroundIndexing(OCRRequest(image: image))
       return result.text
     } catch {
       return ""

@@ -86,7 +86,7 @@ enum RockshotConfigurationExporter {
     writer.value("clipboard_content", ClipboardImageContentOption.current(defaults: defaults).rawValue)
     writer.value("include_rockshot", defaults.boolValue(PreferencesKeys.screenshotIncludeOwnApp, default: false))
     writer.value("show_cursor", defaults.boolValue(PreferencesKeys.screenshotShowCursor, default: false))
-    writer.value("freeze_area", defaults.boolValue(PreferencesKeys.screenshotFreezeArea, default: false))
+    writer.value("freeze_area", defaults.boolValue(PreferencesKeys.screenshotFreezeArea, default: true))
     writer.value("delayed_capture_seconds", CaptureDelayOption.current(defaults: defaults).seconds)
     writer.value("show_selection_area_overlay", defaults.boolValue(PreferencesKeys.screenshotShowSelectionAreaOverlay, default: true))
     writer.value("reverse_magnifier_zoom_direction", defaults.boolValue(PreferencesKeys.screenshotReverseMagnifierZoomDirection, default: false))
@@ -292,6 +292,11 @@ enum RockshotConfigurationExporter {
       "toolbar_pinned_slots",
       defaults.string(forKey: PreferencesKeys.annotateToolbarPinnedSlots)
         .flatMap(AnnotateToolbarLayout.init(rawValue:))?.rawIDs ?? AnnotateToolbarLayout.default.rawIDs
+    )
+    writer.stringArray(
+      "inline_toolbar_pinned_tools",
+      defaults.string(forKey: PreferencesKeys.annotateInlineToolbarLayout)
+        .flatMap(InlineAnnotateToolbarLayout.init(rawValue:))?.rawIDs ?? InlineAnnotateToolbarLayout.default.rawIDs
     )
     writer.value(
       "inline_toolbar_side",

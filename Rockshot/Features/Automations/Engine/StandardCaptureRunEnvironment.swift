@@ -13,11 +13,11 @@ import Foundation
 @MainActor
 final class StandardCaptureRunEnvironment: LiveAutomationRunEnvironment {
   private let quickAccess: QuickAccessManaging
-  private let prepare: (URL) -> AnnotationSessionData?
+  private let prepare: @MainActor (URL) async -> AnnotationSessionData?
   /// Quick Access / pinned items this run created, by file.
   private var items: [URL: QuickAccessItem] = [:]
 
-  init(quickAccess: QuickAccessManaging, prepare: @escaping (URL) -> AnnotationSessionData?) {
+  init(quickAccess: QuickAccessManaging, prepare: @escaping @MainActor (URL) async -> AnnotationSessionData?) {
     self.quickAccess = quickAccess
     self.prepare = prepare
     super.init()
@@ -28,8 +28,8 @@ final class StandardCaptureRunEnvironment: LiveAutomationRunEnvironment {
     items[url]
   }
 
-  override func prepareScreenshot(_ url: URL) -> AnnotationSessionData? {
-    prepare(url)
+  override func prepareScreenshot(_ url: URL) async -> AnnotationSessionData? {
+    await prepare(url)
   }
 
   override func showQuickAccess(_ url: URL, kind: AutomationFileKind, sessionData: AnnotationSessionData?) async -> UUID? {

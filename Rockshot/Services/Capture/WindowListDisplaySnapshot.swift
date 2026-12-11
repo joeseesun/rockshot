@@ -16,6 +16,7 @@
  */
 
 import CoreGraphics
+import Foundation
 
 /// Drop-in replacements for the Core Graphics fast paths (`CGDisplayCreateImage`,
 /// `CGWindowListCreateImage(.optionOnScreenOnly)`) that leave out Rockshot's capture chrome
@@ -34,10 +35,17 @@ import CoreGraphics
 /// force the composite path, because `CGDisplayCreateImage` would read them from the
 /// framebuffer.
 enum WindowListDisplaySnapshot {
-  /// One on-screen window: its ID and its window level (`kCGWindowLayer`).
+  /// One on-screen window: its ID, its window level (`kCGWindowLayer`), and Quartz global bounds.
   struct OnScreenWindow: Equatable {
     let id: CGWindowID
     let level: Int
+    let bounds: CGRect
+
+    init(id: CGWindowID, level: Int, bounds: CGRect = .null) {
+      self.id = id
+      self.level = level
+      self.bounds = bounds
+    }
   }
 
   /// `CGWindowLevelForKey(.cursorWindow)`. Windows at this level or above are cursor
@@ -47,18 +55,27 @@ enum WindowListDisplaySnapshot {
   }
 
   /// Front-to-back on-screen window IDs minus `excluded` and minus cursor-level windows.
-  /// Returns nil when neither an excluded window nor a cursor-level window is on screen
-  /// (the caller then uses the unfiltered Core Graphics call).
+  /// When `targetBounds` is supplied (Quartz global display/crop bounds), windows outside that
+  /// rect neither trigger the slower software-composite path nor enter the composite list — so
+  /// displays without excluded chrome or software cursors take the 5–10× faster GPU framebuffer
+  /// `CGDisplayCreateImage` path.
   nonisolated static func compositedWindowIDs(
     onScreenWindows: [OnScreenWindow],
     excluding excluded: Set<CGWindowID>,
-    cursorWindowLevel: Int
+    cursorWindowLevel: Int,
+    targetBounds: CGRect? = nil
   ) -> [CGWindowID]? {
+    let relevantWindows: [OnScreenWindow]
+    if let targetBounds, !targetBounds.isNull, !targetBounds.isEmpty {
+      relevantWindows = onScreenWindows.filter { $0.bounds.isNull || $0.bounds.intersects(targetBounds) }
+    } else {
+      relevantWindows = onScreenWindows
+    }
     let isCursor: (OnScreenWindow) -> Bool = { $0.level >= cursorWindowLevel }
-    let hasExcluded = onScreenWindows.contains { excluded.contains($0.id) }
-    let hasCursor = onScreenWindows.contains(where: isCursor)
+    let hasExcluded = relevantWindows.contains { excluded.contains($0.id) }
+    let hasCursor = relevantWindows.contains(where: isCursor)
     guard hasExcluded || hasCursor else { return nil }
-    return onScreenWindows
+    return relevantWindows
       .filter { !excluded.contains($0.id) && !isCursor($0) }
       .map(\.id)
   }
@@ -68,14 +85,16 @@ enum WindowListDisplaySnapshot {
     _ displayID: CGDirectDisplayID,
     excluding excluded: Set<CGWindowID>
   ) -> CGImage? {
+    let displayBounds = CGDisplayBounds(displayID)
     guard let windowIDs = compositedWindowIDs(
       onScreenWindows: onScreenWindows(),
       excluding: excluded,
-      cursorWindowLevel: systemCursorWindowLevel
+      cursorWindowLevel: systemCursorWindowLevel,
+      targetBounds: displayBounds
     ) else {
       return CGDisplayCreateImage(displayID)
     }
-    return image(bounds: CGDisplayBounds(displayID), windowIDs: windowIDs, imageOption: .bestResolution)
+    return image(bounds: displayBounds, windowIDs: windowIDs, imageOption: .bestResolution)
   }
 
   /// `CGWindowListCreateImage(bounds, .optionOnScreenOnly, kCGNullWindowID, imageOption)`
@@ -88,7 +107,8 @@ enum WindowListDisplaySnapshot {
     guard let windowIDs = compositedWindowIDs(
       onScreenWindows: onScreenWindows(),
       excluding: excluded,
-      cursorWindowLevel: systemCursorWindowLevel
+      cursorWindowLevel: systemCursorWindowLevel,
+      targetBounds: bounds
     ) else {
       return CGWindowListCreateImage(bounds, .optionOnScreenOnly, kCGNullWindowID, imageOption)
     }
@@ -97,9 +117,20 @@ enum WindowListDisplaySnapshot {
 
   private nonisolated static func onScreenWindows() -> [OnScreenWindow] {
     let windowInfo = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-    return windowInfo.compactMap { info in
+    return windowInfo.compactMap { info -> OnScreenWindow? in
       guard let id = info[kCGWindowNumber as String] as? CGWindowID else { return nil }
-      return OnScreenWindow(id: id, level: info[kCGWindowLayer as String] as? Int ?? 0)
+      let bounds: CGRect
+      if let dict = info[kCGWindowBounds as String] as? NSDictionary,
+         let parsed = CGRect(dictionaryRepresentation: dict) {
+        bounds = parsed
+      } else {
+        bounds = .null
+      }
+      return OnScreenWindow(
+        id: id,
+        level: info[kCGWindowLayer as String] as? Int ?? 0,
+        bounds: bounds
+      )
     }
   }
 

@@ -6059,6 +6059,20 @@ nonisolated enum L10n {
         comment: "Button that opens the annotate toolbar customization sheet from preferences"
       )
     }
+    static var inlineToolbarLayoutTitle: String {
+      string(
+        "preferences-capture.annotate-inline-toolbar-layout-title",
+        defaultValue: "Capture Markup Tools",
+        comment: "Annotate preferences setting title for customizing the Capture Markup toolbar"
+      )
+    }
+    static var inlineToolbarLayoutDescription: String {
+      string(
+        "preferences-capture.annotate-inline-toolbar-layout-description",
+        defaultValue: "Choose which tools show on the Capture Markup toolbar and in what order",
+        comment: "Annotate preferences setting description for customizing the Capture Markup toolbar"
+      )
+    }
     static var inlineToolbarSideTitle: String {
       string(
         "preferences-capture.annotate-inline-toolbar-side-title",
@@ -9197,6 +9211,27 @@ nonisolated enum L10n {
         "annotate.customize-toolbar-title",
         defaultValue: "Customize Toolbar",
         comment: "Title of the annotate toolbar customization sheet"
+      )
+    }
+    static var customizeInlineToolbarTitle: String {
+      string(
+        "annotate.customize-inline-toolbar-title",
+        defaultValue: "Customize Capture Markup Toolbar",
+        comment: "Title of the Capture Markup toolbar customization sheet"
+      )
+    }
+    static var allToolsPinnedHint: String {
+      string(
+        "annotate.all-tools-pinned-hint",
+        defaultValue: "All tools are shown on the toolbar",
+        comment: "Empty-state message in the Capture Markup More popover when every drawable tool is pinned"
+      )
+    }
+    static var scrollingCaptureDisabledAfterAnnotating: String {
+      string(
+        "annotate.scrolling-capture-disabled-after-annotating",
+        defaultValue: "Scrolling Capture (available before adding annotations)",
+        comment: "Tooltip shown on the Capture Markup Scrolling Capture action once annotations exist"
       )
     }
     static var customizeToolbarHint: String {

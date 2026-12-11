@@ -212,6 +212,17 @@ final class AnnotateManager {
       return
     }
 
+    // Reuse an already-open window bound to this file URL (e.g. when both post-capture
+    // auto-open and Scrolling Capture HUD's Annotate action fire for the same file).
+    let standardizedURL = url.standardizedFileURL
+    if let existingController = windowControllers.values.first(where: {
+      $0.sourceURL?.standardizedFileURL == standardizedURL
+    }) {
+      becomeRegularApp()
+      existingController.showWindow()
+      return
+    }
+
     // Switch to regular app mode for Cmd+Tab visibility
     becomeRegularApp()
 

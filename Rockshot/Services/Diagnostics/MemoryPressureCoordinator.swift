@@ -76,6 +76,7 @@ final class MemoryPressureCoordinator {
     AppToastManager.shared.reclaimIdlePanelIfNeeded()
     ClipboardPanelController.shared.reclaimIdleResourcesIfHidden(aggressive: aggressive)
     ClipThumbnailCache.shared.trimMemory(aggressive: aggressive)
+    CaptureInMemoryImageStore.shared.clearAll()
     SystemWallpaperManager.shared.clearMemoryCaches(aggressive: aggressive)
     VisionOCRWorker.terminateIdleHelper()
     if aggressive {

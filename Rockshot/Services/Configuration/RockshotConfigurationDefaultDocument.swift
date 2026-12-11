@@ -66,7 +66,7 @@ enum RockshotConfigurationDefaultDocument {
     writer.value("clipboard_content", ClipboardImageContentOption.defaultValue.rawValue)
     writer.value("include_rockshot", false)
     writer.value("show_cursor", false)
-    writer.value("freeze_area", false)
+    writer.value("freeze_area", true)
     writer.value("delayed_capture_seconds", CaptureDelayOption.defaultValue.seconds)
     writer.value("show_selection_area_overlay", true)
     writer.value("reverse_magnifier_zoom_direction", false)
@@ -215,6 +215,7 @@ enum RockshotConfigurationDefaultDocument {
     writer.value("measure_unit", MeasureUnit.points.rawValue)
     writer.value("measure_axis", MeasureAxis.both.rawValue)
     writer.stringArray("toolbar_pinned_slots", AnnotateToolbarLayout.default.rawIDs)
+    writer.stringArray("inline_toolbar_pinned_tools", InlineAnnotateToolbarLayout.default.rawIDs)
     writer.value("inline_toolbar_side", InlineAreaVerticalSide.above.rawValue)
 
     writer.section("annotate.ai")

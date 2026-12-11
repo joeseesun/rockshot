@@ -13,8 +13,20 @@ struct ScrollingCaptureHUDView: View {
   @ObservedObject var model: ScrollingCaptureSessionModel
   let onStart: () -> Void
   let onDone: () -> Void
+  var onDoneAndAnnotate: () -> Void = {}
   let onCancel: () -> Void
   let onToggleAutoScroll: () -> Void
+
+  private var annotateButtonTitle: String {
+    let raw = (L10n.overrideLocaleIdentifier ?? Locale.preferredLanguages.first ?? "en").lowercased()
+    if raw.hasPrefix("zh-hant") || raw.hasPrefix("zh-tw") || raw.hasPrefix("zh-hk") || raw.hasPrefix("zh-mo") {
+      return "標註"
+    }
+    if raw.hasPrefix("zh") {
+      return "标注"
+    }
+    return "Annotate"
+  }
 
   var body: some View {
     actionButtons
@@ -57,6 +69,14 @@ struct ScrollingCaptureHUDView: View {
           capsule: true
         ))
         .disabled(!model.canToggleAutoScroll)
+
+        Button(action: onDoneAndAnnotate) {
+          Label(annotateButtonTitle, systemImage: "pencil.line")
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .buttonStyle(.liquidGlass(emphasis: .secondary, capsule: true))
+        .disabled(!model.canFinishCapture)
 
         Button(L10n.Common.done, action: onDone)
           .buttonStyle(.liquidGlass(emphasis: .primary, capsule: true))

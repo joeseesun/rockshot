@@ -576,4 +576,76 @@ nonisolated final class FrozenAreaCaptureSession {
     guard let name else { return nil }
     return CGColorSpace(name: name)
   }
+
+  /// Composites retained menu-bar popovers that disappeared after capture began back onto
+  /// live mouse-up display snapshots, keeping live `.rect` captures WYSIWYG with the overlay.
+  static func compositingRetainedPopovers(
+    into snapshots: [FrozenDisplaySnapshot],
+    popovers: [ImmediateMenuBarPopoverCapture],
+    visibleWindowIDs: Set<CGWindowID>
+  ) -> [FrozenDisplaySnapshot] {
+    let disappeared = popovers.filter { !visibleWindowIDs.contains($0.target.windowID) }
+    guard !disappeared.isEmpty else { return snapshots }
+    return snapshots.map { snapshot in
+      compositingDisappearedPopovers(into: snapshot, disappearedPopovers: disappeared)
+    }
+  }
+
+  private static func compositingDisappearedPopovers(
+    into snapshot: FrozenDisplaySnapshot,
+    disappearedPopovers: [ImmediateMenuBarPopoverCapture]
+  ) -> FrozenDisplaySnapshot {
+    let matching = disappearedPopovers.filter {
+      $0.target.displayID == snapshot.displayID
+        && !$0.target.frame.intersection(snapshot.screenFrame).isEmpty
+    }
+    guard !matching.isEmpty,
+          snapshot.screenFrame.width > 0,
+          snapshot.screenFrame.height > 0,
+          snapshot.image.width > 0,
+          snapshot.image.height > 0 else {
+      return snapshot
+    }
+
+    let colorSpace = colorSpace(from: snapshot.colorSpaceName)
+      ?? snapshot.image.colorSpace
+      ?? CGColorSpaceCreateDeviceRGB()
+    guard let context = CGContext(
+      data: nil,
+      width: snapshot.image.width,
+      height: snapshot.image.height,
+      bitsPerComponent: 8,
+      bytesPerRow: 0,
+      space: colorSpace,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else {
+      return snapshot
+    }
+
+    let fullRect = CGRect(x: 0, y: 0, width: snapshot.image.width, height: snapshot.image.height)
+    context.draw(snapshot.image, in: fullRect)
+
+    let scaleX = CGFloat(snapshot.image.width) / snapshot.screenFrame.width
+    let scaleY = CGFloat(snapshot.image.height) / snapshot.screenFrame.height
+
+    // Popovers arrive front-to-back from CGWindowList; draw back-to-front so frontmost wins.
+    for capture in matching.reversed() {
+      let drawRect = CGRect(
+        x: (capture.target.frame.minX - snapshot.screenFrame.minX) * scaleX,
+        y: (capture.target.frame.minY - snapshot.screenFrame.minY) * scaleY,
+        width: capture.target.frame.width * scaleX,
+        height: capture.target.frame.height * scaleY
+      )
+      context.draw(capture.image, in: drawRect)
+    }
+
+    guard let composited = context.makeImage() else { return snapshot }
+    return FrozenDisplaySnapshot(
+      displayID: snapshot.displayID,
+      screenFrame: snapshot.screenFrame,
+      scaleFactor: snapshot.scaleFactor,
+      colorSpaceName: snapshot.colorSpaceName,
+      image: composited
+    )
+  }
 }

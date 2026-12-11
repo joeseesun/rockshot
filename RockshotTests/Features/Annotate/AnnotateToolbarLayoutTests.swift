@@ -145,4 +145,93 @@ final class AnnotateToolbarLayoutTests: XCTestCase {
     let rect = CGRect(x: 120, y: 4, width: 900, height: 300)
     XCTAssertEqual(toolbarTop(for: rect, preferredSide: .above), rect.maxY + InlineAreaLayout.selectionGap, accuracy: 0.0001)
   }
+
+  // MARK: - Capture Markup inline toolbar layout (Scheme A)
+
+  func testInlineDefaultPinsPrimaryToolsAndOverflowsAdvancedTools() {
+    let layout = InlineAnnotateToolbarLayout.default
+    XCTAssertEqual(layout.pinned, AnnotationToolType.primaryTools)
+    XCTAssertEqual(layout.overflow, AnnotationToolType.advancedTools)
+    XCTAssertEqual(layout.displayGroups.count, 3)
+    XCTAssertEqual(layout.displayGroups[0], [.selection])
+  }
+
+  func testInlineLayoutDropsUnknownNonDrawableAndDuplicateIDs() {
+    let layout = InlineAnnotateToolbarLayout(rawIDs: [
+      "selection",
+      "crop",
+      "magnifier",
+      "gone",
+      "rectangle",
+      "magnifier"
+    ])
+    XCTAssertEqual(layout.pinned, [.magnifier, .rectangle])
+    XCTAssertEqual(layout.displayGroups, [[.selection], [.magnifier, .rectangle]])
+  }
+
+  func testInlineLayoutEmptyOrInvalidInputFallsBackToDefault() {
+    XCTAssertEqual(InlineAnnotateToolbarLayout(rawIDs: []), .default)
+    XCTAssertEqual(InlineAnnotateToolbarLayout(rawIDs: ["selection", "unknown"]), .default)
+    XCTAssertEqual(InlineAnnotateToolbarLayout(rawValue: ""), .default)
+  }
+
+  func testInlineLayoutPinnedAndOverflowPartitionDrawableTools() {
+    let layouts = [
+      InlineAnnotateToolbarLayout.default,
+      InlineAnnotateToolbarLayout(pinned: [.watermark, .arrow, .blur]),
+      InlineAnnotateToolbarLayout(pinned: AnnotationToolType.drawableTools.reversed())
+    ]
+    for layout in layouts {
+      let combined = layout.pinned + layout.overflow
+      XCTAssertEqual(combined.count, AnnotationToolType.drawableTools.count)
+      XCTAssertEqual(Set(combined), Set(AnnotationToolType.drawableTools))
+    }
+  }
+
+  func testInlineLayoutRoundTripsRawValueAndMovesAcrossDivider() {
+    let custom = InlineAnnotateToolbarLayout(pinned: [.rectangle, .arrow, .magnifier])
+    XCTAssertEqual(InlineAnnotateToolbarLayout(rawValue: custom.rawValue), custom)
+    XCTAssertEqual(custom.rawValue, "rectangle,arrow,magnifier")
+
+    let initial = InlineAnnotateToolbarLayout.default
+    let dividerIndex = initial.pinned.count
+    let watermarkIndex = dividerIndex + 1 + (initial.overflow.firstIndex(of: .watermark) ?? 0)
+    let afterPin = InlineAnnotateToolbarCustomizeSheet.layoutAfterMoving(
+      current: initial,
+      from: IndexSet(integer: watermarkIndex),
+      to: 0
+    )
+    XCTAssertEqual(afterPin.pinned.first, .watermark)
+    XCTAssertFalse(afterPin.overflow.contains(.watermark))
+
+    let single = InlineAnnotateToolbarLayout(pinned: [.arrow])
+    let unchanged = InlineAnnotateToolbarCustomizeSheet.layoutAfterMoving(
+      current: single,
+      from: IndexSet(integer: 0),
+      to: 2
+    )
+    XCTAssertEqual(unchanged, single)
+  }
+
+  func testInlinePlacementWidthShrinksWhenFewerToolsArePinned() {
+    let rect = CGRect(x: 200, y: 200, width: 600, height: 300)
+    let compactLayout = InlineAnnotateToolbarLayout(pinned: [.rectangle, .arrow, .text])
+    let defaultPlacement = InlineAreaControlGeometry.placement(
+      for: rect,
+      containerSize: containerSize,
+      showsProperties: false,
+      propertiesContentWidth: 0,
+      controlInsets: .zero,
+      toolbarLayout: .default
+    )
+    let compactPlacement = InlineAreaControlGeometry.placement(
+      for: rect,
+      containerSize: containerSize,
+      showsProperties: false,
+      propertiesContentWidth: 0,
+      controlInsets: .zero,
+      toolbarLayout: compactLayout
+    )
+    XCTAssertLessThan(compactPlacement.toolbarWidth, defaultPlacement.toolbarWidth)
+  }
 }

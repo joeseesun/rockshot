@@ -39,6 +39,8 @@ Managers/AnnotateWindowController.swift: 开窗时按 annotate.showsSidebarOnOpe
 Components/AnnotateToolbarView.swift: 顶栏。左：裁剪 / 背景 / 图像菜单；中：选择 + 用户钉住的槽位 + 更多；右：撤销重做与完成。宽度不够时槽位从末尾折进「更多」；「更多」末项与工具栏右键打开自定义面板。拼图模式固定用 combineItems
 Models/AnnotateToolbarLayout.swift: 可定制布局模型。AnnotateToolbarCollapsibleItem 带稳定 ID（family.shape、tool.stamp）；AnnotateToolbarLayout 只存 pinned，overflow 由全集推导；未知与重复 ID 丢弃，空布局回到默认。存于 annotate.toolbar.pinnedSlots.v1，config.toml 为 annotate.toolbar_pinned_slots
 Components/AnnotateToolbarCustomizeSheet.swift: 自定义面板。拖动排序 + 勾选是否上栏，直接写 @AppStorage，打开的工具栏实时跟随；「恢复默认」删除键。隐藏的工具保留单键快捷键。选择、整图操作、撤销重做、动作按钮不可定制
+Models/InlineAnnotateToolbarLayout.swift: 截图并标注（InlineAreaAnnotate）横条独立布局模型。选择工具固定首位，仅存 pinned 绘制工具，默认将 4 个低频工具（贴纸/测量/放大镜/水印）收进「更多」；存于 annotate.inlineToolbarLayout.v1，config.toml 为 annotate.inline_toolbar_pinned_tools
+Components/InlineAnnotateToolbarCustomizeSheet.swift: 截图并标注工具栏的偏好设置自定义面板（拖动排序 + 勾选 + 恢复默认）；InlineAreaAnnotateWindow 内的「更多」浮层亦提供就地自定义编辑器
 Models/AnnotateToolFamily.swift: 工具家族（形状、线条、文字、马赛克、聚光灯、计数、画笔）。马赛克与聚光灯各自独立占位；马赛克使用像素默认样式并跨会话记忆 blurType（annotate.lastBlurType）
 Components/AnnotateToolFamilyButton.swift: 家族槽位。单击用该变体；已选中时再点弹出变体菜单；右下小三角提示有变体。AnnotateToolbarHelp 统一工具提示与菜单项（带单键快捷键）
 Components/AnnotateImageTransformMenu.swift: 「图像」菜单。添加图片、剪切、旋转翻转、原位改字（⇧⌘E）、一键骨架屏脱敏、一键打码聊天头像与昵称、移除背景；画布右键菜单共用动作

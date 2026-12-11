@@ -19470,6 +19470,78 @@
         }
       }
     },
+    "annotate.all-tools-pinned-hint": {
+      "comment": "Empty-state message in the Capture Markup More popover when every drawable tool is pinned",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All tools are shown on the toolbar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部工具已显示在工具栏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有工具已顯示在工具列"
+          }
+        }
+      }
+    },
+    "annotate.customize-inline-toolbar-title": {
+      "comment": "Title of the Capture Markup toolbar customization sheet",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Customize Capture Markup Toolbar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义截图并标注工具栏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自訂截圖並標註工具列"
+          }
+        }
+      }
+    },
+    "annotate.scrolling-capture-disabled-after-annotating": {
+      "comment": "Tooltip shown on the Capture Markup Scrolling Capture action once annotations exist",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scrolling Capture (available before adding annotations)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "滚动长截图（请在添加标注前启动）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "捲動長截圖（請在加入標註前啟動）"
+          }
+        }
+      }
+    },
     "annotate.customize-toolbar-title": {
       "comment": "Title of the annotate toolbar customization sheet",
       "extractionState": "manual",

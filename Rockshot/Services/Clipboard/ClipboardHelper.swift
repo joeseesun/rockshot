@@ -189,10 +189,11 @@ enum ClipboardHelper {
     let pasteboard = NSPasteboard.general
     pasteboard.clearContents()
 
-    let encodedData = try? Data(contentsOf: url)
+    let cachedEntry = CaptureInMemoryImageStore.shared.entry(for: url)
+    let encodedData = cachedEntry?.encodedData ?? (try? Data(contentsOf: url))
     let encodedType = pasteboardImageType(for: url.pathExtension)
     let isValidPNG = encodedType == .png && encodedData != nil
-    let image = isValidPNG ? nil : NSImage(contentsOf: url)
+    let image = isValidPNG ? nil : (cachedEntry?.makeNSImage() ?? NSImage(contentsOf: url))
     let tiffData = isValidPNG ? nil : image?.tiffRepresentation
 
     writeSingleImageItem(

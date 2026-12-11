@@ -86,7 +86,7 @@ final class FakeAutomationEnvironment: AutomationRunEnvironment {
     return choices.first { $0.value == answer }
   }
 
-  func prepareScreenshot(_ url: URL) -> AnnotationSessionData? {
+  func prepareScreenshot(_ url: URL) async -> AnnotationSessionData? {
     preparedScreenshots.append(url)
     return nil
   }
