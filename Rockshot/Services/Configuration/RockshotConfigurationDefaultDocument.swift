@@ -79,6 +79,8 @@ enum RockshotConfigurationDefaultDocument {
     writer.value("show_hints", true)
 
     writer.section("capture.ocr")
+    writer.value("after_action", OCRAfterAction.defaultValue.rawValue)
+    writer.value("window_auto_copy", false)
     writer.value("success_notification", true)
     writer.value("selected_model", OCRModelSelection.builtIn.persistedValue)
     writer.value("custom_models", "[]")

@@ -200,6 +200,15 @@ enum PreferencesSearchCatalog {
         keywords: ["截图", "录屏", "格式", "png", "jpg", "webp", "滚动截图", "桌面图标", "gif", "摄像头", "麦克风", "capture", "screenshot", "recording", "scrolling"]
       ),
       PreferencesSearchItem(
+        id: "capture.ocr.delivery",
+        title: L10n.OCRResult.afterActionTitle,
+        subtitle: L10n.PreferencesCapture.ocrTab,
+        tab: .capture,
+        pane: "ocr",
+        settingTitle: L10n.OCRResult.afterActionTitle,
+        keywords: ["ocr", "文字识别", "识别结果", "结果窗口", "可编辑", "文字窗口", "直接复制", "自动复制", "option", "after action", "text window", "result window"]
+      ),
+      PreferencesSearchItem(
         id: "quickAccess.section",
         title: L10n.Preferences.quickAccessTab,
         subtitle: L10n.PreferencesShell.quickAccessSummary,

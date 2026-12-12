@@ -68,6 +68,8 @@ struct CaptureSettingsView: View {
   private var clipboardImageContent = ClipboardImageContentOption.defaultValue.rawValue
   @AppStorage(PreferencesKeys.scrollingCaptureShowHints) private var scrollingCaptureShowHints = true
   @AppStorage(PreferencesKeys.backgroundCutoutAutoCropEnabled) private var backgroundCutoutAutoCropEnabled = true
+  @AppStorage(PreferencesKeys.ocrAfterAction) private var ocrAfterActionRaw = OCRAfterAction.defaultValue.rawValue
+  @AppStorage(PreferencesKeys.ocrWindowAutoCopy) private var ocrWindowAutoCopy = false
   @AppStorage(PreferencesKeys.ocrSuccessNotificationEnabled) private var ocrSuccessNotification = true
   @AppStorage(PreferencesKeys.ocrLinkDetectionEnabled) private var ocrLinkDetection = true
   @AppStorage(PreferencesKeys.ocrEntityLinksEnabled) private var ocrEntityLinks = true
@@ -551,6 +553,31 @@ struct CaptureSettingsView: View {
 
         if selectedPane == .ocr {
           PreferencesInlineShortcutSection(kinds: [.ocr])
+
+          PrefSection(L10n.OCRResult.deliverySection) {
+            SettingRow(
+              title: L10n.OCRResult.afterActionTitle,
+              description: L10n.OCRResult.afterActionDescription
+            ) {
+              Picker("", selection: $ocrAfterActionRaw) {
+                Text(L10n.OCRResult.afterActionCopy).tag(OCRAfterAction.copy.rawValue)
+                Text(L10n.OCRResult.afterActionWindow).tag(OCRAfterAction.window.rawValue)
+              }
+              .labelsHidden()
+              .pickerStyle(.segmented)
+              .fixedSize()
+            }
+
+            if ocrAfterActionRaw == OCRAfterAction.window.rawValue {
+              SettingRow(
+                title: L10n.OCRResult.windowAutoCopyTitle,
+                description: L10n.OCRResult.windowAutoCopyDescription
+              ) {
+                Toggle("", isOn: $ocrWindowAutoCopy)
+                  .labelsHidden()
+              }
+            }
+          }
 
           PreferencesOCRModelListView()
 
@@ -1065,6 +1092,11 @@ struct CaptureSettingsView: View {
               }
             }
           }
+        }
+      }
+      .onAppear {
+        if let pane = PreferencesNavigationState.shared.revealRequest?.pane.flatMap(CaptureSettingsPane.init(rawValue:)) {
+          selectedPane = pane
         }
       }
       .onReceive(PreferencesNavigationState.shared.$revealRequest) { request in

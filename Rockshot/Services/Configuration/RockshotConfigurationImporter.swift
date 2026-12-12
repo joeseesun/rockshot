@@ -283,6 +283,19 @@ enum RockshotConfigurationImporter {
     collectBool(&reader, "capture", "scrolling", "show_hints", mutations: &mutations) {
       defaults.set($0, forKey: PreferencesKeys.scrollingCaptureShowHints)
     }
+    collectEnumString(
+      &reader,
+      "capture",
+      "ocr",
+      "after_action",
+      allowed: OCRAfterAction.allCases.map(\.rawValue),
+      mutations: &mutations
+    ) {
+      defaults.set($0, forKey: PreferencesKeys.ocrAfterAction)
+    }
+    collectBool(&reader, "capture", "ocr", "window_auto_copy", mutations: &mutations) {
+      defaults.set($0, forKey: PreferencesKeys.ocrWindowAutoCopy)
+    }
     collectBool(&reader, "capture", "ocr", "success_notification", mutations: &mutations) {
       defaults.set($0, forKey: PreferencesKeys.ocrSuccessNotificationEnabled)
     }

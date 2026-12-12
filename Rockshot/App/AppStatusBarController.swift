@@ -1212,8 +1212,12 @@ final class AppStatusBarController: ObservableObject {
   }
 
   @objc private func captureOCRAction() {
+    triggerCaptureOCR(forceWindow: false)
+  }
+
+  func triggerCaptureOCR(forceWindow: Bool = false) {
     logMenuAction("captureOCR")
-    viewModel?.captureOCR()
+    viewModel?.captureOCR(forceWindow: forceWindow)
   }
 
   @objc private func captureTranslateAction() {
@@ -1396,9 +1400,9 @@ final class AppStatusBarController: ObservableObject {
     }
   }
 
-  func openPreferencesWindow(tab: PreferencesTab? = nil) {
+  func openPreferencesWindow(tab: PreferencesTab? = nil, pane: String? = nil) {
     if let tab {
-      PreferencesNavigationState.shared.select(tab)
+      PreferencesNavigationState.shared.reveal(tab: tab, pane: pane)
     }
     DiagnosticLogger.shared.log(
       .info,
@@ -1406,10 +1410,10 @@ final class AppStatusBarController: ObservableObject {
       "Preferences window requested",
       context: ["tab": tab.map { "\($0)" } ?? "current"]
     )
-    presentPreferencesWindow(tab: tab)
+    presentPreferencesWindow(tab: tab, pane: pane)
   }
 
-  private func presentPreferencesWindow(tab: PreferencesTab? = nil) {
+  private func presentPreferencesWindow(tab: PreferencesTab? = nil, pane: String? = nil) {
     // Elevate to regular app so Rockshot appears in top-left menu bar
     if !didElevateForSettings {
       NSApp.setActivationPolicy(.regular)
@@ -1417,7 +1421,7 @@ final class AppStatusBarController: ObservableObject {
       DiagnosticLogger.shared.log(.debug, .ui, "Activation policy elevated for preferences window")
     }
 
-    PreferencesWindowController.shared.show(tab: tab)
+    PreferencesWindowController.shared.show(tab: tab, pane: pane)
 
     if let window = PreferencesWindowController.shared.window {
       if trackedPreferencesWindow !== window {

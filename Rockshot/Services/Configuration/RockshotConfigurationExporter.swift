@@ -100,6 +100,8 @@ enum RockshotConfigurationExporter {
     writer.value("show_hints", defaults.boolValue(PreferencesKeys.scrollingCaptureShowHints, default: true))
 
     writer.section("capture.ocr")
+    writer.value("after_action", OCRAfterAction.current(defaults: defaults).rawValue)
+    writer.value("window_auto_copy", OCRAfterAction.windowAutoCopy(defaults: defaults))
     writer.value("success_notification", defaults.boolValue(PreferencesKeys.ocrSuccessNotificationEnabled, default: true))
     writer.value("prefer_accessibility_text", defaults.boolValue(PreferencesKeys.ocrPreferAccessibilityText, default: true))
     writer.value("entity_prompt_enabled", defaults.boolValue(PreferencesKeys.ocrLinkDetectionEnabled, default: true))

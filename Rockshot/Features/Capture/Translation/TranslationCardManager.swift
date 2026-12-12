@@ -27,6 +27,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   private var window: TranslationCardWindow?
   private(set) var model: TranslationCardModel?
   private var anchorRect: CGRect = .zero
+  private var preferredTopLeft: CGPoint?
   private var pendingHeight: CGFloat?
   private var previousApp: NSRunningApplication?
   private var outsideClickMonitors: [Any] = []
@@ -43,9 +44,11 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   func present(
     sourceText: String,
     anchorRect: CGRect,
-    sourceAppName: String? = nil
+    sourceAppName: String? = nil,
+    initialPinned: Bool? = nil,
+    preferredTopLeft: CGPoint? = nil
   ) {
-    let keepPinned = resnipSavedPin ?? (model?.isPinned == true)
+    let keepPinned = initialPinned ?? resnipSavedPin ?? (model?.isPinned == true)
     resnipSavedPin = nil
 
     let newModel = TranslationCardModel(
@@ -54,7 +57,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
       isPinned: keepPinned
     )
     newModel.start()
-    show(model: newModel, anchorRect: anchorRect)
+    show(model: newModel, anchorRect: anchorRect, preferredTopLeft: preferredTopLeft)
   }
 
   /// Opens the translation card immediately in its OCR-recognizing skeleton state so
@@ -190,11 +193,12 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     }
   }
 
-  private func show(model: TranslationCardModel, anchorRect: CGRect) {
+  private func show(model: TranslationCardModel, anchorRect: CGRect, preferredTopLeft: CGPoint? = nil) {
     AnnotateTextFont.registerBundledFonts()
     closeWithoutRestoringFocus()
     self.model = model
     self.anchorRect = anchorRect
+    self.preferredTopLeft = preferredTopLeft
 
     let view = makeView(model: model)
     let initialHeight = max(168, NSHostingView(rootView: view).fittingSize.height)
@@ -296,6 +300,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     self.window = nil
     model?.cancel()
     model = nil
+    preferredTopLeft = nil
     pendingHeight = nil
     previousApp = nil
   }
@@ -361,13 +366,16 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
 
   private func frame(forHeight height: CGFloat) -> CGRect {
     let size = CGSize(width: Self.cardWidth, height: height)
-    let visible = (screen(containing: anchorRect) ?? NSScreen.main)?.visibleFrame
+    let referenceRect = preferredTopLeft.map { CGRect(x: $0.x, y: $0.y - 1, width: 1, height: 1) } ?? anchorRect
+    let visible = (screen(containing: referenceRect) ?? NSScreen.main)?.visibleFrame
       ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
     let margin = Self.screenMargin
     let gap = Self.anchorGap
 
     var origin: CGPoint
-    if anchorRect.maxX + gap + size.width <= visible.maxX - margin {
+    if let topLeft = preferredTopLeft {
+      origin = CGPoint(x: topLeft.x, y: topLeft.y - size.height)
+    } else if anchorRect.maxX + gap + size.width <= visible.maxX - margin {
       origin = CGPoint(x: anchorRect.maxX + gap, y: anchorRect.maxY - size.height)
     } else if anchorRect.minX - gap - size.width >= visible.minX + margin {
       origin = CGPoint(x: anchorRect.minX - gap - size.width, y: anchorRect.maxY - size.height)

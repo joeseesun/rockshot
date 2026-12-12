@@ -37,9 +37,9 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate {
     super.init()
   }
 
-  func show(tab: PreferencesTab? = nil) {
+  func show(tab: PreferencesTab? = nil, pane: String? = nil) {
     if let tab {
-      PreferencesNavigationState.shared.reveal(tab: tab)
+      PreferencesNavigationState.shared.reveal(tab: tab, pane: pane)
     }
 
     if !didElevateActivationPolicy || NSApp.activationPolicy() != .regular {

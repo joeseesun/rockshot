@@ -59,6 +59,18 @@ enum ReleaseNotesCatalog {
 
   nonisolated static let bundledEntries: [ReleaseNoteEntry] = [
     ReleaseNoteEntry(
+      version: "2.9.8",
+      build: "271",
+      date: "2026-12-11",
+      headline: "OCR 可编辑结果窗口与后台可配置模式 · 一键原地接力翻译窗（三端同步）",
+      highlights: [
+        "偏好设置 → 捕捉 → 文字识别新增「识别结果」模式：支持「直接复制」（默认）与「打开文字窗口」（可选是否同时自动复制，默认关闭不污染剪贴板）；框选 OCR 松手时按住 ⌥ 可单次临时反转模式。",
+        "同源轻量可编辑 OCR 悬浮窗：0ms 弹出识别中骨架屏，识别后支持局部改字、选区优先复制/翻译、合并换行（⌘⇧J）、还原原文、未保存编辑点外部防误丢，以及 ⌘P 钉住与 ⌘R 连续重截。",
+        "点击「翻译」或按 ⌘T 原地无缝切换为现有 Bob 式翻译卡片（沿用钉住状态与当前修改/选中文本）；表格、代码与链接/二维码操作统一收编在结果窗内展示，不叠弹多余浮卡。",
+        "Windows (v0.6.6) 与 Linux (v0.6.7) 同步上线同款 OCR 结果窗与 [capture.ocr] 配置契约。"
+      ]
+    ),
+    ReleaseNoteEntry(
       version: "2.9.7",
       build: "270",
       date: "2026-12-11",

@@ -4042,6 +4042,278 @@
         }
       }
     },
+    "ocr.result.auto-copied-badge": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-copied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已自动复制"
+          }
+        }
+      }
+    },
+    "ocr.result.copied-feedback": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制"
+          }
+        }
+      }
+    },
+    "ocr.result.copy-action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制"
+          }
+        }
+      }
+    },
+    "ocr.result.copy-selection-action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Selection"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制选中"
+          }
+        }
+      }
+    },
+    "ocr.result.copy-selection-tip": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy selected text (⌘↩)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制选中文字 (⌘↩)"
+          }
+        }
+      }
+    },
+    "ocr.result.copy-tip": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy text (⌘↩)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制文字 (⌘↩)"
+          }
+        }
+      }
+    },
+    "ocr.result.edited-badge": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edited"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已修改"
+          }
+        }
+      }
+    },
+    "ocr.result.footer-unsaved-hint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsaved edits stay open"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已修改，点击外部不会关闭"
+          }
+        }
+      }
+    },
+    "ocr.result.resnip-tip": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture text again (⌘R)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新框选识别 (⌘R)"
+          }
+        }
+      }
+    },
+    "ocr.result.restore-original": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Original"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还原原文"
+          }
+        }
+      }
+    },
+    "ocr.result.restore-original-tip": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revert edits back to the original recognized text"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤销修改并还原为识别原文"
+          }
+        }
+      }
+    },
+    "ocr.result.selection-count-badge": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected %1$d / %2$d"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已选 %1$d / %2$d 字"
+          }
+        }
+      }
+    },
+    "ocr.result.settings-tip": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text recognition settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开文字识别设置"
+          }
+        }
+      }
+    },
+    "ocr.result.translate-action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translate"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻译"
+          }
+        }
+      }
+    },
+    "ocr.result.translate-selection-action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translate Selection"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻译选中"
+          }
+        }
+      }
+    },
+    "ocr.result.translate-tip": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translate in-place (⌘T)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原地切换为翻译窗口 (⌘T)"
+          }
+        }
+      }
+    },
+    "ocr.result.window-title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text Recognition"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字识别"
+          }
+        }
+      }
+    },
     "ocr.smart-code-summary": {
       "extractionState": "manual",
       "localizations": {
@@ -5819,6 +6091,54 @@
         }
       }
     },
+    "preferences-capture.annotate-inline-toolbar-layout-description": {
+      "comment": "Annotate preferences setting description for customizing the Capture Markup toolbar",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose which tools show on the Capture Markup toolbar and in what order"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择截图并标注工具栏常驻显示的工具及其顺序，其余收进「更多」"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇截圖並標註工具列常駐顯示的工具與順序，其餘收進「更多」"
+          }
+        }
+      }
+    },
+    "preferences-capture.annotate-inline-toolbar-layout-title": {
+      "comment": "Annotate preferences setting title for customizing the Capture Markup toolbar",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture Markup Tools"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图并标注工具栏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截圖並標註工具列"
+          }
+        }
+      }
+    },
     "preferences-capture.annotate-inline-toolbar-side-above": {
       "comment": "Option: Capture Markup toolbar above the selection",
       "extractionState": "manual",
@@ -6641,54 +6961,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "选择编辑器工具栏显示哪些工具及其顺序"
-          }
-        }
-      }
-    },
-    "preferences-capture.annotate-inline-toolbar-layout-description": {
-      "comment": "Annotate preferences setting description for customizing the Capture Markup toolbar",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose which tools show on the Capture Markup toolbar and in what order"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "选择截图并标注工具栏常驻显示的工具及其顺序，其余收进「更多」"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "選擇截圖並標註工具列常駐顯示的工具與順序，其餘收進「更多」"
-          }
-        }
-      }
-    },
-    "preferences-capture.annotate-inline-toolbar-layout-title": {
-      "comment": "Annotate preferences setting title for customizing the Capture Markup toolbar",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Capture Markup Tools"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "截图并标注工具栏"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "截圖並標註工具列"
           }
         }
       }
@@ -11478,6 +11750,86 @@
         }
       }
     },
+    "preferences-capture.ocr-after-action-copy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Directly"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接复制"
+          }
+        }
+      }
+    },
+    "preferences-capture.ocr-after-action-description": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold ⌥ (Option) when releasing a selection to temporarily switch modes for that capture."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "框选松手时按住 ⌥ (Option) 可单次临时切换模式。"
+          }
+        }
+      }
+    },
+    "preferences-capture.ocr-after-action-title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After Recognition"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别完成后"
+          }
+        }
+      }
+    },
+    "preferences-capture.ocr-after-action-window": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Text Window"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开文字窗口"
+          }
+        }
+      }
+    },
+    "preferences-capture.ocr-delivery-section": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Result Delivery"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别结果"
+          }
+        }
+      }
+    },
     "preferences-capture.ocr-link-detection-description": {
       "extractionState": "manual",
       "localizations": {
@@ -13842,6 +14194,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "文字操作"
+          }
+        }
+      }
+    },
+    "preferences-capture.ocr-window-auto-copy-description": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write recognized text to the clipboard immediately while keeping the window open for editing or translation."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开可编辑文字窗口的同时，自动把识别原文写入剪贴板。"
+          }
+        }
+      }
+    },
+    "preferences-capture.ocr-window-auto-copy-title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-copy when opening window"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开窗口时同时自动复制"
           }
         }
       }

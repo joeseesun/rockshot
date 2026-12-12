@@ -30,7 +30,7 @@ macOS 新增或改动核心功能时，同步更新本表。
 | 重复上次区域 | ⌃⇧⌘4 → Ctrl+Alt+Shift+4 | 记住上次物理像素矩形 | v0.1 |
 | 当前窗口 | ⇧⌘9 → Ctrl+Shift+9 | 前台窗口的 DWM 边界，从冻结画面裁切 | v0.1 |
 | 延时截图 | 未绑定 | 倒计时浮窗后进入区域截图 | v0.1 |
-| 识别文字（OCR → 剪贴板） | ⇧⌘2 → Ctrl+Shift+2 | Windows.Media.Ocr（系统自带，离线）；二维码用 ZXing.Net | v0.1 |
+| 识别文字（OCR → 剪贴板 / 可编辑结果窗） | ⇧⌘2 → Ctrl+Shift+2 | Windows.Media.Ocr（系统自带，离线）；二维码用 ZXing.Net；支持 `[capture.ocr]` 配置直接复制或打开可编辑结果窗（含局部改字、合并断行、结构化/链接胶囊与 `Ctrl+T` 原地接力翻译窗）及 `Alt` 松手单次反转 | v0.1，v0.6 新增结果窗 |
 | 结构化识别：表格（TSV + HTML，可复制 Markdown）、代码（去行号、还原缩进） | — | 规则逐条移植 OCRTableExtractor、OCRCodeExtractor、OCRStructuredAnalyzer；用 Windows OCR 的单词框；表格写 CF_HTML | v0.2 |
 | 取色器 | 未绑定 | 冻结画面放大镜，点击复制 HEX | v0.1 |
 | 选区后直接标注 | ⇧⌘7 | v0.1 用「区域截图 + 自动打开标注」代替 | v0.2 |

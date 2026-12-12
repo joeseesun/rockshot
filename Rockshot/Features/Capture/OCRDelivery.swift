@@ -5,13 +5,40 @@
 //  How an OCR capture reports a slow run and hands over a late result.
 //
 /**
- * [INPUT]: 依赖 OCRStructuredCache / OCRStructuredContent 取回表格与代码结构；依赖 OCRPendingResultPrompt 显示结果卡；依赖 ClipboardHelper 的 RockshotPasteboardWrites 登记写入
- * [OUTPUT]: 导出 OCRTextOutcome、OCRDeliveryPolicy、OCRSlowRunNotice、OCRStructuredAction、OCRStructuredPayload、OCRStructuredDelivery
- * [POS]: Features/Capture 的 OCR 交付层。管慢任务提示、迟到结果的剪贴板策略，以及识别出表格或代码后的一键复制；普通散文不触发任何额外 UI。
+ * [INPUT]: 依赖 PreferencesKeys 读取 OCR 交付偏好；依赖 OCRStructuredCache / OCRStructuredContent 取回表格与代码结构；依赖 OCRPendingResultPrompt 显示结果卡；依赖 ClipboardHelper 的 RockshotPasteboardWrites 登记写入
+ * [OUTPUT]: 导出 OCRAfterAction、OCRDeliveryPlan、OCRTextOutcome、OCRDeliveryPolicy、OCRSlowRunNotice、OCRStructuredAction、OCRStructuredPayload、OCRStructuredDelivery
+ * [POS]: Features/Capture 的 OCR 交付层。统一解析 OCR 识别后走静默复制还是可编辑结果窗口（含 ⌥ 单次反转），并管慢任务提示、迟到结果的剪贴板策略，以及表格/代码一键复制。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
 import AppKit
+
+/// Configured delivery mode after a text OCR capture completes.
+nonisolated enum OCRAfterAction: String, CaseIterable, Identifiable, Sendable {
+  case copy
+  case window
+
+  var id: String { rawValue }
+  static let defaultValue: OCRAfterAction = .copy
+
+  static func current(defaults: UserDefaults = .standard) -> OCRAfterAction {
+    guard let raw = defaults.string(forKey: PreferencesKeys.ocrAfterAction),
+          let value = OCRAfterAction(rawValue: raw) else {
+      return defaultValue
+    }
+    return value
+  }
+
+  static func windowAutoCopy(defaults: UserDefaults = .standard) -> Bool {
+    defaults.object(forKey: PreferencesKeys.ocrWindowAutoCopy) as? Bool ?? false
+  }
+}
+
+/// Concrete delivery decision for a single OCR capture.
+nonisolated struct OCRDeliveryPlan: Equatable, Sendable {
+  let openWindow: Bool
+  let autoCopy: Bool
+}
 
 /// What text recognition produced for one capture. "Failed" must never be shown as "no text".
 enum OCRTextOutcome {
@@ -30,12 +57,45 @@ enum OCRTextOutcome {
   }
 }
 
-/// Rules for results that arrive after the user has likely moved on.
+/// Rules for post-OCR delivery routing and results that arrive after the user has likely moved on.
 nonisolated enum OCRDeliveryPolicy {
   /// Recognition running longer than this is announced as slow.
   static let slowThreshold: TimeInterval = 3
   /// Past this, a translation waits for a click instead of popping up.
   static let unattendedThreshold: TimeInterval = 10
+
+  /// Resolves whether one OCR capture opens the editable result window and whether it writes
+  /// to the clipboard automatically. Holding Option flips `copy ⇄ window` for that capture only;
+  /// flipping `copy` into `window` never auto-copies so Option+release cannot pollute the clipboard.
+  static func resolve(
+    afterAction: OCRAfterAction,
+    windowAutoCopy: Bool,
+    optionModifierHeld: Bool,
+    forceWindow: Bool = false
+  ) -> OCRDeliveryPlan {
+    if forceWindow {
+      return OCRDeliveryPlan(
+        openWindow: true,
+        autoCopy: afterAction == .window ? windowAutoCopy : false
+      )
+    }
+
+    let opensWindow: Bool
+    switch afterAction {
+    case .copy:
+      opensWindow = optionModifierHeld
+    case .window:
+      opensWindow = !optionModifierHeld
+    }
+
+    let autoCopy: Bool
+    if opensWindow {
+      autoCopy = (afterAction == .window && !optionModifierHeld) ? windowAutoCopy : false
+    } else {
+      autoCopy = true
+    }
+    return OCRDeliveryPlan(openWindow: opensWindow, autoCopy: autoCopy)
+  }
 
   /// A late result must not replace something the user copied while waiting.
   /// Quick runs always write: the capture is still what the user is doing.

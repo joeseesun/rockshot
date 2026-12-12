@@ -177,6 +177,10 @@ enum PreferencesKeys {
   static let ocrLinkDetectionEnabled = "ocr.linkDetectionEnabled"
   static let ocrSelectedModel = "ocr.selectedModel"
   static let ocrCustomModels = "ocr.customModels"
+  /// Post-OCR delivery mode (`"copy"` or `"window"`, default `"copy"`).
+  nonisolated static let ocrAfterAction = "ocr.afterAction"
+  /// When `ocrAfterAction == "window"`, whether to also auto-copy recognized text on arrival (default `false`).
+  nonisolated static let ocrWindowAutoCopy = "ocr.windowAutoCopy"
   /// Snip to Translate primary language (`"system"` or BCP-47 identifier).
   nonisolated static let translatePrimaryLanguage = "translate.primaryLanguage"
   /// Snip to Translate secondary language (BCP-47 identifier, default `"en"`).

@@ -2857,8 +2857,8 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
 
   // MARK: - OCR Capture
 
-  func captureOCR() {
-    runTextCapture(purpose: .copyText)
+  func captureOCR(forceWindow: Bool = false) {
+    runTextCapture(purpose: .copyText, forceOCRWindow: forceWindow)
   }
 
   /// Snip to Translate: same selection, capture and OCR as `captureOCR()`, but the
@@ -2883,7 +2883,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     case translate
   }
 
-  private func runTextCapture(purpose: TextCapturePurpose) {
+  private func runTextCapture(purpose: TextCapturePurpose, forceOCRWindow: Bool = false) {
     // A previous OCR is still capturing/recognizing: tell the user at the pointer
     // instead of silently ignoring the shortcut (which reads as the app hanging).
     if isOCRProcessing {
@@ -2959,12 +2959,23 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
             hiddenWindowSession.restore()
             if purpose == .translate {
               TranslationCardManager.shared.cancelResnipIfNeeded()
+            } else {
+              OCRResultCardManager.shared.cancelResnipIfNeeded()
             }
             DiagnosticLogger.shared.log(.info, .ocr, "OCR capture cancelled")
             return
           }
 
           let selectedRect = selection.rect
+          let optionModifierHeld = NSEvent.modifierFlags.contains(.option)
+          let ocrDeliveryPlan = purpose == .copyText
+            ? OCRDeliveryPolicy.resolve(
+              afterAction: OCRAfterAction.current(),
+              windowAutoCopy: OCRAfterAction.windowAutoCopy(),
+              optionModifierHeld: optionModifierHeld,
+              forceWindow: forceOCRWindow
+            )
+            : OCRDeliveryPlan(openWindow: false, autoCopy: false)
           DiagnosticLogger.shared.log(
             .info,
             .ocr,
@@ -2998,7 +3009,17 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
             )
             : nil
 
-          let progressToast: AppToastHandle? = (purpose == .translate || AppStatusBarController.shared.isMenuBarIconVisible)
+          let recognizingOCRCardModel: OCRResultCardModel? = (purpose == .copyText && ocrDeliveryPlan.openWindow)
+            ? OCRResultCardManager.shared.presentRecognizing(
+              anchorRect: selectedRect,
+              sourceAppName: capturedFrontmostAppName
+            )
+            : nil
+
+          let suppressesProgressToast = purpose == .translate
+            || recognizingOCRCardModel != nil
+            || AppStatusBarController.shared.isMenuBarIconVisible
+          let progressToast: AppToastHandle? = suppressesProgressToast
             ? nil
             : AppToastManager.shared.show(
               message: L10n.OCR.capturingContent,
@@ -3045,6 +3066,11 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                 if let cardModel = recognizingTranslateCardModel {
                   TranslationCardManager.shared.failRecognition(
                     for: cardModel,
+                    message: L10n.ScreenCapture.unableToCaptureSelectedArea
+                  )
+                } else if let ocrCardModel = recognizingOCRCardModel {
+                  OCRResultCardManager.shared.failRecognition(
+                    for: ocrCardModel,
                     message: L10n.ScreenCapture.unableToCaptureSelectedArea
                   )
                 } else {
@@ -3157,6 +3183,58 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
               ]
 
               AppStatusBarController.shared.setProcessing(false)
+
+              if let ocrCardModel = recognizingOCRCardModel {
+                guard let clipboardText else {
+                  let failureMessage: String
+                  if let failure = textOutcome.failure {
+                    failureMessage = failure.localizedDescription
+                    DiagnosticLogger.shared.log(.error, .ocr, "OCR window capture failed: recognition error", context: performanceContext)
+                  } else if qrResult.unsupportedPayloadCount > 0 {
+                    failureMessage = L10n.OCR.qrTextOnlyUnsupported
+                    DiagnosticLogger.shared.log(.warning, .ocr, "OCR window capture found unsupported QR payloads", context: performanceContext)
+                  } else {
+                    failureMessage = L10n.OCR.noTextFound
+                    DiagnosticLogger.shared.log(.warning, .ocr, "OCR window capture found no text or QR payload", context: performanceContext)
+                  }
+                  OCRResultCardManager.shared.failRecognition(for: ocrCardModel, message: failureMessage)
+                  QuickAccessSound.failed.play()
+                  return
+                }
+
+                let structuredContent = await Task.detached(priority: .userInitiated) {
+                  OCRStructuredCache.shared.content(forClipboardText: clipboardText)
+                }.value
+                let entities = Self.detectActionableEntities(
+                  in: clipboardText,
+                  qrPayloads: qrResult.detections.map(\.payload)
+                )
+                let shouldAutoCopy = ocrDeliveryPlan.autoCopy && !OCRDeliveryPolicy.shouldHoldClipboard(
+                  elapsed: processingDuration,
+                  changeCountAtStart: clipboardChangeCount,
+                  currentChangeCount: NSPasteboard.general.changeCount
+                )
+                if shouldAutoCopy {
+                  ClipboardHelper.copyText(clipboardText)
+                  QuickAccessSound.complete.play()
+                }
+                OCRResultCardManager.shared.completeRecognition(
+                  for: ocrCardModel,
+                  text: clipboardText,
+                  autoCopied: shouldAutoCopy,
+                  structuredContent: structuredContent,
+                  entities: entities
+                )
+                var windowContext = performanceContext
+                windowContext["chars"] = "\(clipboardText.count)"
+                windowContext["autoCopied"] = "\(shouldAutoCopy)"
+                windowContext["entityCount"] = "\(entities.count)"
+                if let structuredContent {
+                  windowContext["structured"] = structuredContent.diagnosticName
+                }
+                DiagnosticLogger.shared.log(.info, .ocr, "OCR result window populated", context: windowContext)
+                return
+              }
 
               guard let clipboardText else {
                 if let failure = textOutcome.failure {
@@ -3285,6 +3363,11 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                   for: cardModel,
                   message: error.localizedDescription
                 )
+              } else if let ocrCardModel = recognizingOCRCardModel {
+                OCRResultCardManager.shared.failRecognition(
+                  for: ocrCardModel,
+                  message: error.localizedDescription
+                )
               } else if let progressToast {
                 AppToastManager.shared.update(
                   progressToast,
@@ -3295,7 +3378,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                 )
                 progressToastResolved = true
               }
-              if purpose != .translate {
+              if purpose != .translate && recognizingOCRCardModel == nil {
                 OCRResultNotifier.shared.report(.failed(errorDescription: error.localizedDescription))
               }
               QuickAccessSound.failed.play()
@@ -3346,15 +3429,19 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     }
   }
 
-  private static func offerDetectedEntities(in text: String, qrPayloads: [String] = []) {
+  private static func detectActionableEntities(in text: String, qrPayloads: [String] = []) -> [OCRActionableEntity] {
     let entityPromptEnabled = UserDefaults.standard
       .object(forKey: PreferencesKeys.ocrLinkDetectionEnabled) as? Bool ?? true
-    guard entityPromptEnabled else { return }
-    let entities = OCRLinkDetector.detectEntities(
+    guard entityPromptEnabled else { return [] }
+    return OCRLinkDetector.detectEntities(
       in: text,
       qrPayloads: qrPayloads,
       options: OCREntityDetectionOptions.load()
     )
+  }
+
+  private static func offerDetectedEntities(in text: String, qrPayloads: [String] = []) {
+    let entities = detectActionableEntities(in: text, qrPayloads: qrPayloads)
     if !entities.isEmpty {
       OCRLinkPromptManager.shared.show(entities: entities)
     }

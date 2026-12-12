@@ -15,7 +15,7 @@
 ## 导航
 
 PreferencesTab 是 16 个设置块，外部模块只用它跳转：
-`PreferencesWindowController.shared.show(tab:)`、`PreferencesNavigationState.shared.reveal(tab:pane:setting:)`。
+`PreferencesWindowController.shared.show(tab:pane:)`、`PreferencesNavigationState.shared.reveal(tab:pane:setting:)`。
 PreferencesSection 是侧栏分区，由 `tabs` 决定包含哪些块。调整分区只改 `PreferencesSection.tabs`。
 
 | 分区 | 块（首块常开） |

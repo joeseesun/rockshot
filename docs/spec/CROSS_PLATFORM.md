@@ -115,6 +115,10 @@ quick_access = true
 copy_file = true
 open_annotate = false
 
+[capture.ocr]
+after_action = "copy"        # "copy"（直接复制） | "window"（打开可编辑结果窗）
+window_auto_copy = false     # after_action = "window" 时是否同步自动写入剪贴板
+
 [capture.translate]
 selected_engine = "free:google"     # 主引擎，默认免费 Google；可选 "free:bilibili" | "builtin" | "global" | "endpoint" | "custom:<uuid>" | "cli:<kind>"
 enabled_engines = ["free:google"]   # Bob 式多服务并列列表：可同时勾选 Google 免费、Index-Translate 35B 与自定义大模型同屏对比
@@ -219,6 +223,18 @@ Windows 安装包与更新源在 rockshot-windows 的 GitHub Releases，不进�
   - 点击右上角「设置」齿轮按钮，不得恢复前序外部应用焦点遮挡设置窗，必须将偏好设置窗口置顶激活并直接展开定位到「翻译（默认互译语言对与服务管理）」区域。
 - **全选区无损识别、自然神经语音朗读与 SubCast 全量模型生态**：
   - **无损选区提取**：截图翻译始终基于完整框选像素 OCR（不因稀疏辅助功能点采样提前截断丢失兄弟控件文本），免费翻译按段落与句界分块请求，严禁截断长文或丢失换行。
+
+## 10. OCR 识别结果窗口交互契约
+
+- **后台可配置交付模式（`[capture.ocr]`）**：
+  - `after_action`：`"copy"`（默认，保持极速静默复制）或 `"window"`（打开轻量可编辑结果窗口）。
+  - `window_auto_copy`：默认 `false`；仅在 `after_action = "window"` 时生效，控制打开结果窗的同时是否自动把识别原文写入剪贴板。
+  - **单次临时反转**：框选 OCR 区域松手时按住 `⌥`（Windows `Alt`），当次临时反转 `copy ⇄ window`，不改全局偏好。
+- **同源轻量悬浮窗体验**：
+  - 视觉与窗口生命周期对齐第 9 节 Bob 式翻译窗：选区释放即刻弹出识别中骨架屏，识别完成后直接落入可编辑文本框；支持 `⌘P` / `Ctrl+P` 钉住常驻、`⌘R` / `Ctrl+R` 连续重截、`Esc` 关闭、右上角齿轮直达文字识别设置页。
+  - **防误丢保护**：未钉住状态下，正文未修改时点窗口外部自动关闭；用户已手动改字但尚未复制时，点窗口外部不自动丢弃编辑内容。
+  - **选区感知与排版微工具**：支持局部改字与鼠标拖选；`⌘↩` / `Ctrl+Enter` 复制当前选区（无选区则复制全文），未钉住时复制后自动关闭，钉住时就地反馈「已复制」；提供合并断行（`⌘⇧J` / `Ctrl+Shift+J`）与还原原文；识别出表格/代码或链接/二维码实体时收敛展示在窗口内，不额外叠弹独立浮条。
+  - **一键原地接力翻译（方案 A）**：点击「翻译」或按 `⌘T` / `Ctrl+T` 时，优先取当前选中片段（否则取修改后全文），关闭 OCR 窗并在同一位置无缝切换为 Bob 式翻译卡片（沿用钉住状态），完整复用现有多引擎翻译与语音朗读。
   - **自然语音朗读**：主界面朗读按钮始终朗读**翻译结果**（原文朗读仅置于展开后的原文抽屉内）；优先使用在线自然神经网络语音（Google Neural TTS MP3 流，失败或离线自动回退至系统最高品质 Enhanced/Premium 语音）。
   - **SubCast / Capwise 全量 API 与本机模型目录**：AI 与翻译设置页均内置完整服务商与本机模型预设目录，支持一键探测本机运行服务与 `/v1/models`、`/api/tags` 模型拉取：
     - **中转平台**：词元跳动（TokenDance）、硅基流动（SiliconFlow）、OpenRouter、OpenCode Go（自动附带 `x-opencode-session` 会话头）。

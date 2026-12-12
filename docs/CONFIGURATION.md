@@ -256,6 +256,8 @@ magnifier_size = "medium"
 include_window_shadow = true
 
 [capture.ocr]
+after_action = "copy" # "copy" (direct copy) or "window" (editable OCR result card)
+window_auto_copy = false
 success_notification = true
 selected_model = "builtin"
 custom_models = "[]"
