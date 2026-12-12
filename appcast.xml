@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.9.8</title>
+      <sparkle:version>271</sparkle:version>
+      <sparkle:shortVersionString>2.9.8</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Sat, 12 Dec 2026 05:44:00 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>OCR 可编辑结果窗口与后台可配置模式 · 一键原地接力翻译窗（v2.9.8）</h3><ul><li><strong>后台可配置识别结果交付模式</strong>：偏好设置 → 捕捉 → 文字识别新增「直接复制」（默认，保持零打扰极速体验）与「打开文字窗口」（可选是否同时自动复制，默认关闭不污染剪贴板）；框选松手时按住 <code>⌥</code>（Windows / Linux 为 <code>Alt</code>）可单次临时反转模式。</li><li><strong>同源轻量可编辑 OCR 悬浮窗</strong>：选区松手 0ms 即弹识别中骨架屏，识别完成后直接局部改字、<code>⌘Z</code> 撤销、拖选局部片段（有选区时主按钮智能切换为「复制选中 / 翻译选中」）、一键合并换行（<code>⌘⇧J</code>）与还原原文；未钉住且已修改未复制时点击外部防误丢，支持 <code>⌘P</code> 钉住与 <code>⌘R</code> 连续重截。</li><li><strong>一键原地接力 Bob 翻译窗（<code>⌘T</code>）与结构化/实体收编</strong>：点「翻译」或按 <code>⌘T</code> 将选区或修改后的全文在同一坐标无缝切换为 Bob 翻译卡片（保留钉住状态）；表格、代码与链接/二维码快捷操作统一收编在结果窗内，不叠弹多余浮卡。</li><li><strong>三端同步上线</strong>：Windows (<code>v0.6.6</code>) 与 Linux (<code>v0.6.7</code>) 同步发布同款 OCR 可编辑结果窗与 <code>[capture.ocr]</code> 配置契约。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.9.8/Rockshot-v2.9.8.dmg"
+        sparkle:edSignature="M5hFtWw+HMMu8pq++LTooaK3Ta6yhKEXcVt+laBdHfqgqJOVBBFIT6l9QGxy8zhYZUMD5/mpLH4xygBwRaCuDg=="
+        length="93080483"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.9.8/Rockshot-270-to-271.delta"
+          sparkle:deltaFrom="270"
+          length="4464614"
+          type="application/octet-stream"
+          sparkle:edSignature="8/m7QtPgCKSnVywHi5HhiHnU+I4WhxHQ7+ZD4wxNsT8lND7++yqVLLt0BoIRDbz0FR6oe81Bp944exjLV9EbBQ=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.9.7</title>
       <sparkle:version>270</sparkle:version>
       <sparkle:shortVersionString>2.9.7</sparkle:shortVersionString>
