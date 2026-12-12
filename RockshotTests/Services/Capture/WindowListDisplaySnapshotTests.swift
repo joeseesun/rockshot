@@ -29,16 +29,27 @@ final class WindowListDisplaySnapshotTests: XCTestCase {
     XCTAssertEqual(composited(windows, excluding: [12, 99]), [40, 7])
   }
 
-  func testCompositedWindowIDs_returnsNilWhenNoExcludedWindowIsOnScreen() {
+  func testCompositedWindowIDs_keepsAllWindowsInOrderWhenNoExcludedWindowIsOnScreen() {
     let windows = [1, 2, 3].map { Window(id: $0, level: 0) }
 
-    XCTAssertNil(composited(windows, excluding: [42]))
+    XCTAssertEqual(composited(windows, excluding: [42]), [1, 2, 3])
   }
 
-  func testCompositedWindowIDs_returnsNilForEmptyExclusion() {
+  func testCompositedWindowIDs_keepsAllWindowsInOrderForEmptyExclusion() {
     let windows = [1, 2, 3].map { Window(id: $0, level: 0) }
 
-    XCTAssertNil(composited(windows, excluding: []))
+    XCTAssertEqual(composited(windows, excluding: []), [1, 2, 3])
+  }
+
+  func testCompositedWindowIDs_returnsNilForEmptyWindowList() {
+    XCTAssertNil(composited([], excluding: []))
+    XCTAssertNil(composited([], excluding: [42]))
+  }
+
+  func testCompositedWindowIDs_returnsEmptyArrayWhenAllRelevantWindowsExcluded() {
+    let windows = [Window(id: 500, level: 1000)]
+
+    XCTAssertEqual(composited(windows, excluding: [500]), [])
   }
 
   /// Mouse-up snapshot with a software cursor: the overlay (level 1000) and the cursor

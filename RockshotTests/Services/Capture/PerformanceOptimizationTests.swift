@@ -25,9 +25,10 @@ final class PerformanceOptimizationTests: XCTestCase {
 
   // MARK: - S4: WindowListDisplaySnapshot per-display bounds fast-path
 
-  func testCompositedWindowIDs_skipsCompositeOnDisplayWithoutExcludedOrCursorWindows() {
+  func testCompositedWindowIDs_filtersToTargetDisplayWindowsAndDropsExcludedAndCursor() {
     let display1 = CGRect(x: 0, y: 0, width: 1512, height: 982)
     let display2 = CGRect(x: 1512, y: 0, width: 1920, height: 1080)
+    let display3 = CGRect(x: 3432, y: 0, width: 1440, height: 900)
     let cursorLevel = 2_147_483_630
 
     let windows = [
@@ -36,7 +37,7 @@ final class PerformanceOptimizationTests: XCTestCase {
       WindowListDisplaySnapshot.OnScreenWindow(id: 999, level: cursorLevel, bounds: CGRect(x: 200, y: 200, width: 32, height: 32)),
     ]
 
-    // Display 1 contains both excluded window 100 and cursor window 999 -> must composite without them.
+    // Display 1 contains only excluded window 100 and cursor window 999 -> [] (no fallback leak).
     let result1 = WindowListDisplaySnapshot.compositedWindowIDs(
       onScreenWindows: windows,
       excluding: [100],
@@ -45,14 +46,23 @@ final class PerformanceOptimizationTests: XCTestCase {
     )
     XCTAssertEqual(result1, [])
 
-    // Display 2 has neither excluded window 100 nor cursor window 999 -> nil (fast GPU framebuffer path!).
+    // Display 2 intersects window 200 -> primary fast window-list composite path [200].
     let result2 = WindowListDisplaySnapshot.compositedWindowIDs(
       onScreenWindows: windows,
       excluding: [100],
       cursorWindowLevel: cursorLevel,
       targetBounds: display2
     )
-    XCTAssertNil(result2)
+    XCTAssertEqual(result2, [200])
+
+    // Display 3 intersects no windows -> nil (falls back to CGDisplayCreateImage).
+    let result3 = WindowListDisplaySnapshot.compositedWindowIDs(
+      onScreenWindows: windows,
+      excluding: [100],
+      cursorWindowLevel: cursorLevel,
+      targetBounds: display3
+    )
+    XCTAssertNil(result3)
   }
 
   // MARK: - M1: AnnotateBackdropRenderer 48 MB byte-budget LRU
@@ -165,6 +175,254 @@ final class PerformanceOptimizationTests: XCTestCase {
 
     AppIdentityManager.clearPersistedHealthySignature(defaults: defaults)
     XCTAssertFalse(AppIdentityManager.matchesPersistedHealthySignature(sig, bundleURL: bundleURL, defaults: defaults))
+  }
+
+  // MARK: - Smooth Backdrop Cache & 4-Strip Opaque Exclusion Parity
+
+  func testBackdropRenderer_smoothCacheCachesAndClearsAndStripExclusionMatchesOuterPixels() throws {
+    AnnotateBackdropRenderer.clearCache()
+    XCTAssertEqual(AnnotateBackdropRenderer.currentSmoothCacheBytes, 0)
+
+    let spec = GradientPreset.glacier.spec
+    let width = 1400
+    let height = 900
+    let fullRect = CGRect(x: 0, y: 0, width: width, height: height)
+    let exclusion = CGRect(x: 120, y: 100, width: width - 240, height: height - 200)
+    let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+
+    func render(exclusion: CGRect?) throws -> [UInt8] {
+      var bytes = [UInt8](repeating: 0, count: width * height * 4)
+      let drew: Bool = bytes.withUnsafeMutableBytes { raw in
+        guard let ctx = CGContext(
+          data: raw.baseAddress,
+          width: width,
+          height: height,
+          bitsPerComponent: 8,
+          bytesPerRow: width * 4,
+          space: colorSpace,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        ) else { return false }
+        AnnotateBackdropRenderer.draw(spec, in: ctx, rect: fullRect, opaqueExclusionRect: exclusion)
+        return true
+      }
+      XCTAssertTrue(drew)
+      return bytes
+    }
+
+    let fullBytes = try render(exclusion: nil)
+    XCTAssertGreaterThan(AnnotateBackdropRenderer.currentSmoothCacheBytes, 0)
+    XCTAssertLessThanOrEqual(
+      AnnotateBackdropRenderer.currentSmoothCacheBytes,
+      AnnotateBackdropRenderer.maxSmoothCacheBytes
+    )
+
+    let strippedBytes = try render(exclusion: exclusion)
+
+    // Every pixel outside the exclusion rect (top, bottom, left, right bands) must match bit-for-bit.
+    var checkedOuter = 0
+    for y in stride(from: 0, to: height, by: 7) {
+      let cgY = height - 1 - y
+      for x in stride(from: 0, to: width, by: 7) {
+        if exclusion.contains(CGPoint(x: x, y: cgY)) { continue }
+        let idx = (y * width + x) * 4
+        XCTAssertEqual(strippedBytes[idx], fullBytes[idx], "R mismatch at (\(x),\(y))")
+        XCTAssertEqual(strippedBytes[idx + 1], fullBytes[idx + 1], "G mismatch at (\(x),\(y))")
+        XCTAssertEqual(strippedBytes[idx + 2], fullBytes[idx + 2], "B mismatch at (\(x),\(y))")
+        XCTAssertEqual(strippedBytes[idx + 3], fullBytes[idx + 3], "A mismatch at (\(x),\(y))")
+        checkedOuter += 1
+      }
+    }
+    XCTAssertGreaterThan(checkedOuter, 500)
+
+    // Interior center pixel was skipped (left transparent/zero in the fresh buffer).
+    let centerIdx = ((height / 2) * width + (width / 2)) * 4
+    XCTAssertEqual(strippedBytes[centerIdx + 3], 0)
+
+    AnnotateBackdropRenderer.clearCache()
+    XCTAssertEqual(AnnotateBackdropRenderer.currentSmoothCacheBytes, 0)
+  }
+
+  // MARK: - Content Balancer Border-Strip Fast Path & High-Res Precision
+
+  func testContentBalancer_highResSolidEdgesMatchesExpectedBalanceAndInsetSkipsFullScan() throws {
+    // 2400x1600 @2x (1200x800pt): card at x 40..840, y 60..660 (margins: L=40, R=360, T=140, B=60)
+    let logicalSize = CGSize(width: 1200, height: 800)
+    let pxW = 2400
+    let pxH = 1600
+    let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    let ctx = try XCTUnwrap(CGContext(
+      data: nil,
+      width: pxW,
+      height: pxH,
+      bitsPerComponent: 8,
+      bytesPerRow: 0,
+      space: colorSpace,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ))
+    ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    ctx.fill(CGRect(x: 0, y: 0, width: pxW, height: pxH))
+    ctx.setFillColor(CGColor(srgbRed: 0.1, green: 0.25, blue: 0.75, alpha: 1))
+    ctx.fill(CGRect(x: 80, y: 120, width: 1600, height: 1200))
+    let highResImage = try XCTUnwrap(ctx.makeImage())
+
+    let region = CGRect(origin: .zero, size: logicalSize)
+    let balanced = try XCTUnwrap(AnnotateContentBalancer.layout(
+      for: highResImage,
+      region: region,
+      imagePointSize: logicalSize,
+      balances: true,
+      inset: 0
+    ))
+    // Content 800x600 -> preferred = 800 * 0.045 = 36, min margin = 40 -> target margin = 40pt.
+    // Canvas = (0, 20, 880, 680). Allow ±1.5pt for 1024px inward scan quantization.
+    XCTAssertEqual(balanced.canvasRect.minX, 0, accuracy: 1.5)
+    XCTAssertEqual(balanced.canvasRect.maxX, 880, accuracy: 1.5)
+    XCTAssertEqual(balanced.canvasRect.minY, 20, accuracy: 1.5)
+    XCTAssertEqual(balanced.canvasRect.maxY, 700, accuracy: 1.5)
+
+    // Inset-only (balances: false) skips inward scan and expands uniformly by 24pt.
+    let insetOnly = try XCTUnwrap(AnnotateContentBalancer.layout(
+      for: highResImage,
+      region: region,
+      imagePointSize: logicalSize,
+      balances: false,
+      inset: 24
+    ))
+    XCTAssertEqual(insetOnly.canvasRect, CGRect(x: -24, y: -24, width: 1248, height: 848))
+    XCTAssertEqual(insetOnly.fill.red, 1, accuracy: 0.01)
+  }
+
+  // MARK: - ImageEncoderSupport Row-Skip & Exact Interior Opacity
+
+  func testImageEncoderSupport_isPixelRectOpaqueAndRowSkipStraightAlpha() throws {
+    let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    // BGRA rounded-corner window image (premultipliedFirst | byteOrder32Little)
+    let roundedCtx = try XCTUnwrap(CGContext(
+      data: nil,
+      width: 160,
+      height: 120,
+      bitsPerComponent: 8,
+      bytesPerRow: 0,
+      space: colorSpace,
+      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+    ))
+    roundedCtx.addPath(CGPath(
+      roundedRect: CGRect(x: 0, y: 0, width: 160, height: 120),
+      cornerWidth: 20,
+      cornerHeight: 20,
+      transform: nil
+    ))
+    roundedCtx.clip()
+    roundedCtx.setFillColor(CGColor(srgbRed: 0.2, green: 0.6, blue: 0.9, alpha: 1))
+    roundedCtx.fill(CGRect(x: 0, y: 0, width: 160, height: 120))
+    let roundedImg = try XCTUnwrap(roundedCtx.makeImage())
+
+    XCTAssertFalse(ImageEncoderSupport.isPixelRectOpaque(roundedImg, pixelRect: CGRect(x: 0, y: 0, width: 160, height: 120)))
+    XCTAssertTrue(ImageEncoderSupport.isPixelRectOpaque(roundedImg, pixelRect: CGRect(x: 24, y: 24, width: 112, height: 72)))
+
+    // Punch a 1px transparent hole inside the interior: must return false.
+    roundedCtx.clear(CGRect(x: 80, y: 60, width: 2, height: 2))
+    let cutoutImg = try XCTUnwrap(roundedCtx.makeImage())
+    XCTAssertFalse(ImageEncoderSupport.isPixelRectOpaque(cutoutImg, pixelRect: CGRect(x: 24, y: 24, width: 112, height: 72)))
+
+    // Fully opaque RGBA image returns .noneSkipLast (RGB PNG fast path).
+    let opaqueRGBA = makeSolidImage(width: 64, height: 48, r: 40, g: 120, b: 220)
+    let preparedOpaque = ImageEncoderSupport.straightAlphaWithWhiteHiddenRGB(opaqueRGBA)
+    XCTAssertEqual(preparedOpaque.alphaInfo, .noneSkipLast)
+
+    // Rounded-corner RGBA image returns .last with white hidden RGB on corners.
+    let preparedRounded = ImageEncoderSupport.straightAlphaWithWhiteHiddenRGB(roundedImg)
+    XCTAssertEqual(preparedRounded.alphaInfo, .last)
+    let raw = try XCTUnwrap(preparedRounded.dataProvider?.data as Data?)
+    XCTAssertEqual(Array(raw[0..<4]), [255, 255, 255, 0])
+  }
+
+  // MARK: - AnnotateSaveClosePolicy (Zero-Work Unmodified Done / Copy & Close)
+
+  func testAnnotateSaveClosePolicy_skipsRenderOnUnmodifiedSavedFileAndSavesWhenModified() {
+    // Unmodified file already baked on disk -> zero-work close.
+    XCTAssertEqual(
+      AnnotateSaveClosePolicy.saveAction(
+        hasSourceURL: true,
+        sourceFileExists: true,
+        requiresRenderedOutput: false,
+        isCombineMode: false
+      ),
+      .closeWithoutSaving
+    )
+
+    // Edited or AnnotateState-auto-applied preset -> must render & save in place.
+    XCTAssertEqual(
+      AnnotateSaveClosePolicy.saveAction(
+        hasSourceURL: true,
+        sourceFileExists: true,
+        requiresRenderedOutput: true,
+        isCombineMode: false
+      ),
+      .saveInPlace
+    )
+
+    // File deleted externally -> must save in place to recreate.
+    XCTAssertEqual(
+      AnnotateSaveClosePolicy.saveAction(
+        hasSourceURL: true,
+        sourceFileExists: false,
+        requiresRenderedOutput: false,
+        isCombineMode: false
+      ),
+      .saveInPlace
+    )
+
+    // Combine mode -> never skip save.
+    XCTAssertEqual(
+      AnnotateSaveClosePolicy.saveAction(
+        hasSourceURL: true,
+        sourceFileExists: true,
+        requiresRenderedOutput: false,
+        isCombineMode: true
+      ),
+      .saveInPlace
+    )
+
+    // Pasted image without source URL -> Save As.
+    XCTAssertEqual(
+      AnnotateSaveClosePolicy.saveAction(
+        hasSourceURL: false,
+        sourceFileExists: false,
+        requiresRenderedOutput: false,
+        isCombineMode: false
+      ),
+      .saveAs
+    )
+
+    // Copy & Close on unmodified disk file -> reuse file without re-render or disk overwrite.
+    XCTAssertEqual(
+      AnnotateSaveClosePolicy.copyAndCloseAction(
+        hasSourceURL: true,
+        sourceFileExists: true,
+        requiresRenderedOutput: false,
+        isCombineMode: false
+      ),
+      .copyExistingFileAndClose
+    )
+    XCTAssertEqual(
+      AnnotateSaveClosePolicy.copyAndCloseAction(
+        hasSourceURL: true,
+        sourceFileExists: true,
+        requiresRenderedOutput: true,
+        isCombineMode: false
+      ),
+      .renderCopyAndSave
+    )
+    XCTAssertEqual(
+      AnnotateSaveClosePolicy.copyAndCloseAction(
+        hasSourceURL: true,
+        sourceFileExists: false,
+        requiresRenderedOutput: false,
+        isCombineMode: false
+      ),
+      .renderCopyAndSave
+    )
   }
 
   // MARK: - Helpers

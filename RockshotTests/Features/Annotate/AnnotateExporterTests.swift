@@ -377,11 +377,61 @@ final class AnnotateExporterTests: XCTestCase {
     XCTAssertEqual(rawBytes[centerOffset + 3], 255)
     XCTAssertGreaterThan(rawBytes[centerOffset + 2], 200)
 
-    // Verify white bKGD chunk exists before first IDAT.
-    let bkgdPayload = Data([0x62, 0x4B, 0x47, 0x44, 0x00, 0xFF, 0x00, 0xFF, 0x00, 0xFF])
-    let bkgdRange = try XCTUnwrap(pngData.range(of: bkgdPayload))
-    let idatRange = try XCTUnwrap(pngData.range(of: Data("IDAT".utf8)))
-    XCTAssertLessThan(bkgdRange.lowerBound, idatRange.lowerBound)
+    // Transparent PNG must not inject a white bKGD chunk so rounded corners stay genuinely transparent.
+    XCTAssertNil(pngData.range(of: Data("bKGD".utf8)))
+  }
+
+  func testRenderCanvasEffects_lowShadowIntensityHasNoDarkBorderBleed() throws {
+    // Regression test for 1/4-resolution downsampled shadow bleeding solid-black caster pixels
+    // outside the vector even-odd clip when upscaled 4x on a large canvas.
+    let logicalSize = CGSize(width: 900, height: 600)
+    let scale: CGFloat = 2
+    let sourceCG = try XCTUnwrap(makeRGBACGImage(width: Int(logicalSize.width * scale), height: Int(logicalSize.height * scale)) { cg in
+      cg.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+      cg.fill(CGRect(x: 0, y: 0, width: logicalSize.width * scale, height: logicalSize.height * scale))
+    })
+
+    let effects = AnnotationCanvasEffects(
+      backgroundStyle: .solidColor(Color(red: 0.92, green: 0.94, blue: 0.99)),
+      padding: 6,
+      inset: 0,
+      autoBalance: false,
+      shadowIntensity: 0.023,
+      cornerRadius: 14,
+      outerCornerRadius: 11
+    )
+
+    let rendered = try XCTUnwrap(
+      AnnotateExporter.renderCanvasEffectsCGImage(
+        sourceCGImage: sourceCG,
+        logicalSize: logicalSize,
+        scale: scale,
+        effects: effects
+      )
+    )
+    let bytes = try rgbaBytes(from: rendered.image)
+    let midY = rendered.image.height / 2
+    // Scan the entire left padding band (x = 0..12px at 2x): with background RGB ≈ (235, 240, 252)
+    // and shadowIntensity = 0.023, NO pixel may dip dark (previously dropped to RGB ≈ 140-158!).
+    for x in 0..<12 {
+      let px = rgbaPixel(in: bytes, x: x, y: midY, width: rendered.image.width)
+      XCTAssertGreaterThan(px[0], 220, "Unexpected dark border bleed at x=\(x): \(px)")
+      XCTAssertGreaterThan(px[1], 225, "Unexpected dark border bleed at x=\(x): \(px)")
+    }
+  }
+
+  func testContentBalancer_skipsTransparentWindowEdges() throws {
+    let image = try XCTUnwrap(makeRGBACGImage(width: 200, height: 140) { cg in
+      cg.clear(CGRect(x: 0, y: 0, width: 200, height: 140))
+      cg.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+      cg.fill(CGRect(x: 30, y: 20, width: 140, height: 100))
+    })
+    let analysis = AnnotateContentBalancer.analyze(
+      image: image,
+      region: CGRect(x: 0, y: 0, width: 200, height: 140),
+      imagePointSize: CGSize(width: 200, height: 140)
+    )
+    XCTAssertNil(analysis)
   }
 
   func testRenderFinalImage_preservesOuterCornerClipWhenSpotlightActive() throws {

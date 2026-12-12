@@ -14,8 +14,8 @@
   <a href="https://rockshot.qiaomu.ai"><img alt="官方网站" src="https://img.shields.io/badge/%E5%AE%98%E7%BD%91-rockshot.qiaomu.ai-111827?style=flat-square" /></a>
   <img alt="平台支持" src="https://img.shields.io/badge/macOS-13%2B%20(Apple%20Silicon%20%2B%20Intel)-111827?style=flat-square" />
   <img alt="Apple 公证" src="https://img.shields.io/badge/Apple-Developer%20ID%20%2B%20Notarized-0F766E?style=flat-square" />
-  <a href="https://github.com/joeseesun/rockshot-windows/releases"><img alt="Windows 版" src="https://img.shields.io/badge/Windows-10%2F11%20v0.6.6-334155?style=flat-square" /></a>
-  <a href="https://github.com/joeseesun/rockshot-linux/releases/latest"><img alt="Linux 版" src="https://img.shields.io/badge/Linux-X11%2FWayland%20v0.6.7-1E293B?style=flat-square" /></a>
+  <a href="https://github.com/joeseesun/rockshot-windows/releases"><img alt="Windows 版" src="https://img.shields.io/badge/Windows-10%2F11%20v0.6.7-334155?style=flat-square" /></a>
+  <a href="https://github.com/joeseesun/rockshot-linux/releases/latest"><img alt="Linux 版" src="https://img.shields.io/badge/Linux-X11%2FWayland%20v0.6.8-1E293B?style=flat-square" /></a>
   <a href="LICENSE"><img alt="开源协议" src="https://img.shields.io/badge/License-BSD--3--Clause-475569?style=flat-square" /></a>
 </p>
 
@@ -82,9 +82,9 @@ brew install --cask joeseesun/tap/rockshot
    - **逐项开启权限**：点击按钮自动跳转到对应系统设置页，并浮出可直接拖入列表的 Rockshot 图标；
    - **默认即用**：开机自启、`~/.local/bin/rockshot` 命令行符号链接与 Sparkle 后台增量自动更新开箱即配好。
 
-> **Windows 10/11（64 位）同步版本（v0.6.6）**：可前往 [joeseesun/rockshot-windows/releases](https://github.com/joeseesun/rockshot-windows/releases) 下载独立安装包，已同步支持区域/全屏/窗口/滚动长截图（默认冻结屏幕所见即所截、底部居中磨砂模式切换胶囊 `区域 / 窗口 A / 重冻 F`、`A` 或拖拽前 `Space` 切窗口、`F` 就地重新冻结、无闪烁全屏双对比光学引导线、手术刀级双描边镂空靶环准星、无色相 8× 放大镜与左下角上下文快捷键轻提示）、防翻车录屏（MP4/GIF）、标注与 3D 样机、长图切片与 Bento 拼图工作室（含 `Ctrl+Alt+Shift+B` 快捷键与剪贴板选图）、超级钉图（含边框美化、最小 5% 缩放、Hover 顶部移动控制条与三档响应式精简控件、右侧堆叠暂存架、一键 OCR 划词与 `T` 翻译）、**可配置 OCR 可编辑结果窗（局部改字、合并换行、`Alt` 松手单次反转、内置表格/代码/链接胶囊与 `Ctrl+T` 原地接力翻译窗）**、**Bob 式悬浮截图翻译（`Ctrl+Shift+1` 0ms 即时识别卡片、自动双向互译、自然神经语音朗读、多服务对照与 38 套云端/本机免 Key 模型预设）**、快捷键一键清空置空、连续粘贴栈与剪贴板防膨胀护栏，且与 Mac 版共享同一套 `config.toml` 配置契约。
+> **Windows 10/11（64 位）同步版本（v0.6.7）**：可前往 [joeseesun/rockshot-windows/releases](https://github.com/joeseesun/rockshot-windows/releases) 下载独立安装包，已同步支持区域/全屏/窗口/滚动长截图（默认冻结屏幕所见即所截、底部居中磨砂模式切换胶囊 `区域 / 窗口 A / 重冻 F`、`A` 或拖拽前 `Space` 切窗口、`F` 就地重新冻结、无闪烁全屏双对比光学引导线、手术刀级双描边镂空靶环准星、无色相 8× 放大镜与左下角上下文快捷键轻提示）、防翻车录屏（MP4/GIF）、标注与 3D 样机、长图切片与 Bento 拼图工作室（含 `Ctrl+Alt+Shift+B` 快捷键与剪贴板选图）、超级钉图（含边框美化、最小 5% 缩放、Hover 顶部移动控制条与三档响应式精简控件、右侧堆叠暂存架、一键 OCR 划词与 `T` 翻译）、**可配置 OCR 可编辑结果窗（局部改字、合并换行、`Alt` 松手单次反转、内置表格/代码/链接胶囊与 `Ctrl+T` 原地接力翻译窗）**、**Bob 式悬浮截图翻译（`Ctrl+Shift+1` 0ms 即时识别卡片、自动双向互译、自然神经语音朗读、多服务对照与 38 套云端/本机免 Key 模型预设）**、快捷键一键清空置空、连续粘贴栈与剪贴板防膨胀护栏，且与 Mac 版共享同一套 `config.toml` 配置契约。
 >
-> **Linux（X11 / Wayland，amd64 & arm64）完整版（v0.6.7）**：可前往 [joeseesun/rockshot-linux/releases/latest](https://github.com/joeseesun/rockshot-linux/releases/latest) 直接下载 `.deb`（Ubuntu/Debian）或便携 `.tar.gz`，基于 `.NET 10 + Avalonia + SkiaSharp` 构建，覆盖区域/全屏/窗口/滚动截图（默认冻结屏幕、底部居中磨砂模式胶囊 `区域 / 窗口 A / 重冻 F`、`A` 或拖拽前 `Space` 切窗口、`F` 就地重新冻结、8× 放大镜及选区快捷键轻提示）、全套 SkiaSharp 标注（内置霞鹜文楷/思源字体、自动打码、原位改字、3D 样机）、拼图与长图切片工作室、**可配置 OCR 可编辑结果窗（`Alt` 单次反转、局部改字/合并换行与 `Ctrl+T` 原地接力翻译）**、Bob 式截图翻译（`Ctrl+Shift+1` 0ms 即时识别卡片 + 全量 AI/本机模型/PKCE OAuth）、快捷键一键清空置空、融合剪贴板资料库与连续粘贴栈、超级钉图与暂存架、FFmpeg/PipeWire 录屏与 GIF、S3/R2/WebDAV/Imgbb 云分享及 `rockshot` CLI，并与 Mac/Windows 共享 `config.toml` 配置契约。
+> **Linux（X11 / Wayland，amd64 & arm64）完整版（v0.6.8）**：可前往 [joeseesun/rockshot-linux/releases/latest](https://github.com/joeseesun/rockshot-linux/releases/latest) 直接下载 `.deb`（Ubuntu/Debian）或便携 `.tar.gz`，基于 `.NET 10 + Avalonia + SkiaSharp` 构建，覆盖区域/全屏/窗口/滚动截图（默认冻结屏幕、底部居中磨砂模式胶囊 `区域 / 窗口 A / 重冻 F`、`A` 或拖拽前 `Space` 切窗口、`F` 就地重新冻结、8× 放大镜及选区快捷键轻提示）、全套 SkiaSharp 标注（内置霞鹜文楷/思源字体、自动打码、原位改字、3D 样机）、拼图与长图切片工作室、**可配置 OCR 可编辑结果窗（`Alt` 单次反转、局部改字/合并换行与 `Ctrl+T` 原地接力翻译）**、Bob 式截图翻译（`Ctrl+Shift+1` 0ms 即时识别卡片 + 全量 AI/本机模型/PKCE OAuth）、快捷键一键清空置空、融合剪贴板资料库与连续粘贴栈、超级钉图与暂存架、FFmpeg/PipeWire 录屏与 GIF、S3/R2/WebDAV/Imgbb 云分享及 `rockshot` CLI，并与 Mac/Windows 共享 `config.toml` 配置契约。
 
 <details>
 <summary><strong>从源码构建 / 卸载与权限重置命令</strong></summary>

@@ -8,10 +8,10 @@
 Models/AnnotateBackdrop.swift: BackdropSpec 数据模型（线性底色 + 丝绸流体层 + 径向光斑 + 暗角 + 颗粒），25 个预设分 4 个家族；aurora、pastel 用 silk() 生成
 Models/AnnotateBackgroundStyle.swift: BackgroundStyle、GradientPreset、CanvasFrameStyle（none / hairline / glass / macosLight / macosDark / arcMinimal）、AspectRatioOption（`.auto` 默认四边等宽留白，`.original` 显式锁定原图比例）；旧预设原始值仍可解码
 Models/L10n+SuperAnnotate.swift: Annotate 增强能力专属本地化入口（焦点卡片、骨架屏脱敏、聊天头像昵称打码、马赛克更多样式、原位改字、窗口顶栏边框）
-Services/AnnotateBackdropRenderer.swift: 唯一的 CoreGraphics 背景渲染器，按像素尺寸缓存 72 张位图并提供 cachedImage 只读查表。绘制顺序：底色 → 流体层 → 光斑 → 暗角 → 颗粒
+Services/AnnotateBackdropRenderer.swift: 唯一的 CoreGraphics 背景渲染器，提供 48 MB 预览缓存与 24 MB 1024px 平滑层缓存（均随内存压力清理），支持不透明截图内区 4 条矩形边带裁切以跳过中心缩放与颗粒混合。绘制顺序：底色 → 流体层 → 光斑 → 暗角 → 颗粒
 Services/AnnotateBackdropFlowField.swift: 丝绸流体色场。64 项预计算梯度向量表 + 二次域扭曲噪声 + 褶皱 + 柔光 + O(1) 滑动窗口三遍模糊，大画布/导出 192px、小色块按目标尺寸降采样，按宽高比与边长缓存
 Services/AnnotateBackdropPalette.swift: 「自动」配色。以截图最鲜明色相为锚取和谐辅色，输出丝绸流体规格；亮图配深色背景，暗图配浅色背景
-Services/AnnotateContentBalancer.swift: 自动平衡。检测边缘色与内容框，用边缘色扩画布使四边留白相等；补边再加一圈边缘色
+Services/AnnotateContentBalancer.swift: 自动平衡。先零光栅化/4 条 1px 边带采样边缘色与纯色判定，透明或非纯色边及纯补边模式直接返回（不分配全图位图）；仅纯色且需平衡时在 ≤1024px 缓冲内扫内容框
 Services/AnnotateCanvasFrameRenderer.swift: 细线 / 玻璃边框及 macOS 浅色、macOS 深色、Arc 极简窗口顶栏（红黄绿灯 + 地址栏胶囊），预览与导出共用同一套 CoreGraphics 绘制与裁剪路径
 Services/AnnotateBeautifyStyle.swift: 「美化」样式唯一来源。记住最近用过的背景及当时截图尺寸，按新尺寸缩放边距与圆角；编辑器首次背景、快捷访问「美化」、「最近使用的背景」自动套用三处共用
 Models/AnnotateOuterCorner.swift: 外框圆角公式与 CG 裁切。nil 为自动：截图圆角 + 边距 × 0.5，上限 80。导出器与画布预览共用
@@ -33,7 +33,7 @@ AnnotateState.isCanvasPointerActive: 画布按下期间为 true，检查器淡�
 Components/AnnotateCanvasDrawingView.swift: 画布绘制与点击命中。除序号（.counter）保持空白处连续点选落号外，其余绘制工具（含贴纸）在已有选中项时点空白画布或外围背景区均取消选中；绘图工具在画布外工作台起笔时，自动扩画布开启则实时扩展画布（轻点不扩），关闭则支持拖拽跨边吸附到画布边缘；文本编辑态下先记录编辑状态再切换焦点，确保失焦提交后文字保持选中移动态
 Models/AnnotateStamp.swift / Components/AnnotateStampPicker.swift: 贴纸库包含 12 枚中文常用/标注徽章（zh-*，思源黑体排版）；中文界面优先展示中文贴纸分组
 Managers/AnnotateWindow.swift: Esc 阶梯。先取消选中，再关窗
-Managers/AnnotateWindowController.swift: 开窗时按 annotate.showsSidebarOnOpen（默认开）打开左侧栏；只打开不关闭，恢复的拼接会话照常显示侧栏
+Managers/AnnotateWindowController.swift: 开窗时按 annotate.showsSidebarOnOpen（默认开）打开左侧栏；AnnotateSaveClosePolicy 在磁盘文件已与画布一致且无修改时让完成/⌘S 零重渲染直接关窗、复制并关闭直接复用原文件不覆写磁盘
 
 精简工具栏（14 个图标）
 Components/AnnotateToolbarView.swift: 顶栏。左：裁剪 / 背景 / 图像菜单；中：选择 + 用户钉住的槽位 + 更多；右：撤销重做与完成。宽度不够时槽位从末尾折进「更多」；「更多」末项与工具栏右键打开自定义面板。拼图模式固定用 combineItems

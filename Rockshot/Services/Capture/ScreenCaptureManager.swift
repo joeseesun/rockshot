@@ -1303,11 +1303,16 @@ final class ScreenCaptureManager: ObservableObject {
       }
 
       do {
+        // When a default beautify preset with a canvas backdrop will run right after capture,
+        // omit macOS's native window drop shadow (matching CLICaptureHandlers) so the backdrop
+        // wraps the crisp window bounds instead of double-shadowing a 95px transparent halo.
+        let resolvedShadowOverride = invocation.windowShadowOverride
+          ?? (ScreenshotPresetAutoApplier.shared.willAutoApplyBackdropPreset() ? false : nil)
         let windowImage = try await captureWindowImage(
           shareableWindow,
           fallbackTarget: target,
           showCursor: showCursor,
-          includeWindowShadowOverride: invocation.windowShadowOverride
+          includeWindowShadowOverride: resolvedShadowOverride
         )
         return await saveImage(
           windowImage.image,

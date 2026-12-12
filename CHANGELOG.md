@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.9.9] - 2026-12-11
+
+### Added & Improved
+- **核心截图与美化链路深度性能优化（无损画质、实测 4×–100× 提速）**：
+  - **选区首帧冻结提速 4.2×–6×**：`WindowListDisplaySnapshot` 主路径切回 `CGImage(windowListFromArrayScreenBounds:)`（实测 3K 屏从 106–227ms 降至 17–25ms），按下截屏快捷键瞬间出框。
+  - **4K 丝绸渐变背景与颗粒渲染提速 8.2×**：为 1024px 丝绸底层引入 24 MB 压敏 LRU 缓存，并用 4 条外框矩形裁切跳过被不透明截图遮挡区域的重复放大与 `.overlay` 颗粒混合（3092×1966 渲染从 111.6ms 降至 13.6ms，逐像素完全一致）。
+  - **边缘分析内存骤降 600× + 透明通道提速 2×**：`AnnotateContentBalancer` 改为先零拷贝直读 4 条 1px 边缘（24 MB 峰值分配降至 ~40 KB，非纯色/透明边/仅 Inset 提速 5×–22×）；`ImageEncoderSupport.straightAlphaWithWhiteHiddenRGB` 按行 32 位展开跳过全不透明行提速 2×。
+  - **标注未修改点完成/关闭零开销（>100×）**：新增 `AnnotateSaveClosePolicy`，默认预设已烘焙且无编辑时点击完成不再重复 4K 重绘、覆写磁盘或二次触发 Vision OCR（~700ms → <2ms）。
+
+### Fixed
+- **彻底修复美化截图四周细黑框、窗口双重黑影与圆角 PNG 四角变白**：
+  - `AnnotateExporter.renderDownsampledShadowImage` 改为离屏投射阴影，彻底消除 1/4 降采样阴影放大 4× 时向裁切外沿渗出黑线的问题。
+  - 窗口截图命中带背景的默认美化预设时自动关闭 macOS 原生大黑影（`ignoreShadowsSingleWindow = true`），同时 `AnnotateContentBalancer` 跳过透明/半透明边缘，杜绝双重黑影与留白不对称。
+  - 移除 `ImageEncoderSupport.encodePNG` 强制注入的白色 `bKGD` 块，圆角截图外角在看图器与深色界面中保持真透明。
+- **三端社区 Bug 同步修复**：
+  - **Windows (`v0.6.7`)**：根治录屏停止时报错 `0x80004005`（移除破坏 `MediaTranscoder` 收尾的 `IsLive = true`、补齐输入帧率与像素比、单读者 `Channel` 消除 `SampleRequested` 乱序竞态、修正 `AudioMixer.Start()` 时序与音视频 EOF 同步、并新增硬件→软件编码器自动回退，Fixes #19）。
+  - **Linux (`v0.6.8`)**：合并社区 PR #4（`@qtwaiter`）修复 CLI 转发后 `Dispose()` 误删运行中实例 IPC socket 导致 Wayland 快捷键失效（Fixes #3）；补齐全部 7 页设置界面双语文案并支持切换语言即时生效（Fixes #1）；安装 hicolor 图标并将托盘 D-Bus 传输图标缩至 64×64（16 KB）。
+
 ## [2.9.8] - 2026-12-11
 
 ### Added & Improved

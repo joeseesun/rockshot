@@ -55,6 +55,22 @@ final class ScreenshotPresetAutoApplier {
     )
   }
 
+  /// Returns `true` when post-capture auto-apply will add a non-empty canvas backdrop
+  /// (gradient, solid color, wallpaper, or blurred). Used by window captures to omit
+  /// macOS's native drop shadow so the beautify engine owns padding, corners, and shadow.
+  func willAutoApplyBackdropPreset() -> Bool {
+    let presets = presetStore.loadPresets()
+    if let id = presetStore.loadDefaultPresetId(validating: presets),
+       let saved = presets.first(where: { $0.id == id }) {
+      return saved.payload.backgroundStyle.toBackgroundStyle() != .none
+    }
+    if presetStore.autoAppliesRecentBackdrop {
+      let recentPayload = AnnotateBeautifyStyle.payload(for: CGSize(width: 800, height: 600))
+      return recentPayload.backgroundStyle.toBackgroundStyle() != .none
+    }
+    return false
+  }
+
   /// Fixed id for the synthetic "Recent backdrop" preset; never stored in the preset list.
   private static let recentBackdropPresetID = UUID(uuidString: "00000000-0000-0000-0000-0000000BEA07")!
 

@@ -34,7 +34,7 @@ CaptureOverlayShortcutSettings.swift: 截图与录屏应用模式共用的快捷
 CaptureShortcutTips.swift: 截屏与选区标注左下角 1–2 条上下文快捷键轻提示（会话轮换、拖拽/绘制自动隐身、偏好开关与 Liquid Glass 胶囊）
 
 ### 像素抓取
-WindowListDisplaySnapshot.swift: Core Graphics 快速截屏。合成在屏窗口，去掉登记的叠加层与 cursor 层级窗口；两者都不在屏时退回 CGDisplayCreateImage
+WindowListDisplaySnapshot.swift: Core Graphics 快速截屏。优先按目标区域在屏窗口列表合成（约 15–20ms），去掉登记的叠加层与 cursor 层级窗口；窗口列表为空或合成失败时回退 CGDisplayCreateImage
 ScreenCaptureManager.swift: 截图总管。SCK 截区域、窗口、全屏，CG 快速路径封装，保存与颜色空间提升
 FrozenAreaCaptureSession.swift: 冻结快照的持有与裁剪（单屏 cropImage、跨屏 cropCompositeImage），松手快照也复用它
 SingleFrameStreamCaptureSession.swift: macOS 13 单帧 SCStream 兜底

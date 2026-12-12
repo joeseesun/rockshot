@@ -4,7 +4,7 @@
 //
 /**
  * [INPUT]: 依赖 CoreGraphics；依赖 Models/AnnotateCanvasPreset.swift 的 RGBAColor。
- * [OUTPUT]: 提供 AnnotateBalanceLayout 与 AnnotateContentBalancer 的 analyze（像素分析）、layout（按平衡与 Inset 排版）、balancedMargin。
+ * [OUTPUT]: 提供 AnnotateBalanceLayout 与 AnnotateContentBalancer 的 analyze（先采样 4 条 1px 边界，仅纯色且需平衡时才光栅化内扫）、layout（按平衡与 Inset 排版）、balancedMargin。
  * [POS]: 「自动平衡」与「Inset」的唯一算法。纯函数，不碰界面状态。
  *        像素分析与排版分开：拖动 Inset 滑杆只重算排版，不重扫像素。
  *        四边不是纯色时仍返回分析：内容框取整个区域，底色取四边最多的颜色。
@@ -30,6 +30,8 @@ nonisolated enum AnnotateContentBalancer {
   static let minimumEdgeAgreement = 0.94
   /// 超过这么多像素时放弃分析，避免在超长滚动截图上卡住。
   static let maximumPixelCount = 40_000_000
+  /// 纯色四边需要向内扫内容框时，光栅化长边上限（≤1024px 保持 1:1 精度，超大图控内存 ≤4 MB、耗时 <3ms）。
+  private static let inwardScanMaxLongEdge = 1024
 
   // ============================================================
   // MARK: - 入口
@@ -52,7 +54,12 @@ nonisolated enum AnnotateContentBalancer {
   /// 四边是同一种纯色、中间有内容时，返回内容框与底色。
   /// 否则内容框取整个区域，底色取四边最多的颜色，`hasSolidEdges` 为 false。
   /// 区域越出图片、过小或过大时返回 nil。
-  static func analyze(image: CGImage, region: CGRect, imagePointSize: CGSize) -> ContentAnalysis? {
+  static func analyze(
+    image: CGImage,
+    region: CGRect,
+    imagePointSize: CGSize,
+    findContentBounds: Bool = true
+  ) -> ContentAnalysis? {
     guard imagePointSize.width > 0, imagePointSize.height > 0 else { return nil }
     let imageBounds = CGRect(origin: .zero, size: imagePointSize)
     let region = region.standardized
@@ -67,11 +74,15 @@ nonisolated enum AnnotateContentBalancer {
       height: (region.height * scale).rounded()
     ).intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
     guard pixelRect.width >= 8, pixelRect.height >= 8,
-          Int(pixelRect.width) * Int(pixelRect.height) <= maximumPixelCount,
-          let cropped = image.cropping(to: pixelRect),
-          let bitmap = RGBABitmap(image: cropped) else { return nil }
-    guard let analysis = analyze(bitmap) else {
-      guard let edge = dominantEdgeColor(bitmap) else { return nil }
+          Int(pixelRect.width) * Int(pixelRect.height) <= maximumPixelCount else { return nil }
+
+    // 仅先读 4 条 1px 外边（4K 截图约 40 KB，避免无条件分配 24 MB 全图位图）。
+    guard let strips = sampleBorderStrips(from: image, pixelRect: pixelRect),
+          let edge = dominantEdgeColor(strips),
+          edge.a >= 250 else { return nil }
+
+    let hasSolidEdges = edgesAreSolid(strips, matching: edge)
+    guard findContentBounds, hasSolidEdges else {
       return ContentAnalysis(
         region: region,
         contentRect: region,
@@ -81,16 +92,29 @@ nonisolated enum AnnotateContentBalancer {
       )
     }
 
-    let pointsPerPixel = 1 / scale
-    let contentWidth = CGFloat(bitmap.width - analysis.left - analysis.right) * pointsPerPixel
-    let contentHeight = CGFloat(bitmap.height - analysis.top - analysis.bottom) * pointsPerPixel
+    guard let cropped = image.cropping(to: pixelRect),
+          let bitmap = RGBABitmap(image: cropped, maxLongEdge: inwardScanMaxLongEdge) else { return nil }
+    guard let bounds = scanContentBounds(in: bitmap, edge: edge) else {
+      return ContentAnalysis(
+        region: region,
+        contentRect: region,
+        edgeColor: edge.unpremultiplied,
+        scale: scale,
+        hasSolidEdges: false
+      )
+    }
+
+    let pointsPerPixelX = region.width / CGFloat(bitmap.width)
+    let pointsPerPixelY = region.height / CGFloat(bitmap.height)
+    let contentWidth = CGFloat(bitmap.width - bounds.left - bounds.right) * pointsPerPixelX
+    let contentHeight = CGFloat(bitmap.height - bounds.top - bounds.bottom) * pointsPerPixelY
     let contentRect = CGRect(
-      x: region.minX + CGFloat(analysis.left) * pointsPerPixel,
-      y: region.maxY - CGFloat(analysis.top) * pointsPerPixel - contentHeight,
+      x: region.minX + CGFloat(bounds.left) * pointsPerPixelX,
+      y: region.maxY - CGFloat(bounds.top) * pointsPerPixelY - contentHeight,
       width: contentWidth,
       height: contentHeight
     )
-    return ContentAnalysis(region: region, contentRect: contentRect, edgeColor: analysis.edgeColor, scale: scale)
+    return ContentAnalysis(region: region, contentRect: contentRect, edgeColor: edge.unpremultiplied, scale: scale)
   }
 
   /// 按分析结果排版画布。
@@ -129,8 +153,13 @@ nonisolated enum AnnotateContentBalancer {
     balances: Bool = true,
     inset: CGFloat = 0
   ) -> AnnotateBalanceLayout? {
-    analyze(image: image, region: region, imagePointSize: imagePointSize)
-      .flatMap { layout(for: $0, balances: balances, inset: inset) }
+    guard balances || inset > 0 else { return nil }
+    return analyze(
+      image: image,
+      region: region,
+      imagePointSize: imagePointSize,
+      findContentBounds: balances
+    ).flatMap { layout(for: $0, balances: balances, inset: inset) }
   }
 
   /// 目标留白：把最窄的边补宽、把最宽的边收窄，向「舒适留白」靠拢。
@@ -154,26 +183,219 @@ nonisolated enum AnnotateContentBalancer {
     var bottom: Int
   }
 
+  private struct BorderStrips {
+    let top: RGBABitmap
+    let bottom: RGBABitmap
+    let left: RGBABitmap
+    let right: RGBABitmap
+  }
+
+  private struct ContentBounds {
+    var left: Int
+    var right: Int
+    var top: Int
+    var bottom: Int
+  }
+
+  /// 仅读取 `pixelRect` 的 4 条 1px 外边，供主色判定与纯色边检测。
+  /// 标准 sRGB/DeviceRGB 8-bit RGBA/BGRA 位图直接零光栅化读取像素字节（<0.1ms）；
+  /// 广色域（如 Display P3）或其它像素格式回退为 4 条 1px `CGImage.cropping` 走 CoreGraphics 色彩转换。
+  private static func sampleBorderStrips(from image: CGImage, pixelRect: CGRect) -> BorderStrips? {
+    if let direct = sampleBorderStripsDirect(from: image, pixelRect: pixelRect) {
+      return direct
+    }
+
+    let topRect = CGRect(x: pixelRect.minX, y: pixelRect.minY, width: pixelRect.width, height: 1)
+    let bottomRect = CGRect(x: pixelRect.minX, y: pixelRect.maxY - 1, width: pixelRect.width, height: 1)
+    let leftRect = CGRect(x: pixelRect.minX, y: pixelRect.minY, width: 1, height: pixelRect.height)
+    let rightRect = CGRect(x: pixelRect.maxX - 1, y: pixelRect.minY, width: 1, height: pixelRect.height)
+
+    guard let topImg = image.cropping(to: topRect),
+          let bottomImg = image.cropping(to: bottomRect),
+          let leftImg = image.cropping(to: leftRect),
+          let rightImg = image.cropping(to: rightRect),
+          let top = RGBABitmap(image: topImg),
+          let bottom = RGBABitmap(image: bottomImg),
+          let left = RGBABitmap(image: leftImg),
+          let right = RGBABitmap(image: rightImg) else { return nil }
+    return BorderStrips(top: top, bottom: bottom, left: left, right: right)
+  }
+
+  private static func sampleBorderStripsDirect(from image: CGImage, pixelRect: CGRect) -> BorderStrips? {
+    guard image.bitsPerComponent == 8, image.bitsPerPixel == 32 else { return nil }
+    if let colorSpace = image.colorSpace,
+       colorSpace.name != CGColorSpace.sRGB,
+       colorSpace.name != CGColorSpace.genericRGBLinear {
+      // Allow DeviceRGB (name == nil, model == .rgb), reject wide-gamut like Display P3
+      guard colorSpace.name == nil, colorSpace.model == .rgb else { return nil }
+    }
+
+    enum PixelLayout { case rgba, rgbx, bgra, bgrx }
+    let byteOrder = image.bitmapInfo.intersection(.byteOrderMask)
+    let layout: PixelLayout
+    switch (image.alphaInfo, byteOrder) {
+    case (.premultipliedLast, .byteOrder32Big), (.premultipliedLast, []):
+      layout = .rgba
+    case (.noneSkipLast, .byteOrder32Big), (.noneSkipLast, []):
+      layout = .rgbx
+    case (.premultipliedFirst, .byteOrder32Little):
+      layout = .bgra
+    case (.noneSkipFirst, .byteOrder32Little):
+      layout = .bgrx
+    default:
+      return nil
+    }
+
+    let x0 = Int(pixelRect.minX)
+    let y0 = Int(pixelRect.minY)
+    let width = Int(pixelRect.width)
+    let height = Int(pixelRect.height)
+    guard x0 >= 0, y0 >= 0, width > 0, height > 0,
+          x0 + width <= image.width, y0 + height <= image.height else { return nil }
+
+    guard let cfData = image.dataProvider?.data,
+          let base = CFDataGetBytePtr(cfData) else { return nil }
+    let bytesPerRow = image.bytesPerRow
+    guard (y0 + height - 1) * bytesPerRow + (x0 + width) * 4 <= CFDataGetLength(cfData) else { return nil }
+
+    @inline(__always)
+    func readPixel(x: Int, y: Int) -> RGBAPixel {
+      let off = y * bytesPerRow + x * 4
+      switch layout {
+      case .rgba:
+        return RGBAPixel(r: base[off], g: base[off + 1], b: base[off + 2], a: base[off + 3])
+      case .rgbx:
+        return RGBAPixel(r: base[off], g: base[off + 1], b: base[off + 2], a: 255)
+      case .bgra:
+        return RGBAPixel(r: base[off + 2], g: base[off + 1], b: base[off], a: base[off + 3])
+      case .bgrx:
+        return RGBAPixel(r: base[off + 2], g: base[off + 1], b: base[off], a: 255)
+      }
+    }
+
+    var topPixels = [RGBAPixel]()
+    topPixels.reserveCapacity(width)
+    var bottomPixels = [RGBAPixel]()
+    bottomPixels.reserveCapacity(width)
+    let bottomY = y0 + height - 1
+    for dx in 0 ..< width {
+      topPixels.append(readPixel(x: x0 + dx, y: y0))
+      bottomPixels.append(readPixel(x: x0 + dx, y: bottomY))
+    }
+
+    var leftPixels = [RGBAPixel]()
+    leftPixels.reserveCapacity(height)
+    var rightPixels = [RGBAPixel]()
+    rightPixels.reserveCapacity(height)
+    let rightX = x0 + width - 1
+    for dy in 0 ..< height {
+      leftPixels.append(readPixel(x: x0, y: y0 + dy))
+      rightPixels.append(readPixel(x: rightX, y: y0 + dy))
+    }
+
+    return BorderStrips(
+      top: RGBABitmap(width: width, height: 1, pixels: topPixels),
+      bottom: RGBABitmap(width: width, height: 1, pixels: bottomPixels),
+      left: RGBABitmap(width: 1, height: height, pixels: leftPixels),
+      right: RGBABitmap(width: 1, height: height, pixels: rightPixels)
+    )
+  }
+
+  private static func dominantEdgeColor(_ strips: BorderStrips) -> RGBAPixel? {
+    var buckets: [UInt32: (count: Int, sum: (Int, Int, Int, Int))] = [:]
+    func add(_ pixel: RGBAPixel) {
+      let key = UInt32(pixel.r >> 3) << 15 | UInt32(pixel.g >> 3) << 10 | UInt32(pixel.b >> 3) << 5 | UInt32(pixel.a >> 3)
+      var entry = buckets[key] ?? (0, (0, 0, 0, 0))
+      entry.count += 1
+      entry.sum = (entry.sum.0 + Int(pixel.r), entry.sum.1 + Int(pixel.g), entry.sum.2 + Int(pixel.b), entry.sum.3 + Int(pixel.a))
+      buckets[key] = entry
+    }
+    let width = min(strips.top.width, strips.bottom.width)
+    let height = min(strips.left.height, strips.right.height)
+    for x in 0 ..< width {
+      add(strips.top.pixel(x, 0))
+      add(strips.bottom.pixel(x, 0))
+    }
+    for y in 1 ..< max(height - 1, 1) {
+      add(strips.left.pixel(0, y))
+      add(strips.right.pixel(0, y))
+    }
+    guard let best = buckets.values.max(by: { $0.count < $1.count }), best.count > 0 else { return nil }
+    return RGBAPixel(
+      r: UInt8(best.sum.0 / best.count),
+      g: UInt8(best.sum.1 / best.count),
+      b: UInt8(best.sum.2 / best.count),
+      a: UInt8(best.sum.3 / best.count)
+    )
+  }
+
+  private static func edgesAreSolid(_ strips: BorderStrips, matching edge: RGBAPixel) -> Bool {
+    func stripMatchesHorizontal(_ strip: RGBABitmap) -> Bool {
+      var agreeing = 0
+      for x in 0 ..< strip.width where strip.pixel(x, 0).isClose(to: edge, tolerance: colorTolerance) {
+        agreeing += 1
+      }
+      return Double(agreeing) / Double(strip.width) >= minimumEdgeAgreement
+    }
+    func stripMatchesVertical(_ strip: RGBABitmap) -> Bool {
+      var agreeing = 0
+      for y in 0 ..< strip.height where strip.pixel(0, y).isClose(to: edge, tolerance: colorTolerance) {
+        agreeing += 1
+      }
+      return Double(agreeing) / Double(strip.height) >= minimumEdgeAgreement
+    }
+    return stripMatchesHorizontal(strips.top)
+      && stripMatchesHorizontal(strips.bottom)
+      && stripMatchesVertical(strips.left)
+      && stripMatchesVertical(strips.right)
+  }
+
   /// 第一步找底色，第二步从四边向内扫到第一行（列）非底色像素。
   static func analyze(_ bitmap: RGBABitmap) -> Analysis? {
     let width = bitmap.width
     let height = bitmap.height
-    guard let edge = dominantEdgeColor(bitmap) else { return nil }
+    guard let edge = dominantEdgeColor(bitmap), edge.a >= 250 else { return nil }
 
     func matches(_ x: Int, _ y: Int) -> Bool {
       bitmap.pixel(x, y).isClose(to: edge, tolerance: colorTolerance)
     }
 
     // 四条边都必须是纯色，否则内容贴边，没有可平衡的留白。
-    let sides: [[(Int, Int)]] = [
-      (0 ..< width).map { ($0, 0) },
-      (0 ..< width).map { ($0, height - 1) },
-      (0 ..< height).map { (0, $0) },
-      (0 ..< height).map { (width - 1, $0) },
-    ]
-    for side in sides {
-      let agreeing = side.reduce(0) { $0 + (matches($1.0, $1.1) ? 1 : 0) }
-      guard Double(agreeing) / Double(side.count) >= minimumEdgeAgreement else { return nil }
+    var topAgree = 0
+    var bottomAgree = 0
+    for x in 0 ..< width {
+      if matches(x, 0) { topAgree += 1 }
+      if matches(x, height - 1) { bottomAgree += 1 }
+    }
+    guard Double(topAgree) / Double(width) >= minimumEdgeAgreement,
+          Double(bottomAgree) / Double(width) >= minimumEdgeAgreement else { return nil }
+
+    var leftAgree = 0
+    var rightAgree = 0
+    for y in 0 ..< height {
+      if matches(0, y) { leftAgree += 1 }
+      if matches(width - 1, y) { rightAgree += 1 }
+    }
+    guard Double(leftAgree) / Double(height) >= minimumEdgeAgreement,
+          Double(rightAgree) / Double(height) >= minimumEdgeAgreement else { return nil }
+
+    guard let bounds = scanContentBounds(in: bitmap, edge: edge) else { return nil }
+    return Analysis(
+      edgeColor: edge.unpremultiplied,
+      left: bounds.left,
+      right: bounds.right,
+      top: bounds.top,
+      bottom: bounds.bottom
+    )
+  }
+
+  private static func scanContentBounds(in bitmap: RGBABitmap, edge: RGBAPixel) -> ContentBounds? {
+    let width = bitmap.width
+    let height = bitmap.height
+
+    @inline(__always)
+    func matches(_ x: Int, _ y: Int) -> Bool {
+      bitmap.pixel(x, y).isClose(to: edge, tolerance: colorTolerance)
     }
 
     // 一行（列）里少量杂点不算内容：上限为边长的 0.25%，至少 2 个。
@@ -211,13 +433,7 @@ nonisolated enum AnnotateContentBalancer {
     var right = 0
     while right < width - left, columnIsEmpty(width - 1 - right) { right += 1 }
 
-    return Analysis(
-      edgeColor: edge.unpremultiplied,
-      left: left,
-      right: right,
-      top: top,
-      bottom: bottom
-    )
+    return ContentBounds(left: left, right: right, top: top, bottom: bottom)
   }
 
   /// 四边像素按 5 位量化分桶，取最多的一桶的平均色。
@@ -293,10 +509,20 @@ nonisolated struct RGBABitmap {
   let height: Int
   private let bytes: [UInt8]
 
-  init?(image: CGImage) {
-    let width = image.width
-    let height = image.height
-    guard width > 0, height > 0 else { return nil }
+  init?(image: CGImage, maxLongEdge: Int? = nil) {
+    let sourceWidth = image.width
+    let sourceHeight = image.height
+    guard sourceWidth > 0, sourceHeight > 0 else { return nil }
+    let width: Int
+    let height: Int
+    if let maxLongEdge, max(sourceWidth, sourceHeight) > maxLongEdge {
+      let scale = CGFloat(maxLongEdge) / CGFloat(max(sourceWidth, sourceHeight))
+      width = max(1, Int((CGFloat(sourceWidth) * scale).rounded()))
+      height = max(1, Int((CGFloat(sourceHeight) * scale).rounded()))
+    } else {
+      width = sourceWidth
+      height = sourceHeight
+    }
     var bytes = [UInt8](repeating: 0, count: width * height * 4)
     let drew: Bool = bytes.withUnsafeMutableBytes { buffer in
       guard let context = CGContext(
@@ -308,6 +534,9 @@ nonisolated struct RGBABitmap {
         space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
       ) else { return false }
+      if width != sourceWidth || height != sourceHeight {
+        context.interpolationQuality = .low
+      }
       context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
       return true
     }

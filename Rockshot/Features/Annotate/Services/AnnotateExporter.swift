@@ -424,11 +424,36 @@ final class AnnotateExporter {
     }
 
     let fullRect = CGRect(origin: .zero, size: totalSize)
+    let framedOrigin = destinationOrigin(
+      imageSize: framedSize,
+      totalSize: totalSize,
+      alignment: effects.imageAlignment
+    )
+    let destOrigin = CGPoint(
+      x: framedOrigin.x + frameOutsets.leading,
+      y: framedOrigin.y + frameOutsets.bottom
+    )
+    let imageRect = CGRect(origin: destOrigin, size: effectiveBounds.size)
+
     switch effects.backgroundStyle {
     case .none:
       break
     case .gradient(let preset):
-      AnnotateBackdropRenderer.draw(backdropSpec ?? preset.spec, in: context, rect: fullRect)
+      let exclusion = backdropOpaqueExclusionRect(
+        imageRect: imageRect,
+        effectiveBounds: effectiveBounds,
+        sourceLogicalSize: logicalSize,
+        sourceCGImage: sourceCGImage,
+        cornerRadius: effects.cornerRadius,
+        fill: balance?.fill,
+        isCombineMode: false
+      )
+      AnnotateBackdropRenderer.draw(
+        backdropSpec ?? preset.spec,
+        in: context,
+        rect: fullRect,
+        opaqueExclusionRect: exclusion
+      )
     case .solidColor(let color):
       context.setFillColor(NSColor(color).cgColor)
       context.fill(fullRect)
@@ -452,17 +477,6 @@ final class AnnotateExporter {
         drawBlurredBackgroundTint(effect: effects.blurredBackgroundEffect, in: context, rect: fullRect)
       }
     }
-
-    let framedOrigin = destinationOrigin(
-      imageSize: framedSize,
-      totalSize: totalSize,
-      alignment: effects.imageAlignment
-    )
-    let destOrigin = CGPoint(
-      x: framedOrigin.x + frameOutsets.leading,
-      y: framedOrigin.y + frameOutsets.bottom
-    )
-    let imageRect = CGRect(origin: destOrigin, size: effectiveBounds.size)
 
     drawScreenshotPlate(
       imageRect: imageRect,
@@ -587,8 +601,6 @@ final class AnnotateExporter {
         )
       )
     }
-    drawBackground(effects: effects, backdropSpec: backdropSpec, in: context, size: totalSize)
-
     let framedOrigin = destinationOrigin(
       imageSize: framedSize,
       totalSize: totalSize,
@@ -599,6 +611,27 @@ final class AnnotateExporter {
       y: framedOrigin.y + frameOutsets.bottom
     )
     let imageRect = CGRect(origin: destinationOrigin, size: effectiveBounds.size)
+    let opaqueExclusion: CGRect?
+    if case .gradient = effects.backgroundStyle {
+      opaqueExclusion = backdropOpaqueExclusionRect(
+        imageRect: imageRect,
+        effectiveBounds: effectiveBounds,
+        sourceLogicalSize: sourceImage.size,
+        sourceCGImage: sourceCGImage,
+        cornerRadius: effects.cornerRadius,
+        fill: balance?.fill,
+        isCombineMode: false
+      )
+    } else {
+      opaqueExclusion = nil
+    }
+    drawBackground(
+      effects: effects,
+      backdropSpec: backdropSpec,
+      in: context,
+      size: totalSize,
+      opaqueExclusionRect: opaqueExclusion
+    )
 
     drawScreenshotPlate(
       imageRect: imageRect,
@@ -737,9 +770,6 @@ final class AnnotateExporter {
     // Rounded backdrop frame: everything after this stays inside it.
     AnnotateOuterCorner.clip(context, size: totalSize, radius: snapshot.outerCornerRadius)
 
-    // Draw background
-    drawBackground(snapshot: snapshot, in: context, size: totalSize)
-
     // Calculate framed window position based on alignment, then inset to the screenshot rect.
     let totalExtraWidth = totalSize.width - framedSize.width
     let totalExtraHeight = totalSize.height - framedSize.height
@@ -786,6 +816,28 @@ final class AnnotateExporter {
       y: destY,
       width: effectiveBounds.width,
       height: effectiveBounds.height
+    )
+
+    // Draw background (skipping proven-opaque screenshot interior for gradient backdrops)
+    let opaqueExclusion: CGRect?
+    if case .gradient = snapshot.backgroundStyle {
+      opaqueExclusion = backdropOpaqueExclusionRect(
+        imageRect: imageRect,
+        effectiveBounds: effectiveBounds,
+        sourceLogicalSize: sourceImage.size,
+        sourceCGImage: bestCGImage(from: sourceImage),
+        cornerRadius: snapshot.cornerRadius,
+        fill: snapshot.canvasFill,
+        isCombineMode: snapshot.isCombineMode
+      )
+    } else {
+      opaqueExclusion = nil
+    }
+    drawBackground(
+      snapshot: snapshot,
+      in: context,
+      size: totalSize,
+      opaqueExclusionRect: opaqueExclusion
     )
     // Combine mode keeps the rounded clip through the annotation pass (stitched layers
     // are annotations), so it clips here and resets after annotations.
@@ -1052,17 +1104,27 @@ final class AnnotateExporter {
       transform: nil
     )
 
+    let scaledBlur = AnnotateCanvasDefaults.shadowRadius * avgScale
+    // Cast the shadow from an off-canvas silhouette so the 1/4-resolution buffer contains
+    // ONLY soft shadow pixels (alpha <= opacity) and ZERO solid black (alpha = 1) pixels.
+    // Otherwise 4x high-quality upscaling bleeds the solid-black caster 2-4px outside the
+    // vector even-odd clip, producing a sharp dark border even at tiny shadowIntensity.
+    let offCanvasShift = CGFloat(bufWidth) + ceil(scaledBlur * 4) + 64
+
+    shadowContext.saveGState()
     shadowContext.setShadow(
       offset: CGSize(
-        width: AnnotateCanvasDefaults.shadowOffsetX * sx,
+        width: AnnotateCanvasDefaults.shadowOffsetX * sx + offCanvasShift,
         height: -AnnotateCanvasDefaults.shadowOffsetY * sy
       ),
-      blur: AnnotateCanvasDefaults.shadowRadius * avgScale,
+      blur: scaledBlur,
       color: CGColor(gray: 0, alpha: opacity)
     )
+    shadowContext.translateBy(x: -offCanvasShift, y: 0)
     shadowContext.addPath(scaledSilhouette)
     shadowContext.setFillColor(CGColor(gray: 0, alpha: 1))
     shadowContext.fillPath()
+    shadowContext.restoreGState()
     return shadowContext.makeImage()
   }
 
@@ -1170,9 +1232,66 @@ final class AnnotateExporter {
     annotation.translatedBy(dx: padding, dy: padding)
   }
 
+  /// Compute an inner rect of `imageRect` guaranteed to be 100% overwritten by opaque
+  /// screenshot pixels (or an opaque balance fill), so `AnnotateBackdropRenderer.draw` can
+  /// skip resampling & grain blending underneath the screenshot.
+  nonisolated private static func backdropOpaqueExclusionRect(
+    imageRect: CGRect,
+    effectiveBounds: CGRect,
+    sourceLogicalSize: CGSize,
+    sourceCGImage: CGImage?,
+    cornerRadius: CGFloat,
+    fill: RGBAColor?,
+    isCombineMode: Bool
+  ) -> CGRect? {
+    guard !isCombineMode else { return nil }
+    let baseInset = ceil(max(cornerRadius, 0)) + 2
+
+    if let fill, fill.alpha >= 1.0 {
+      let inner = imageRect.insetBy(dx: baseInset, dy: baseInset)
+      return (inner.width >= 32 && inner.height >= 32) ? inner : nil
+    }
+
+    guard let sourceCGImage else { return nil }
+    let sourceBounds = CGRect(origin: .zero, size: sourceLogicalSize)
+    guard sourceBounds.insetBy(dx: -0.5, dy: -0.5).contains(effectiveBounds) else { return nil }
+
+    if !ImageEncoderSupport.hasAlphaChannel(sourceCGImage) {
+      let inner = imageRect.insetBy(dx: baseInset, dy: baseInset)
+      return (inner.width >= 32 && inner.height >= 32) ? inner : nil
+    }
+
+    // Source carries an alpha channel (e.g. macOS window capture with rounded corners or a
+    // transparent cutout). Inset past typical window corner radii and verify exact opacity.
+    let inset = max(baseInset, 24)
+    let inner = imageRect.insetBy(dx: inset, dy: inset)
+    guard inner.width >= 32, inner.height >= 32 else { return nil }
+
+    let sourceInner = CGRect(
+      x: effectiveBounds.minX + (inner.minX - imageRect.minX),
+      y: effectiveBounds.minY + (inner.minY - imageRect.minY),
+      width: inner.width,
+      height: inner.height
+    )
+    guard let pixelRect = sourcePixelCropRect(
+      for: sourceInner,
+      imageSize: sourceLogicalSize,
+      pixelSize: CGSize(width: sourceCGImage.width, height: sourceCGImage.height)
+    ),
+    ImageEncoderSupport.isPixelRectOpaque(sourceCGImage, pixelRect: pixelRect) else {
+      return nil
+    }
+    return inner
+  }
+
   /// Snapshot-based background draw. The wallpaper/blurred image arrives pre-resolved
   /// (main-bound sandbox access + CI blur happen when the snapshot is built).
-  nonisolated private static func drawBackground(snapshot: AnnotateRenderSnapshot, in context: CGContext, size: NSSize) {
+  nonisolated private static func drawBackground(
+    snapshot: AnnotateRenderSnapshot,
+    in context: CGContext,
+    size: NSSize,
+    opaqueExclusionRect: CGRect? = nil
+  ) {
     let rect = CGRect(origin: .zero, size: size)
 
     switch snapshot.backgroundStyle {
@@ -1180,7 +1299,12 @@ final class AnnotateExporter {
       break
 
     case .gradient(let preset):
-      AnnotateBackdropRenderer.draw(snapshot.backdropSpec ?? preset.spec, in: context, rect: rect)
+      AnnotateBackdropRenderer.draw(
+        snapshot.backdropSpec ?? preset.spec,
+        in: context,
+        rect: rect,
+        opaqueExclusionRect: opaqueExclusionRect
+      )
 
     case .solidColor(let color):
       context.setFillColor(NSColor(color).cgColor)
@@ -1215,7 +1339,8 @@ final class AnnotateExporter {
     effects: AnnotationCanvasEffects,
     backdropSpec: BackdropSpec?,
     in context: CGContext,
-    size: NSSize
+    size: NSSize,
+    opaqueExclusionRect: CGRect? = nil
   ) {
     let rect = CGRect(origin: .zero, size: size)
 
@@ -1224,7 +1349,12 @@ final class AnnotateExporter {
       break
 
     case .gradient(let preset):
-      AnnotateBackdropRenderer.draw(backdropSpec ?? preset.spec, in: context, rect: rect)
+      AnnotateBackdropRenderer.draw(
+        backdropSpec ?? preset.spec,
+        in: context,
+        rect: rect,
+        opaqueExclusionRect: opaqueExclusionRect
+      )
 
     case .solidColor(let color):
       context.setFillColor(NSColor(color).cgColor)

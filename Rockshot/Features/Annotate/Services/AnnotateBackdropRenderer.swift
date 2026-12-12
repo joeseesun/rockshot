@@ -4,9 +4,9 @@
 //
 /**
  * [INPUT]: 依赖 Models/AnnotateBackdrop.swift 的 BackdropSpec；依赖 AnnotateBackdropFlowField 的丝绸色场；依赖 CoreGraphics。
- * [OUTPUT]: 提供 AnnotateBackdropRenderer.draw(_:in:rect:) 与 image(_:pixelSize:)。
- * [POS]: 背景的唯一画家。导出直接调用 draw 画进位图上下文；预览、侧栏色块、
- *        Mockup 与视频合成调用 image 拿缓存位图。两条路径执行同一段代码，像素一致。
+ * [OUTPUT]: 提供 AnnotateBackdropRenderer.draw(_:in:rect:opaqueExclusionRect:) 与 image(_:pixelSize:)，以及预览/平滑层双 LRU 缓存管理。
+ * [POS]: 背景的唯一画家。导出直接调用 draw 画进位图上下文（支持不透明截图内区 4 条边带裁切与 1024px 平滑层缓存）；
+ *        预览、侧栏色块、Mockup 与视频合成调用 image 拿缓存位图。两条路径执行同一段代码，像素一致。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -24,7 +24,14 @@ nonisolated enum AnnotateBackdropRenderer {
   private static let smoothBackdropMaxLongEdge: CGFloat = 1024
 
   /// 把规格画进 `rect`。上下文按 y 轴向上处理（位图上下文的默认方向）。
-  static func draw(_ spec: BackdropSpec, in context: CGContext, rect: CGRect) {
+  /// 当调用方已知 `opaqueExclusionRect` 区域随后会被完全不透明截图覆盖时，仅绘制其外围 4 条矩形边带，
+  /// 保持可见像素与颗粒相位完全一致，同时跳过中心 85%–95% 像素的重采样与 `.overlay` 颗粒混合。
+  static func draw(
+    _ spec: BackdropSpec,
+    in context: CGContext,
+    rect: CGRect,
+    opaqueExclusionRect: CGRect? = nil
+  ) {
     guard rect.width > 0, rect.height > 0 else { return }
     let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
@@ -37,13 +44,50 @@ nonisolated enum AnnotateBackdropRenderer {
     let pixelHeight = rect.height * deviceScaleY
     let longEdge = max(pixelWidth, pixelHeight)
 
-    if longEdge > smoothBackdropMaxLongEdge,
-       let smoothImage = renderSmoothLayers(
-         spec,
-         pixelWidth: pixelWidth,
-         pixelHeight: pixelHeight,
-         colorSpace: colorSpace
-       ) {
+    let smoothImage: CGImage? = longEdge > smoothBackdropMaxLongEdge
+      ? renderSmoothLayers(
+        spec,
+        pixelWidth: pixelWidth,
+        pixelHeight: pixelHeight,
+        colorSpace: colorSpace
+      )
+      : nil
+
+    let strips = outerStrips(of: rect, excluding: opaqueExclusionRect)
+    if let strips {
+      for strip in strips {
+        context.saveGState()
+        context.clip(to: strip)
+        drawSmoothAndGrain(
+          spec,
+          smoothImage: smoothImage,
+          in: context,
+          rect: rect,
+          colorSpace: colorSpace
+        )
+        context.restoreGState()
+      }
+    } else {
+      drawSmoothAndGrain(
+        spec,
+        smoothImage: smoothImage,
+        in: context,
+        rect: rect,
+        colorSpace: colorSpace
+      )
+    }
+
+    context.restoreGState()
+  }
+
+  private static func drawSmoothAndGrain(
+    _ spec: BackdropSpec,
+    smoothImage: CGImage?,
+    in context: CGContext,
+    rect: CGRect,
+    colorSpace: CGColorSpace
+  ) {
+    if let smoothImage {
       context.saveGState()
       context.interpolationQuality = .high
       context.draw(smoothImage, in: rect)
@@ -55,7 +99,38 @@ nonisolated enum AnnotateBackdropRenderer {
     if spec.grain > 0 {
       drawGrain(strength: spec.grain, in: context, rect: rect)
     }
-    context.restoreGState()
+  }
+
+  /// 将 `rect` 减去严格位于其内部的 `exclusion`，拆为最多 4 条互不重叠的矩形边带。
+  /// 使用 4 条独立矩形 clip（而非 even-odd 路径）让 CoreGraphics 跳过中心区域缩放与噪点合成。
+  private static func outerStrips(of rect: CGRect, excluding exclusion: CGRect?) -> [CGRect]? {
+    guard let raw = exclusion else { return nil }
+    let inner = raw.intersection(rect)
+    guard !inner.isNull, !inner.isEmpty,
+          inner.width >= 32, inner.height >= 32,
+          inner.width * inner.height >= rect.width * rect.height * 0.15 else {
+      return nil
+    }
+
+    var strips: [CGRect] = []
+    strips.reserveCapacity(4)
+    let bottomHeight = inner.minY - rect.minY
+    if bottomHeight > 0 {
+      strips.append(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: bottomHeight))
+    }
+    let topHeight = rect.maxY - inner.maxY
+    if topHeight > 0 {
+      strips.append(CGRect(x: rect.minX, y: inner.maxY, width: rect.width, height: topHeight))
+    }
+    let leftWidth = inner.minX - rect.minX
+    if leftWidth > 0 {
+      strips.append(CGRect(x: rect.minX, y: inner.minY, width: leftWidth, height: inner.height))
+    }
+    let rightWidth = rect.maxX - inner.maxX
+    if rightWidth > 0 {
+      strips.append(CGRect(x: inner.maxX, y: inner.minY, width: rightWidth, height: inner.height))
+    }
+    return strips
   }
 
   private static func drawSmoothLayersDirectly(
@@ -83,8 +158,24 @@ nonisolated enum AnnotateBackdropRenderer {
     colorSpace: CGColorSpace
   ) -> CGImage? {
     let scale = smoothBackdropMaxLongEdge / max(pixelWidth, pixelHeight)
-    let width = max(1, Int((pixelWidth * scale).rounded()))
-    let height = max(1, Int((pixelHeight * scale).rounded()))
+    let rawWidth = max(1, Int((pixelWidth * scale).rounded()))
+    let rawHeight = max(1, Int((pixelHeight * scale).rounded()))
+    // 将短边按 8px 量化以提高不同窗口尺寸间的缓存命中率（低频平滑渐变视觉误差 <0.4%）。
+    let width: Int
+    let height: Int
+    if rawWidth >= rawHeight {
+      width = rawWidth
+      height = max(8, ((rawHeight + 4) / 8) * 8)
+    } else {
+      width = max(8, ((rawWidth + 4) / 8) * 8)
+      height = rawHeight
+    }
+
+    let key = CacheKey(spec: spec, width: width, height: height)
+    if let cached = lookupCachedImage(for: key, in: smoothCache) {
+      return cached
+    }
+
     guard let offscreen = CGContext(
       data: nil,
       width: width,
@@ -100,7 +191,15 @@ nonisolated enum AnnotateBackdropRenderer {
       rect: CGRect(x: 0, y: 0, width: width, height: height),
       colorSpace: colorSpace
     )
-    return offscreen.makeImage()
+    guard let rendered = offscreen.makeImage() else { return nil }
+    storeCachedImage(
+      rendered,
+      for: key,
+      in: smoothCache,
+      maxBytes: maxSmoothCacheBytes,
+      limit: smoothCacheLimit
+    )
+    return rendered
   }
 
   private static func drawBase(
@@ -279,20 +378,54 @@ nonisolated enum AnnotateBackdropRenderer {
   private static let cacheLimit = 72
   private static let cache = CacheBox()
 
+  /// 1024px 平滑渐变底图缓存总字节上限（24 MB）与条数上限（16 条），重复截图直接命中，随内存压力一并清理。
+  static let maxSmoothCacheBytes = 24 * 1024 * 1024
+  private static let smoothCacheLimit = 16
+  private static let smoothCache = CacheBox()
+
+  private static func lookupCachedImage(for key: CacheKey, in box: CacheBox) -> CGImage? {
+    box.lock.lock()
+    let cached = box.images[key]
+    if cached != nil, let idx = box.order.firstIndex(of: key) {
+      box.order.remove(at: idx)
+      box.order.append(key)
+    }
+    box.lock.unlock()
+    return cached
+  }
+
+  private static func storeCachedImage(
+    _ image: CGImage,
+    for key: CacheKey,
+    in box: CacheBox,
+    maxBytes: Int,
+    limit: Int
+  ) {
+    let cost = key.estimatedBytes
+    guard cost <= maxBytes / 2 else { return }
+    box.lock.lock()
+    if box.images[key] != nil, let idx = box.order.firstIndex(of: key) {
+      box.order.remove(at: idx)
+    } else {
+      box.totalBytes += cost
+    }
+    box.images[key] = image
+    box.order.append(key)
+    while (box.totalBytes > maxBytes || box.order.count > limit), !box.order.isEmpty {
+      let evicted = box.order.removeFirst()
+      if box.images.removeValue(forKey: evicted) != nil {
+        box.totalBytes = max(0, box.totalBytes - evicted.estimatedBytes)
+      }
+    }
+    box.lock.unlock()
+  }
+
   /// 仅查内存缓存，不触发渲染。供 SwiftUI 首帧零阻塞直出使用。
   static func cachedImage(_ spec: BackdropSpec, pixelSize: CGSize) -> CGImage? {
     let width = max(1, Int(pixelSize.width.rounded()))
     let height = max(1, Int(pixelSize.height.rounded()))
     let key = CacheKey(spec: spec, width: width, height: height)
-
-    cache.lock.lock()
-    let cached = cache.images[key]
-    if cached != nil, let idx = cache.order.firstIndex(of: key) {
-      cache.order.remove(at: idx)
-      cache.order.append(key)
-    }
-    cache.lock.unlock()
-    return cached
+    return lookupCachedImage(for: key, in: cache)
   }
 
   /// 渲染到指定像素尺寸的位图，结果按规格与尺寸缓存（受 48 MB 字节预算与 LRU 约束）。
@@ -301,16 +434,9 @@ nonisolated enum AnnotateBackdropRenderer {
     let height = max(1, Int(pixelSize.height.rounded()))
     let key = CacheKey(spec: spec, width: width, height: height)
 
-    cache.lock.lock()
-    if let cached = cache.images[key] {
-      if let idx = cache.order.firstIndex(of: key) {
-        cache.order.remove(at: idx)
-        cache.order.append(key)
-      }
-      cache.lock.unlock()
+    if let cached = lookupCachedImage(for: key, in: cache) {
       return cached
     }
-    cache.lock.unlock()
 
     guard let context = CGContext(
       data: nil,
@@ -324,33 +450,22 @@ nonisolated enum AnnotateBackdropRenderer {
     draw(spec, in: context, rect: CGRect(x: 0, y: 0, width: width, height: height))
     guard let image = context.makeImage() else { return nil }
 
-    let cost = key.estimatedBytes
-    // Oversized one-off export bitmaps (> 50% of budget) bypass the preview cache.
-    if cost <= maxCacheBytes / 2 {
-      cache.lock.lock()
-      if cache.images[key] != nil, let idx = cache.order.firstIndex(of: key) {
-        cache.order.remove(at: idx)
-      } else {
-        cache.totalBytes += cost
-      }
-      cache.images[key] = image
-      cache.order.append(key)
-      while (cache.totalBytes > maxCacheBytes || cache.order.count > cacheLimit), !cache.order.isEmpty {
-        let evicted = cache.order.removeFirst()
-        if cache.images.removeValue(forKey: evicted) != nil {
-          cache.totalBytes = max(0, cache.totalBytes - evicted.estimatedBytes)
-        }
-      }
-      cache.lock.unlock()
-    }
+    storeCachedImage(image, for: key, in: cache, maxBytes: maxCacheBytes, limit: cacheLimit)
     return image
   }
 
-  /// 当前缓存估算占用字节数（供测试与内存诊断使用）。
+  /// 当前预览缓存估算占用字节数（供测试与内存诊断使用）。
   static var currentCacheBytes: Int {
     cache.lock.lock()
     defer { cache.lock.unlock() }
     return cache.totalBytes
+  }
+
+  /// 当前 1024px 平滑层缓存估算占用字节数（供测试与内存诊断使用）。
+  static var currentSmoothCacheBytes: Int {
+    smoothCache.lock.lock()
+    defer { smoothCache.lock.unlock() }
+    return smoothCache.totalBytes
   }
 
   /// 清除所有缓存的渲染位图（内存压力或应用长驻空闲时调用）。
@@ -360,6 +475,12 @@ nonisolated enum AnnotateBackdropRenderer {
     cache.order.removeAll()
     cache.totalBytes = 0
     cache.lock.unlock()
+
+    smoothCache.lock.lock()
+    smoothCache.images.removeAll()
+    smoothCache.order.removeAll()
+    smoothCache.totalBytes = 0
+    smoothCache.lock.unlock()
   }
 
   /// 预览用尺寸：按 24pt 取整并限制最长边，避免拖动滑杆时逐帧重画。

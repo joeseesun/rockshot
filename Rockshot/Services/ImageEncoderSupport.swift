@@ -127,8 +127,74 @@ nonisolated enum ImageEncoderSupport {
     return context.makeImage() ?? image
   }
 
+  /// Exact pixel-level opacity check over `pixelRect` (top-left pixel coordinates) without
+  /// rasterizing a copy. Returns `true` only when every pixel in `pixelRect` is proven `alpha == 255`;
+  /// returns `false` conservatively for unsupported pixel layouts or any pixel with `alpha < 255`.
+  static func isPixelRectOpaque(_ image: CGImage, pixelRect: CGRect) -> Bool {
+    guard image.width > 0, image.height > 0 else { return false }
+    if !hasAlphaChannel(image) {
+      return true
+    }
+    guard image.bitsPerComponent == 8, image.bitsPerPixel == 32 else {
+      return false
+    }
+
+    let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+    let clamped = pixelRect.integral.intersection(bounds)
+    guard !clamped.isNull, !clamped.isEmpty else { return false }
+
+    let x0 = Int(clamped.minX)
+    let y0 = Int(clamped.minY)
+    let x1 = Int(clamped.maxX)
+    let y1 = Int(clamped.maxY)
+    guard x1 > x0, y1 > y0 else { return false }
+
+    let byteOrder = image.bitmapInfo.intersection(.byteOrderMask)
+    let alphaMask: UInt32
+    switch (image.alphaInfo, byteOrder) {
+    case (.premultipliedLast, .byteOrder32Big), (.premultipliedLast, []),
+         (.last, .byteOrder32Big), (.last, []),
+         (.premultipliedFirst, .byteOrder32Little), (.first, .byteOrder32Little):
+      alphaMask = UInt32(bigEndian: 0x0000_00FF)
+    case (.premultipliedFirst, .byteOrder32Big), (.premultipliedFirst, []),
+         (.first, .byteOrder32Big), (.first, []),
+         (.premultipliedLast, .byteOrder32Little), (.last, .byteOrder32Little):
+      alphaMask = UInt32(bigEndian: 0xFF00_0000)
+    default:
+      return false
+    }
+
+    guard let cfData = image.dataProvider?.data,
+          let ptr = CFDataGetBytePtr(cfData) else { return false }
+    let byteLength = CFDataGetLength(cfData)
+    let bytesPerRow = image.bytesPerRow
+    guard bytesPerRow % 4 == 0, y1 * bytesPerRow <= byteLength else { return false }
+
+    let span = x1 - x0
+    let alignedEnd = x0 + (span & ~3)
+    for y in y0..<y1 {
+      let row = UnsafeRawPointer(ptr.advanced(by: y * bytesPerRow)).assumingMemoryBound(to: UInt32.self)
+      var acc: UInt32 = alphaMask
+      var x = x0
+      while x < alignedEnd {
+        acc &= row[x] & row[x + 1] & row[x + 2] & row[x + 3]
+        x += 4
+      }
+      while x < x1 {
+        acc &= row[x]
+        x += 1
+      }
+      if (acc & alphaMask) != alphaMask {
+        return false
+      }
+    }
+    return true
+  }
+
   /// Convert premultiplied RGBA to straight RGBA and fill fully transparent pixels' hidden
   /// RGB channels with white (255, 255, 255, 0) instead of black (0, 0, 0, 0).
+  /// Fully opaque rows (`alpha == 255` across all pixels) skip both unpremultiplication and
+  /// hidden-RGB rewriting; fully opaque images return `.noneSkipLast` for faster RGB PNG output.
   static func straightAlphaWithWhiteHiddenRGB(_ image: CGImage) -> CGImage {
     guard hasAlphaChannel(image), image.width > 0, image.height > 0 else {
       return image
@@ -141,6 +207,7 @@ nonisolated enum ImageEncoderSupport {
       ?? CGColorSpace(name: CGColorSpace.sRGB)!
 
     var buffer = Data(count: bytesPerRow * height)
+    var hasAnyNonOpaqueRow = false
     let didConvert = buffer.withUnsafeMutableBytes { raw -> Bool in
       guard let base = raw.baseAddress else { return false }
       guard let context = CGContext(
@@ -157,26 +224,45 @@ nonisolated enum ImageEncoderSupport {
       context.setBlendMode(.copy)
       context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
 
-      var vImageBuffer = vImage_Buffer(
-        data: base,
-        height: vImagePixelCount(height),
-        width: vImagePixelCount(width),
-        rowBytes: bytesPerRow
-      )
-      guard vImageUnpremultiplyData_RGBA8888(&vImageBuffer, &vImageBuffer, vImage_Flags(kvImageNoFlags)) == kvImageNoError else {
-        return false
-      }
+      let words = base.assumingMemoryBound(to: UInt32.self)
+      let alphaMask = UInt32(bigEndian: 0x0000_00FF)
+      let whiteTransparentPixel = UInt32(bigEndian: 0xFFFF_FF00)
+      let alignedWidth = width & ~3
 
-      let pixels = base.assumingMemoryBound(to: UInt8.self)
-      let byteCount = bytesPerRow * height
-      var index = 0
-      while index < byteCount {
-        if pixels[index + 3] == 0 {
-          pixels[index] = 255
-          pixels[index + 1] = 255
-          pixels[index + 2] = 255
+      for y in 0..<height {
+        let rowPtr = words.advanced(by: y * width)
+        var rowHasTransparency =
+          (rowPtr[0] & alphaMask) != alphaMask || (rowPtr[width - 1] & alphaMask) != alphaMask
+        if !rowHasTransparency {
+          var acc: UInt32 = alphaMask
+          var x = 0
+          while x < alignedWidth {
+            acc &= rowPtr[x] & rowPtr[x + 1] & rowPtr[x + 2] & rowPtr[x + 3]
+            x += 4
+          }
+          while x < width {
+            acc &= rowPtr[x]
+            x += 1
+          }
+          rowHasTransparency = (acc & alphaMask) != alphaMask
         }
-        index += 4
+
+        guard rowHasTransparency else { continue }
+        hasAnyNonOpaqueRow = true
+
+        var rowBuffer = vImage_Buffer(
+          data: UnsafeMutableRawPointer(rowPtr),
+          height: 1,
+          width: vImagePixelCount(width),
+          rowBytes: bytesPerRow
+        )
+        guard vImageUnpremultiplyData_RGBA8888(&rowBuffer, &rowBuffer, vImage_Flags(kvImageNoFlags)) == kvImageNoError else {
+          return false
+        }
+
+        for x in 0..<width where (rowPtr[x] & alphaMask) == 0 {
+          rowPtr[x] = whiteTransparentPixel
+        }
       }
       return true
     }
@@ -184,6 +270,7 @@ nonisolated enum ImageEncoderSupport {
     guard didConvert, let provider = CGDataProvider(data: buffer as CFData) else {
       return image
     }
+    let outputAlphaInfo: CGImageAlphaInfo = hasAnyNonOpaqueRow ? .last : .noneSkipLast
     return CGImage(
       width: width,
       height: height,
@@ -191,7 +278,7 @@ nonisolated enum ImageEncoderSupport {
       bitsPerPixel: 32,
       bytesPerRow: bytesPerRow,
       space: colorSpace,
-      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+      bitmapInfo: CGBitmapInfo(rawValue: outputAlphaInfo.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
       provider: provider,
       decode: nil,
       shouldInterpolate: image.shouldInterpolate,
@@ -250,7 +337,8 @@ nonisolated enum ImageEncoderSupport {
   }
 
   /// Encode a CGImage to PNG. Transparent images use straight alpha with white hidden RGB
-  /// `(255, 255, 255, 0)` plus a white `bKGD` chunk so alpha-stripping receivers flatten to white.
+  /// `(255, 255, 255, 0)` without injecting a white `bKGD` chunk, so transparent-capable
+  /// viewers render rounded corners genuinely transparent instead of painting white wedges.
   static func encodePNG(_ image: CGImage, properties: CFDictionary? = nil) -> Data? {
     let hasAlpha = hasAlphaChannel(image)
     let prepared = hasAlpha ? straightAlphaWithWhiteHiddenRGB(image) : image
@@ -264,7 +352,6 @@ nonisolated enum ImageEncoderSupport {
       return nil
     }
 
-    let rawPNG = data as Data
-    return hasAlpha ? injectingWhiteBackgroundChunk(into: rawPNG) : rawPNG
+    return data as Data
   }
 }

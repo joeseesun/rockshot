@@ -4,8 +4,8 @@
 //
 /**
  * [INPUT]: 依赖 AppKit、Combine、SwiftUI、AnnotateState、AnnotateWindow 与 AnnotateExporter。
- * [OUTPUT]: 提供 AnnotateWindowController、AnnotateDragCompletionAction 与 AnnotateDragRestorePresentation。
- * [POS]: 标注编辑器主窗口生命周期管理层，负责开窗布局、快捷键派发、保存导出与关窗时异步任务清理。
+ * [OUTPUT]: 提供 AnnotateWindowController、AnnotateDragCompletionAction、AnnotateDragRestorePresentation 与 AnnotateSaveClosePolicy。
+ * [POS]: 标注编辑器主窗口生命周期管理层，负责开窗布局、快捷键派发、无修改零重渲染关窗策略、保存导出与关窗时异步任务清理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -35,6 +35,50 @@ enum AnnotateDragCompletionPolicy {
       return .closeAndDismiss
     }
     return .restore(presentation: bringForwardAfterDrag ? .foreground : .background)
+  }
+}
+
+enum AnnotateSaveAction: Equatable {
+  case closeWithoutSaving
+  case saveInPlace
+  case saveAs
+}
+
+enum AnnotateCopyAndCloseAction: Equatable {
+  case copyExistingFileAndClose
+  case renderCopyAndSave
+}
+
+enum AnnotateSaveClosePolicy {
+  /// When the file on disk already matches the editor canvas (e.g. a screenshot whose default
+  /// preset was baked by `ScreenshotPresetAutoApplier` and the user made zero edits), Done/⌘S
+  /// skips redundant 4K re-render, PNG re-encode, disk overwrite, history invalidation, and
+  /// duplicate clipboard copy / OCR.
+  nonisolated static func saveAction(
+    hasSourceURL: Bool,
+    sourceFileExists: Bool,
+    requiresRenderedOutput: Bool,
+    isCombineMode: Bool
+  ) -> AnnotateSaveAction {
+    guard hasSourceURL else { return .saveAs }
+    if !requiresRenderedOutput, !isCombineMode, sourceFileExists {
+      return .closeWithoutSaving
+    }
+    return .saveInPlace
+  }
+
+  /// Copy & Close on an unmodified, already-saved file copies directly from the existing file
+  /// (or cloud URL) without re-rendering or overwriting disk.
+  nonisolated static func copyAndCloseAction(
+    hasSourceURL: Bool,
+    sourceFileExists: Bool,
+    requiresRenderedOutput: Bool,
+    isCombineMode: Bool
+  ) -> AnnotateCopyAndCloseAction {
+    if hasSourceURL, !requiresRenderedOutput, !isCombineMode, sourceFileExists {
+      return .copyExistingFileAndClose
+    }
+    return .renderCopyAndSave
   }
 }
 
@@ -1145,42 +1189,62 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
   private func executeSave() {
     guard state.hasImage else { return }
 
-    if state.sourceURL != nil {
-      if let targetURL = state.sourceURL {
-        guard AnnotateExporter.confirmTransparencyLossIfNeeded(state: state, targetURL: targetURL) else {
-          return
-        }
-      }
-
-      // Render the annotated image once
-      let sourceURL = state.sourceURL
-      let sessionSnapshot = makeSessionSnapshot()
-      let renderedImage = AnnotateExporter.renderFinalImage(state: state)
-
-      // Update QA thumbnail instantly (synchronous, no file I/O)
+    let sourceURL = state.sourceURL
+    let sourceFileExists = sourceURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+    switch AnnotateSaveClosePolicy.saveAction(
+      hasSourceURL: sourceURL != nil,
+      sourceFileExists: sourceFileExists,
+      requiresRenderedOutput: state.requiresRenderedOutputForSharing,
+      isCombineMode: state.isCombineMode
+    ) {
+    case .closeWithoutSaving:
+      DiagnosticLogger.shared.log(
+        .debug,
+        .annotate,
+        "Annotate Done/Save skipped re-render; disk file already up to date",
+        context: ["file": sourceURL?.lastPathComponent ?? ""]
+      )
       state.markAsSaved()
-      saveSessionCache(sessionSnapshot)
-      if let renderedImage = renderedImage, let itemId = quickAccessItemId {
-        QuickAccessManager.shared.updateItemThumbnail(id: itemId, image: renderedImage)
-        QuickAccessManager.shared.markCloudStale(id: itemId)
-      }
-
-      // Close window instantly
-      let capturedState = state
       forceClose()
-
-      // Save to disk in background
-      Task.detached(priority: .userInitiated) {
-        guard await AnnotateExporter.saveToFile(image: renderedImage, state: capturedState),
-              let sourceURL else { return }
-        await Self.persistCommittedSessionOffMain(sessionSnapshot, for: sourceURL)
-        await PostCaptureActionHandler.shared.copyEditedCaptureToClipboardIfEnabled(
-          for: .screenshot,
-          url: sourceURL
-        )
-      }
-    } else {
+      return
+    case .saveAs:
       performSaveAs()
+      return
+    case .saveInPlace:
+      break
+    }
+
+    if let targetURL = sourceURL {
+      guard AnnotateExporter.confirmTransparencyLossIfNeeded(state: state, targetURL: targetURL) else {
+        return
+      }
+    }
+
+    // Render the annotated image once
+    let sessionSnapshot = makeSessionSnapshot()
+    let renderedImage = AnnotateExporter.renderFinalImage(state: state)
+
+    // Update QA thumbnail instantly (synchronous, no file I/O)
+    state.markAsSaved()
+    saveSessionCache(sessionSnapshot)
+    if let renderedImage = renderedImage, let itemId = quickAccessItemId {
+      QuickAccessManager.shared.updateItemThumbnail(id: itemId, image: renderedImage)
+      QuickAccessManager.shared.markCloudStale(id: itemId)
+    }
+
+    // Close window instantly
+    let capturedState = state
+    forceClose()
+
+    // Save to disk in background
+    Task.detached(priority: .userInitiated) {
+      guard await AnnotateExporter.saveToFile(image: renderedImage, state: capturedState),
+            let sourceURL else { return }
+      await Self.persistCommittedSessionOffMain(sessionSnapshot, for: sourceURL)
+      await PostCaptureActionHandler.shared.copyEditedCaptureToClipboardIfEnabled(
+        for: .screenshot,
+        url: sourceURL
+      )
     }
   }
 
@@ -1309,6 +1373,31 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
 
   private func executeCopy() {
     guard state.hasImage else { return }
+
+    if !protectsSourceFromImplicitCombineWrite,
+       let sourceURL = state.sourceURL,
+       AnnotateSaveClosePolicy.copyAndCloseAction(
+         hasSourceURL: true,
+         sourceFileExists: FileManager.default.fileExists(atPath: sourceURL.path),
+         requiresRenderedOutput: state.requiresRenderedOutputForSharing,
+         isCombineMode: state.isCombineMode
+       ) == .copyExistingFileAndClose {
+      if let cloudURL = state.cloudURL {
+        ClipboardHelper.copyText(cloudURL.absoluteString)
+      } else {
+        ClipboardHelper.copyImage(from: sourceURL)
+      }
+      SoundManager.playCopy()
+      DiagnosticLogger.shared.log(
+        .debug,
+        .annotate,
+        "Annotate Copy & Close reused existing disk file without re-render",
+        context: ["file": sourceURL.lastPathComponent]
+      )
+      state.markAsSaved()
+      forceClose()
+      return
+    }
 
     // Render once, use for everything
     let renderedImage = AnnotateExporter.renderFinalImage(state: state)

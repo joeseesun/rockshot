@@ -59,6 +59,18 @@ enum ReleaseNotesCatalog {
 
   nonisolated static let bundledEntries: [ReleaseNoteEntry] = [
     ReleaseNoteEntry(
+      version: "2.9.9",
+      build: "272",
+      date: "2026-12-11",
+      headline: "核心截图与美化链路 4×–100× 性能优化 · 修复窗口美化黑边/双重阴影/白角与 Win/Linux 社区 Bug",
+      highlights: [
+        "核心性能大幅提速：选区首帧冻结实测提速 4.2×–6×（17–25ms 出框）、4K 丝绸背景与颗粒渲染借助 24 MB 缓存与 4 条外框矩形裁切提速 8.2×（111.6ms → 13.6ms）、边缘分析内存降 600×、标注未改直关零重绘零重复 OCR（~700ms → <2ms）。",
+        "彻底修复窗口美化黑框、双重黑影与白角：1/4 降采样阴影改用离屏投射消除四周细黑线；窗口截图命中默认美化预设时自动省略 macOS 原生大黑影；移除 PNG 强制白色 bKGD 块确保圆角四角真透明。",
+        "Windows (v0.6.7) 根治录屏停止报错 0x80004005（修复 MediaTranscoder 生命周期、时间戳单调队列、AudioMixer 启动顺序并支持软编自动回退）。",
+        "Linux (v0.6.8) 合并社区 PR #4 修复 Wayland/CLI IPC socket 误删，补齐全部 7 页设置中文即时切换并优化托盘图标。"
+      ]
+    ),
+    ReleaseNoteEntry(
       version: "2.9.8",
       build: "271",
       date: "2026-12-11",
