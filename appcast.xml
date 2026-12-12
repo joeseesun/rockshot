@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.9.9</title>
+      <sparkle:version>272</sparkle:version>
+      <sparkle:shortVersionString>2.9.9</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Sat, 12 Dec 2026 07:47:00 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>核心截图与美化链路 4×–100× 性能优化 · 修复窗口美化黑框/双重阴影/白角（v2.9.9）</h3><ul><li><strong>核心性能大幅提速</strong>：选区首帧冻结实测提速 4.2×–6×（3K 屏 17–25ms 出框）；4K 丝绸背景与颗粒渲染借助 24 MB 缓存与 4 条外框矩形裁切提速 8.2×（111.6ms → 13.6ms）；边缘分析先扫 1px 边框内存降 600×；标注未修改点完成/关闭零重绘零重复 OCR（~700ms → &lt;2ms）。</li><li><strong>修复窗口美化黑框、双重黑影与圆角白角</strong>：1/4 降采样阴影改用离屏投射彻底消除四周细黑框；窗口截图命中带背景的默认美化预设时自动省略 macOS 原生大黑影；移除 PNG 强制白色 <code>bKGD</code> 块保持圆角四角真透明。</li><li><strong>三端社区 Bug 同步修复</strong>：Windows (<code>v0.6.7</code>) 根治录屏停止报错 <code>0x80004005</code> 并支持硬件→软件编码器自动回退；Linux (<code>v0.6.8</code>) 合并社区 PR #4 修复 Wayland/CLI socket 误删、补齐全部 7 页设置中文即时切换并优化托盘图标。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.9.9/Rockshot-v2.9.9.dmg"
+        sparkle:edSignature="GPnLR2SA3Dket3nso5Kr974/dwHJ1qlWVWoVVrOMQdfOMbZm1485cPGOkcSva0zSXmLWMqIctRmGx6jYcfn3Bg=="
+        length="93091020"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.9.9/Rockshot-271-to-272.delta"
+          sparkle:deltaFrom="271"
+          length="4089690"
+          type="application/octet-stream"
+          sparkle:edSignature="xxDjKLAasaRFPIzGjJ2+pmthbrJ0iXDKZNwHN9CpoyphOCqSVJ/8gdKJr8mFrZ8Ixz6cChagOOWuRUqXlEGVDA=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.9.8</title>
       <sparkle:version>271</sparkle:version>
       <sparkle:shortVersionString>2.9.8</sparkle:shortVersionString>
