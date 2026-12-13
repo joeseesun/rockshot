@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.9.11</title>
+      <sparkle:version>274</sparkle:version>
+      <sparkle:shortVersionString>2.9.11</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Sun, 13 Dec 2026 07:31:07 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>统一可折叠双栏 OCR / 截图翻译对照窗 · 滚动长截图体验重构（v2.9.11）</h3><ul><li><strong>OCR 与截图翻译统一可折叠双栏对照窗</strong>：<code>⌘⇧2</code> 与 <code>⇧⌘1</code> 保持独立入口与职责，共享可调大小的液态玻璃双栏壳体；顶栏一键折叠左图栏收成 440pt 紧凑卡片（跨窗口持久化），OCR 左栏支持图片直接划词、<code>⌘T</code> 携图原地切翻译，翻译左栏支持「原图 / 原图译文」原位覆盖切换与复制译图。</li><li><strong>滚动长截图交互与稳定性全面重构</strong>：框选完成即刻开拍，高对比度暗色磨砂胶囊 HUD 分组呈现「状态 + 蓝/橙自动滚动 | 取消 · 完成并标注 · 完成」；点自动滚动自动吸附光标至安全内区并激活目标窗口，620ms 惯性尾帧跟踪与闪烁光标兜底大幅减少缺帧中断。</li><li><strong>补齐社区高票需求与三端同步</strong>：标注编辑器未选中对象按 <code>⌘C</code> 直接拷整图、非编辑态按 <code>Enter</code>/<code>⌘Enter</code> 复制并关闭（#11）；剪贴板截图支持标签编辑与筛选（#18）；新增划词翻译（<code>⌥⇧D</code>）并加固自定义 API 防提示词泄露（#9）；Windows (<code>v0.6.8</code>) 与 Linux (<code>v0.6.9</code>) 同步发布。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.9.11/Rockshot-v2.9.11.dmg"
+        sparkle:edSignature="M4ayBpHwaTdD9pDXFBwLf3kaYYRA7tydfvwb5HGXGzIO46+fyYBE7OikTsYf4EZ0oA6cbcZEkUpSLDusvHu+BA=="
+        length="93488206"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.9.11/Rockshot-273-to-274.delta"
+          sparkle:deltaFrom="273"
+          length="5575678"
+          type="application/octet-stream"
+          sparkle:edSignature="wHYUfnsSdWrNfq5UgGxiutQg78Me4pBiFEj7HNi6BQbdlu0d23ze1TwadQvpfbdYQA871bE5XT6V1suwBJb4Cw=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.9.10</title>
       <sparkle:version>273</sparkle:version>
       <sparkle:shortVersionString>2.9.10</sparkle:shortVersionString>
