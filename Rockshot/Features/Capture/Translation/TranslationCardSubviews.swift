@@ -92,6 +92,9 @@ struct TranslationCardTopBar: View {
   let onTogglePin: () -> Void
   let onResnip: () -> Void
   var onImageMode: (() -> Void)?
+  var showsImagePaneToggle: Bool = false
+  var isImagePaneExpanded: Bool = true
+  var onToggleImagePane: (() -> Void)?
   let onOpenSettings: () -> Void
   let onClose: () -> Void
 
@@ -122,7 +125,16 @@ struct TranslationCardTopBar: View {
         .allowsHitTesting(false)
 
       Spacer(minLength: 4)
-      if model.canSwitchToImageMode, let onImageMode {
+      if showsImagePaneToggle, let onToggleImagePane {
+        TranslationIconPillButton(
+          systemName: "sidebar.left",
+          isActive: isImagePaneExpanded,
+          tipText: isImagePaneExpanded
+            ? L10n.Translate.toggleImagePaneHideTip
+            : L10n.Translate.toggleImagePaneShowTip,
+          action: onToggleImagePane
+        )
+      } else if model.canSwitchToImageMode, let onImageMode {
         TranslationIconPillButton(systemName: "photo", tipText: L10n.Translate.imageOverlayModeTip, action: onImageMode)
       }
       TranslationIconPillButton(systemName: "viewfinder", tipText: L10n.Translate.resnipTip, action: onResnip)

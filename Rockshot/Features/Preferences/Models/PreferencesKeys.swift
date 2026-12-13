@@ -197,6 +197,8 @@ enum PreferencesKeys {
   nonisolated static let translateCardShowsOriginal = "translate.card.showsOriginal"
   /// Default presentation for Snip Translate (`textCard` or `inPlaceImage`; Option flips once at mouse-up).
   nonisolated static let translateCapturePresentation = "translate.capturePresentation"
+  /// Whether the unified OCR/Translate comparison window expands its left image pane.
+  nonisolated static let comparisonWindowShowsImagePane = "capture.comparisonWindow.showsImagePane"
   // Per-CLI translation model override: `translate.cli.<kind>.model` (TranslationAgentCLISettings).
 
   // Floating Screenshot (Quick Access)

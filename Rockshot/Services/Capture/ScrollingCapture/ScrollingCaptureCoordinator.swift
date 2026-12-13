@@ -24,7 +24,9 @@ final class ScrollingCaptureCoordinator {
   private let fastMinimumRefreshSpacing: TimeInterval = 0.025
   private let defaultScrollSettleDelay: TimeInterval = 0.05
   private let fastScrollSettleDelay: TimeInterval = 0.03
-  private let scrollIdleTimeout: TimeInterval = 0.28
+  /// Keep live refresh alive for 620ms after the last wheel event so macOS trackpad/mouse
+  /// smooth-scroll inertia glides never outrun capture overlap (macshot burstTail pattern).
+  private let scrollIdleTimeout: TimeInterval = 0.62
   private let defaultMinimumPendingScrollPoints: CGFloat = 10
   private let fastMinimumPendingScrollPoints: CGFloat = 8
   private let defaultForcedRefreshScrollPoints: CGFloat = 42
@@ -284,6 +286,15 @@ final class ScrollingCaptureCoordinator {
     guard sessionModel.canToggleAutoScroll else { return }
     guard autoScrollTask == nil else { return }
 
+    // Warp the cursor straight into the capture region's safe interior and activate the
+    // underlying app so Auto Scroll starts immediately on click without asking the user to
+    // manually move the pointer off the HUD and back inside the box (macshot best practice).
+    if let rect = selectedRect {
+      let safePoint = ScrollingCaptureAutoScrollPolicy.safeInteriorTargetPoint(in: rect)
+      CGWarpMouseCursorPosition(quartzGlobalPoint(fromAppKitGlobalPoint: safePoint))
+      activateTargetApplication(at: safePoint)
+    }
+
     speedGuard.isAutomatic = true
     sessionModel.isAutoScrolling = true
     sessionModel.setStatus(
@@ -315,6 +326,9 @@ final class ScrollingCaptureCoordinator {
       }
 
       await self.waitForPendingPreviewRefresh()
+      guard self.autoScrollTaskID == taskID, !Task.isCancelled else { return }
+      // Give the newly activated target app a brief beat to accept synthetic wheel events.
+      try? await Task.sleep(nanoseconds: 120_000_000)
       guard self.autoScrollTaskID == taskID, !Task.isCancelled else { return }
       self.unlockedManualTravelPixels = 0
       if abs(self.pendingScrollDistancePoints) > 2 {
@@ -575,10 +589,12 @@ final class ScrollingCaptureCoordinator {
       : max(lastEventAt + timeout, ProcessInfo.processInfo.systemUptime + 0.1)
     var stability = ScrollingCaptureFrameStability()
     var lastCountedSequence: Int?
+    var latestEligibleFrame: ScrollingCaptureFrame?
     while ProcessInfo.processInfo.systemUptime < deadline, !Task.isCancelled {
       guard autoScrollController.matchesGeneration(generation) else { return false }
       if let frame = liveFrameRing.latest,
          autoScrollController.isFrameEligible(capturedAt: frame.capturedAt, generation: generation) {
+        latestEligibleFrame = frame
         if lastCountedSequence != frame.sequenceNumber {
           autoScrollController.notePostEventFrame(capturedAt: frame.capturedAt, generation: generation)
           lastCountedSequence = frame.sequenceNumber
@@ -590,20 +606,61 @@ final class ScrollingCaptureCoordinator {
       }
       try? await Task.sleep(nanoseconds: 16_000_000)
     }
+    // Pages with blinking carets, live clocks, or subtle hover animations never hit 100%
+    // pixel stillness. Accept the freshest post-event frame instead of aborting Auto Scroll.
+    if let latestEligibleFrame {
+      settledAutoScrollFrame = latestEligibleFrame
+      return true
+    }
     // A static desktop may produce no post-event stream frames at all. Verify
     // fresh stills too, rather than equating a stream timeout with a settled page.
     stability = ScrollingCaptureFrameStability()
+    var latestStill: CGImage?
     for _ in 0..<4 {
       guard !Task.isCancelled, autoScrollController.matchesGeneration(generation),
             let image = try? await capturePreparedAreaForSession() else { return false }
       guard !Task.isCancelled, autoScrollController.matchesGeneration(generation) else { return false }
+      latestStill = image
       if stability.observe(image, at: ProcessInfo.processInfo.systemUptime) {
         settledAutoScrollStill = image
         return true
       }
       try? await Task.sleep(nanoseconds: 120_000_000)
     }
+    if let latestStill {
+      settledAutoScrollStill = latestStill
+      return true
+    }
     return false
+  }
+
+  /// Activates the non-Rockshot window underneath `point` (AppKit coordinates) so synthetic
+  /// scroll-wheel events land cleanly even if another window held focus before Auto Scroll.
+  private func activateTargetApplication(at appKitPoint: CGPoint) {
+    let cgPoint = quartzGlobalPoint(fromAppKitGlobalPoint: appKitPoint)
+    guard let windowList = CGWindowListCopyWindowInfo(
+      [.optionOnScreenOnly, .excludeDesktopElements],
+      kCGNullWindowID
+    ) as? [[String: Any]] else { return }
+
+    let excludedIDs = CaptureChromeWindowRegistry.shared.screenshotExcludedWindowIDs()
+    let ownPID = ProcessInfo.processInfo.processIdentifier
+    for info in windowList {
+      guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
+            let winID = info[kCGWindowNumber as String] as? Int,
+            !excludedIDs.contains(CGWindowID(winID)),
+            let pid = info[kCGWindowOwnerPID as String] as? pid_t,
+            pid != ownPID,
+            let boundsDict = info[kCGWindowBounds as String] as? [String: CGFloat],
+            let x = boundsDict["X"], let y = boundsDict["Y"],
+            let w = boundsDict["Width"], let h = boundsDict["Height"] else {
+        continue
+      }
+      if CGRect(x: x, y: y, width: w, height: h).contains(cgPoint) {
+        NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateIgnoringOtherApps])
+        return
+      }
+    }
   }
 
   private func requestAccessibilityPermissionForAutoScrollIfNeeded() -> Bool {

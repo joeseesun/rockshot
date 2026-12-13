@@ -14,6 +14,8 @@ import SwiftUI
 
 struct OCRResultCardView: View {
   @ObservedObject var model: OCRResultCardModel
+  @Binding var showsImagePane: Bool
+  let onToggleImagePane: () -> Void
   let onClose: () -> Void
   let onTogglePin: () -> Void
   let onResnip: () -> Void
@@ -37,15 +39,20 @@ struct OCRResultCardView: View {
         .padding(.horizontal, Self.margin)
         .frame(height: 48)
       Divider()
-      GeometryReader { proxy in
-        let rightWidth = min(proxy.size.width * 0.54, max(372, proxy.size.width * 0.42))
-        HStack(spacing: 0) {
-          imagePane
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-          Divider()
-          transcriptPane
-            .frame(width: rightWidth, height: proxy.size.height)
+      if showsImagePane {
+        GeometryReader { proxy in
+          let rightWidth = min(proxy.size.width * 0.54, max(372, proxy.size.width * 0.42))
+          HStack(spacing: 0) {
+            imagePane
+              .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Divider()
+            transcriptPane
+              .frame(width: rightWidth, height: proxy.size.height)
+          }
         }
+      } else {
+        transcriptPane
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
       Divider()
       footerBar
@@ -148,6 +155,14 @@ struct OCRResultCardView: View {
         .lineLimit(1)
       statusBadge
       Spacer(minLength: 4)
+      TranslationIconPillButton(
+        systemName: "sidebar.left",
+        isActive: showsImagePane,
+        tipText: showsImagePane
+          ? L10n.Translate.toggleImagePaneHideTip
+          : L10n.Translate.toggleImagePaneShowTip,
+        action: onToggleImagePane
+      )
       TranslationIconPillButton(
         systemName: "pin",
         activeSystemName: "pin.fill",

@@ -19,13 +19,22 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
 
   static let cardWindowLevel = TranslationCardManager.cardWindowLevel
   static let minimumSize = CGSize(width: 740, height: 430)
+  static let compactMinimumSize = CGSize(width: TranslationCardManager.cardWidth, height: 360)
+
+  static func storedShowsImagePane(defaults: UserDefaults = .standard) -> Bool {
+    defaults.object(forKey: PreferencesKeys.comparisonWindowShowsImagePane) as? Bool ?? true
+  }
 
   // Match the display containing the captured area, including screens at
   // negative coordinates. A long document scrolls inside a bounded window.
-  static func initialFrame(for anchor: CGRect, visible: CGRect) -> CGRect {
+  static func initialFrame(for anchor: CGRect, visible: CGRect, showsImagePane: Bool = true) -> CGRect {
     let area = visible.insetBy(dx: 14, dy: 14)
-    let width = min(area.width, max(920, min(1180, anchor.width + 464)))
-    let height = min(area.height, max(548, min(780, anchor.height + 176)))
+    let width = showsImagePane
+      ? min(area.width, max(920, min(1180, anchor.width + 464)))
+      : min(area.width, TranslationCardManager.cardWidth)
+    let height = showsImagePane
+      ? min(area.height, max(548, min(780, anchor.height + 176)))
+      : min(area.height, max(440, min(580, anchor.height + 180)))
     return CGRect(
       x: (area.midX - width / 2).rounded(), y: (area.midY - height / 2).rounded(),
       width: width, height: height
@@ -34,6 +43,7 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
 
   private var window: OCRResultCardWindow?
   private(set) var model: OCRResultCardModel?
+  private var showsImagePane: Bool = true
   private var anchorRect: CGRect = .zero
   private var previousApp: NSRunningApplication?
   private var outsideClickMonitors: [Any] = []
@@ -137,18 +147,32 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
 
     let currentAnchor = anchorRect
-    let currentTopLeft = window.map { CGPoint(x: $0.frame.minX, y: $0.frame.maxY) }
+    let currentFrame = window?.frame
+    let currentTopLeft = currentFrame.map { CGPoint(x: $0.minX, y: $0.maxY) }
     let currentPinned = model.isPinned
     let currentSourceApp = model.sourceAppName
+    let sourceImage = model.image.map { NSImage(cgImage: $0, size: currentAnchor.size) }
 
     closeWithoutRestoringFocus()
-    TranslationCardManager.shared.present(
-      sourceText: text,
-      anchorRect: currentAnchor,
-      sourceAppName: currentSourceApp,
-      initialPinned: currentPinned,
-      preferredTopLeft: currentTopLeft
-    )
+    if let sourceImage {
+      TranslationCardManager.shared.presentComparison(
+        image: sourceImage,
+        sourceText: text,
+        anchorRect: currentAnchor,
+        sourceAppName: currentSourceApp,
+        startsWithOverlayImage: TranslateCapturePresentation.current() == .inPlaceImage,
+        initialPinned: currentPinned,
+        preferredFrame: currentFrame
+      )
+    } else {
+      TranslationCardManager.shared.present(
+        sourceText: text,
+        anchorRect: currentAnchor,
+        sourceAppName: currentSourceApp,
+        initialPinned: currentPinned,
+        preferredTopLeft: currentTopLeft
+      )
+    }
     return true
   }
 
@@ -240,10 +264,11 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
     closeWithoutRestoringFocus()
     self.model = model
     self.anchorRect = anchorRect
+    self.showsImagePane = Self.storedShowsImagePane()
 
     let visible = (screen(containing: anchorRect) ?? NSScreen.main)?.visibleFrame
       ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-    let frame = Self.initialFrame(for: anchorRect, visible: visible)
+    let frame = Self.initialFrame(for: anchorRect, visible: visible, showsImagePane: showsImagePane)
     let container = NSHostingView(rootView: makeView(model: model))
     container.sizingOptions = []
     container.frame = CGRect(origin: .zero, size: frame.size)
@@ -255,9 +280,10 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
       backing: .buffered,
       defer: false
     )
+    let minTarget = showsImagePane ? Self.minimumSize : Self.compactMinimumSize
     newWindow.minSize = CGSize(
-      width: min(Self.minimumSize.width, frame.width),
-      height: min(Self.minimumSize.height, frame.height)
+      width: min(minTarget.width, frame.width),
+      height: min(minTarget.height, frame.height)
     )
     newWindow.isFloatingPanel = true
     newWindow.becomesKeyOnlyIfNeeded = false
@@ -306,9 +332,52 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
     installOutsideClickMonitors()
   }
 
+  private func toggleImagePane() {
+    guard let window, let model else { return }
+    showsImagePane.toggle()
+    UserDefaults.standard.set(showsImagePane, forKey: PreferencesKeys.comparisonWindowShowsImagePane)
+    let minTarget = showsImagePane ? Self.minimumSize : Self.compactMinimumSize
+    window.minSize = minTarget
+
+    let visible = (screen(containing: window.frame) ?? NSScreen.main)?.visibleFrame
+      ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let area = visible.insetBy(dx: 14, dy: 14)
+    let targetWidth = showsImagePane
+      ? min(area.width, max(920, min(1180, anchorRect.width + 464)))
+      : min(area.width, TranslationCardManager.cardWidth)
+    let targetHeight = showsImagePane
+      ? max(window.frame.height, min(area.height, 548))
+      : min(window.frame.height, area.height)
+    let newX = min(max(area.minX, window.frame.maxX - targetWidth), area.maxX - targetWidth)
+    let newY = min(max(area.minY, window.frame.maxY - targetHeight), area.maxY - targetHeight)
+    window.setFrame(
+      CGRect(x: newX.rounded(), y: newY.rounded(), width: targetWidth.rounded(), height: targetHeight.rounded()),
+      display: true,
+      animate: true
+    )
+
+    let hosting = NSHostingView(rootView: makeView(model: model))
+    hosting.sizingOptions = []
+    hosting.frame = CGRect(origin: .zero, size: window.contentView?.bounds.size ?? window.frame.size)
+    hosting.autoresizingMask = [.width, .height]
+    if #available(macOS 26.0, *), let glass = window.contentView as? NSGlassEffectView {
+      glass.contentView = hosting
+    } else {
+      window.contentView = hosting
+    }
+  }
+
   private func makeView(model: OCRResultCardModel) -> OCRResultCardView {
     OCRResultCardView(
       model: model,
+      showsImagePane: Binding(
+        get: { [weak self] in self?.showsImagePane ?? true },
+        set: { [weak self] value in
+          guard let self, self.showsImagePane != value else { return }
+          self.toggleImagePane()
+        }
+      ),
+      onToggleImagePane: { [weak self] in self?.toggleImagePane() },
       onClose: { [weak self] in self?.dismiss() },
       onTogglePin: { [weak self] in self?.togglePin() },
       onResnip: { [weak self] in self?.triggerResnip() },

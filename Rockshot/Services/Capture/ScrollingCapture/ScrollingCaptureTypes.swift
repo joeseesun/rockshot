@@ -283,7 +283,7 @@ enum ScrollingCaptureAutoScrollPolicy {
   }
 
   static let hoverPadding: CGFloat = 16
-  static let alignmentFailureStopThreshold = 3
+  static let alignmentFailureStopThreshold = 5
   /// Scroll steps that must all come back with nothing new before the page is
   /// called finished.
   ///
@@ -329,6 +329,18 @@ enum ScrollingCaptureAutoScrollPolicy {
     case .ready, .finalizing, .saving:
       return false
     }
+  }
+
+  /// Safe interior point for warping the cursor when the user clicks Auto Scroll on
+  /// the external HUD: slightly left of center avoids right-edge scrollbars while staying
+  /// comfortably inside the scrollable content area.
+  static func safeInteriorTargetPoint(in selectedRect: CGRect) -> CGPoint {
+    let insetX = min(24, selectedRect.width * 0.2)
+    let insetY = min(24, selectedRect.height * 0.2)
+    let rawX = selectedRect.minX + selectedRect.width * 0.45
+    let clampedX = min(max(rawX, selectedRect.minX + insetX), selectedRect.maxX - insetX)
+    let clampedY = min(max(selectedRect.midY, selectedRect.minY + insetY), selectedRect.maxY - insetY)
+    return CGPoint(x: clampedX.rounded(), y: clampedY.rounded())
   }
 
   static func scrollTargetPoint(mouseLocation: CGPoint, selectedRect: CGRect) -> CGPoint? {

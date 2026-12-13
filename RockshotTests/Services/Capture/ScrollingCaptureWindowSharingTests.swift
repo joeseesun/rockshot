@@ -186,6 +186,17 @@ final class ScrollingCaptureAutoScrollPolicyTests: XCTestCase {
     )
   }
 
+  func testAutoScrollPolicy_safeInteriorTargetPointStaysInsideAndAvoidsRightScrollbar() {
+    let target = ScrollingCaptureAutoScrollPolicy.safeInteriorTargetPoint(in: sampleAnchorRect)
+    XCTAssertTrue(sampleAnchorRect.contains(target))
+    XCTAssertLessThan(target.x, sampleAnchorRect.midX)
+    XCTAssertEqual(target.y, sampleAnchorRect.midY, accuracy: 0.5)
+
+    let tinyRect = CGRect(x: 100, y: 200, width: 10, height: 10)
+    let tinyTarget = ScrollingCaptureAutoScrollPolicy.safeInteriorTargetPoint(in: tinyRect)
+    XCTAssertTrue(tinyRect.contains(tinyTarget))
+  }
+
   func testAutoScrollPolicy_finishesOnHeightLimit() {
     XCTAssertEqual(
       ScrollingCaptureAutoScrollPolicy.stitchAction(
@@ -219,15 +230,16 @@ final class ScrollingCaptureAutoScrollPolicyTests: XCTestCase {
   }
 
   func testAutoScrollPolicy_stopsAfterRepeatedAlignmentFailures() {
+    let threshold = ScrollingCaptureAutoScrollPolicy.alignmentFailureStopThreshold
     XCTAssertEqual(
       ScrollingCaptureAutoScrollPolicy.stitchAction(
-        for: stitchUpdate(outcome: .ignoredAlignmentFailed, matchFailureCount: 2)
+        for: stitchUpdate(outcome: .ignoredAlignmentFailed, matchFailureCount: threshold - 1)
       ),
       .retryCommit
     )
     XCTAssertEqual(
       ScrollingCaptureAutoScrollPolicy.stitchAction(
-        for: stitchUpdate(outcome: .ignoredAlignmentFailed, matchFailureCount: 3)
+        for: stitchUpdate(outcome: .ignoredAlignmentFailed, matchFailureCount: threshold)
       ),
       .stopScrolling
     )

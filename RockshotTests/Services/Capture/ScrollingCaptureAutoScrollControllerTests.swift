@@ -253,12 +253,13 @@ final class ScrollingCaptureAutoScrollControllerTests: XCTestCase {
 
   func testCaptureFailuresStopWithoutSavingOrScrollingFarther() async throws {
     let controller = ScrollingCaptureAutoScrollController()
+    let threshold = ScrollingCaptureAutoScrollPolicy.alignmentFailureStopThreshold
     let step = try requestCommit(on: controller)
-    for failure in 1...3 {
+    for failure in 1...threshold {
       let action = controller.handleCommitResult(generation: 1, stepID: step.id, update: nil)
       XCTAssertEqual(controller.consecutiveNoMovementCount, 0)
-      XCTAssertEqual(action, failure == 3 ? .stopScrolling : .retryCommit)
-      if failure < 3 {
+      XCTAssertEqual(action, failure == threshold ? .stopScrolling : .retryCommit)
+      if failure < threshold {
         XCTAssertFalse(controller.canBeginStep)
         XCTAssertTrue(controller.markReadyToCommit(generation: 1))
         XCTAssertTrue(controller.noteCommitRequested(generation: 1, stepID: step.id))

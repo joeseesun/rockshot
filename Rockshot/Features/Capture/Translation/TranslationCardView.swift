@@ -14,6 +14,8 @@ import Translation
 
 struct TranslationCardView: View {
   @ObservedObject var model: TranslationCardModel
+  var showsTopBar: Bool = true
+  var embedsInSplitPane: Bool = false
   let onClose: () -> Void
   let onTogglePin: () -> Void
   let onResnip: () -> Void
@@ -31,15 +33,17 @@ struct TranslationCardView: View {
   private static let wellShape = Radius.rect(Radius.tile)
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      TranslationCardTopBar(
-        model: model,
-        onTogglePin: onTogglePin,
-        onResnip: onResnip,
-        onImageMode: onImageMode,
-        onOpenSettings: onOpenSettings,
-        onClose: onClose
-      )
+    let content = VStack(alignment: .leading, spacing: 10) {
+      if showsTopBar {
+        TranslationCardTopBar(
+          model: model,
+          onTogglePin: onTogglePin,
+          onResnip: onResnip,
+          onImageMode: onImageMode,
+          onOpenSettings: onOpenSettings,
+          onClose: onClose
+        )
+      }
 
       if model.isRecognizingSource {
         recognizingSkeletonSection
@@ -58,20 +62,33 @@ struct TranslationCardView: View {
         resultsSection
       }
 
+      if embedsInSplitPane {
+        Spacer(minLength: 0)
+      }
       footerBar
     }
     .padding(.horizontal, Self.margin)
     .padding(.top, 12)
     .padding(.bottom, Self.margin)
-    .frame(width: TranslationCardManager.cardWidth, alignment: .leading)
-    .fixedSize(horizontal: false, vertical: true)
-    .background(
-      GeometryReader { proxy in
-        Color.clear
-          .onAppear { onHeightChange(proxy.size.height) }
-          .onChange(of: proxy.size.height) { onHeightChange($0) }
+
+    Group {
+      if embedsInSplitPane {
+        content
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      } else {
+        content
+          .frame(width: TranslationCardManager.cardWidth, alignment: .leading)
+          .fixedSize(horizontal: false, vertical: true)
+          .background(
+            GeometryReader { proxy in
+              Color.clear
+                .onAppear { onHeightChange(proxy.size.height) }
+                .onChange(of: proxy.size.height) { onHeightChange($0) }
+            }
+          )
+          .frame(maxHeight: .infinity, alignment: .top)
       }
-    )
+    }
     .onAppear {
       draftSourceText = model.sourceText
     }
@@ -81,7 +98,6 @@ struct TranslationCardView: View {
       }
     }
     .modifier(AppleTranslationHostModifier(model: model))
-    .frame(maxHeight: .infinity, alignment: .top)
     .ignoresSafeArea()
   }
 

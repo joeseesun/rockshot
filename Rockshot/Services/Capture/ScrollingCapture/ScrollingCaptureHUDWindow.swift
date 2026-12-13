@@ -50,9 +50,9 @@ final class ScrollingCaptureHUDWindow: NSPanel {
       onToggleAutoScroll: onToggleAutoScroll
     ))
 
-    // Only the button set and the play/stop label affect the panel's footprint.
-    // The hosting view still observes enablement changes without a window resize.
-    modelObservation = model.$phase.combineLatest(model.$isAutoScrolling)
+    // Re-fit when phase, auto-scroll state, or displayed height digit count changes.
+    modelObservation = model.$phase
+      .combineLatest(model.$isAutoScrolling, model.$stitchedPixelHeight)
       .dropFirst()
       .sink { [weak self] _ in
         guard let self, !self.layoutScheduled else { return }

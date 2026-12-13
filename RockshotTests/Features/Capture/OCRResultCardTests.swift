@@ -327,4 +327,21 @@ final class OCRResultCardTests: XCTestCase {
     XCTAssertFalse(OCRDeliveryPolicy.shouldUseAccessibilityDirectRead(capturedFromFrozenFrame: true))
     XCTAssertTrue(OCRDeliveryPolicy.shouldUseAccessibilityDirectRead(capturedFromFrozenFrame: false))
   }
+
+  func testComparisonWindowCollapsedFrameUsesCompactWidthAndPersistsPreference() {
+    let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let anchor = CGRect(x: 120, y: 120, width: 520, height: 340)
+
+    let expanded = OCRResultCardManager.initialFrame(for: anchor, visible: screen, showsImagePane: true)
+    let compact = OCRResultCardManager.initialFrame(for: anchor, visible: screen, showsImagePane: false)
+
+    XCTAssertGreaterThanOrEqual(expanded.width, 920)
+    XCTAssertEqual(compact.width, TranslationCardManager.cardWidth, accuracy: 0.5)
+    XCTAssertTrue(screen.contains(compact))
+
+    let defaults = UserDefaultsFactory.make()
+    XCTAssertTrue(OCRResultCardManager.storedShowsImagePane(defaults: defaults))
+    defaults.set(false, forKey: PreferencesKeys.comparisonWindowShowsImagePane)
+    XCTAssertFalse(OCRResultCardManager.storedShowsImagePane(defaults: defaults))
+  }
 }

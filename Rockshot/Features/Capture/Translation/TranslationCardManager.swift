@@ -28,6 +28,8 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   private(set) var model: TranslationCardModel?
   private var screenshot: ScreenshotTranslationModel?
   private var sourceImageForTextCard: (image: NSImage, atSelection: Bool)?
+  private var comparisonShowsImagePane: Bool = true
+  private var comparisonShowsOverlayImage: Bool = false
   private var isPinned: Bool { screenshot?.isPinned ?? model?.isPinned ?? false }
   private var anchorRect: CGRect = .zero
   private var preferredTopLeft: CGPoint?
@@ -63,47 +65,111 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     show(model: newModel, anchorRect: anchorRect, preferredTopLeft: preferredTopLeft)
   }
 
+  /// Unified dual-pane screenshot comparison window: left collapsible image pane
+  /// (Original / In-Place Translated Overlay) paired with right Bob-style text translator.
+  @discardableResult
+  func presentComparison(
+    image: NSImage,
+    sourceText: String? = nil,
+    anchorRect: CGRect,
+    sourceAppName: String? = nil,
+    startsWithOverlayImage: Bool = false,
+    initialPinned: Bool? = nil,
+    preferredFrame: CGRect? = nil
+  ) -> TranslationCardModel {
+    AnnotateTextFont.registerBundledFonts()
+    let keepPinned = initialPinned ?? resnipSavedPin ?? isPinned
+    resnipSavedPin = nil
+    closeWithoutRestoringFocus()
+
+    self.anchorRect = anchorRect
+    self.comparisonShowsImagePane = startsWithOverlayImage ? true : OCRResultCardManager.storedShowsImagePane()
+    self.comparisonShowsOverlayImage = startsWithOverlayImage
+
+    let textModel = TranslationCardModel(
+      sourceText: sourceText ?? "",
+      sourceAppName: sourceAppName,
+      isPinned: keepPinned,
+      isRecognizingSource: sourceText == nil
+    )
+    let overlaySession = ScreenshotTranslationModel(
+      image: image,
+      sourceAppName: sourceAppName,
+      isPinned: keepPinned
+    )
+    self.model = textModel
+    self.screenshot = overlaySession
+
+    let visible = (screen(containing: anchorRect) ?? NSScreen.main)?.visibleFrame
+      ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let frame: CGRect
+    if let preferredFrame {
+      let area = visible.insetBy(dx: 14, dy: 14)
+      let w = min(area.width, max(comparisonShowsImagePane ? OCRResultCardManager.minimumSize.width : Self.cardWidth, preferredFrame.width))
+      let h = min(area.height, max(440, preferredFrame.height))
+      let x = min(max(area.minX, preferredFrame.minX), area.maxX - w)
+      let y = min(max(area.minY, preferredFrame.maxY - h), area.maxY - h)
+      frame = CGRect(x: x.rounded(), y: y.rounded(), width: w.rounded(), height: h.rounded())
+    } else {
+      frame = OCRResultCardManager.initialFrame(for: anchorRect, visible: visible, showsImagePane: comparisonShowsImagePane)
+    }
+
+    let hosting = NSHostingView(rootView: makeComparisonView(textModel: textModel, overlayModel: overlaySession))
+    hosting.sizingOptions = []
+    hosting.frame = CGRect(origin: .zero, size: frame.size)
+    hosting.autoresizingMask = [.width, .height]
+    showPanel(content: hosting, frame: frame, resizable: true)
+
+    if sourceText != nil {
+      textModel.start()
+    }
+    if startsWithOverlayImage {
+      overlaySession.start()
+    }
+    return textModel
+  }
+
   /// A single-image entry point for snipping, annotations, pins, and clipboard images.
-  /// Only a screen snip has a 1:1 point-space rectangle to cover.
+  /// Opens the unified comparison window with the left pane immediately rendering the
+  /// translated image overlay while the right pane recognizes & translates text.
   func presentImage(
     _ image: NSImage,
     anchorRect: CGRect,
     sourceAppName: String? = nil,
     atSelection: Bool = false
   ) {
-    let keepPinned = resnipSavedPin ?? isPinned
-    resnipSavedPin = nil
-    closeWithoutRestoringFocus()
-    let session = ScreenshotTranslationModel(image: image, sourceAppName: sourceAppName, isPinned: keepPinned)
-    screenshot = session
-    let visible = (screen(containing: anchorRect) ?? NSScreen.main)?.visibleFrame
-      ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-    let geometry = ScreenshotTranslationGeometry(
-      image: image.size, anchor: anchorRect, visible: visible, atSelection: atSelection
+    let textModel = presentComparison(
+      image: image,
+      sourceText: nil,
+      anchorRect: anchorRect,
+      sourceAppName: sourceAppName,
+      startsWithOverlayImage: true
     )
-    let view = ScreenshotTranslationView(
-      model: session,
-      layout: geometry,
-      onClose: { [weak self] in self?.dismiss() },
-      onTogglePin: { [weak self] in self?.togglePin() },
-      onResnip: { [weak self] in self?.triggerResnip() },
-      onOpenSettings: { [weak self] in self?.openSettings() },
-      onTextMode: { [weak self, weak session] in
-        guard let self, let session, screenshot === session, !session.sourceText.isEmpty else { return }
-        let retainedImage = session.original
-        present(sourceText: session.sourceText, anchorRect: anchorRect, sourceAppName: session.sourceAppName)
-        if let activeModel = self.model {
-          attachSourceImage(retainedImage, atSelection: atSelection, to: activeModel)
+    guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+      textModel.failSourceRecognition(message: L10n.OCR.noTextFound)
+      return
+    }
+    Task { @MainActor [weak self, weak textModel] in
+      guard let self, let textModel, self.model === textModel else { return }
+      let request = OCRRequest(
+        image: cgImage,
+        preferredLanguageIdentifier: AppLanguageManager.shared.activeOCRLanguageIdentifier,
+        contentType: .interfaceText
+      )
+      do {
+        let recognized = try await OCRService.shared.recognize(request).text
+          .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard self.model === textModel else { return }
+        if recognized.isEmpty {
+          textModel.failSourceRecognition(message: L10n.OCR.noTextFound)
+        } else {
+          textModel.finishSourceRecognition(text: recognized)
         }
-      },
-      onCopyImage: { [weak self] in self?.copyTranslationAndClose() }
-    )
-    let hosting = NSHostingView(rootView: view)
-    hosting.sizingOptions = []
-    hosting.frame = CGRect(origin: .zero, size: geometry.frame.size)
-    hosting.autoresizingMask = [.width, .height]
-    showPanel(content: hosting, frame: geometry.frame)
-    session.start()
+      } catch {
+        guard self.model === textModel else { return }
+        textModel.failSourceRecognition(message: L10n.OCR.noTextFound)
+      }
+    }
   }
 
   /// Opens the translation card immediately in its OCR-recognizing skeleton state so
@@ -165,13 +231,25 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   }
 
   private func copyResult() -> Bool {
+    if comparisonShowsOverlayImage, let image = screenshot?.translated, model?.translatedText == nil {
+      ClipboardHelper.copyImage(image, format: .png)
+      return true
+    }
+    if let text = model?.translatedText, !text.isEmpty {
+      TranslationCardPasteboard.copy(text)
+      return true
+    }
     if let image = screenshot?.translated {
       ClipboardHelper.copyImage(image, format: .png)
       return true
     }
-    guard let text = model?.translatedText, !text.isEmpty else { return false }
-    TranslationCardPasteboard.copy(text)
-    return true
+    return false
+  }
+
+  private func copyTranslatedOverlayImage() {
+    guard let image = screenshot?.translated else { return }
+    ClipboardHelper.copyImage(image, format: .png)
+    QuickAccessSound.complete.play()
   }
 
   @discardableResult
@@ -285,13 +363,23 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     showPanel(content: container, frame: frame(forHeight: initialHeight))
   }
 
-  private func showPanel(content container: NSView, frame: CGRect) {
+  private func showPanel(content container: NSView, frame: CGRect, resizable: Bool = false) {
+    let styleMask: NSWindow.StyleMask = resizable
+      ? [.titled, .fullSizeContentView, .nonactivatingPanel, .resizable]
+      : [.titled, .fullSizeContentView, .nonactivatingPanel]
     let newWindow = TranslationCardWindow(
       contentRect: frame,
-      styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
+      styleMask: styleMask,
       backing: .buffered,
       defer: false
     )
+    if resizable {
+      let minTarget = comparisonShowsImagePane ? OCRResultCardManager.minimumSize : OCRResultCardManager.compactMinimumSize
+      newWindow.minSize = CGSize(
+        width: min(minTarget.width, frame.width),
+        height: min(minTarget.height, frame.height)
+      )
+    }
     newWindow.isFloatingPanel = true
     newWindow.becomesKeyOnlyIfNeeded = false
     newWindow.title = L10n.Translate.bobWindowTitle
@@ -345,6 +433,63 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     // and async app-activation handoffs can never dismiss the card in a flash.
     newWindow.makeKeyAndOrderFront(nil)
     installOutsideClickMonitors()
+  }
+
+  private func toggleComparisonImagePane() {
+    guard let window, let textModel = model, let overlayModel = screenshot else { return }
+    comparisonShowsImagePane.toggle()
+    UserDefaults.standard.set(comparisonShowsImagePane, forKey: PreferencesKeys.comparisonWindowShowsImagePane)
+    let minTarget = comparisonShowsImagePane ? OCRResultCardManager.minimumSize : OCRResultCardManager.compactMinimumSize
+    window.minSize = minTarget
+
+    let visible = (screen(containing: window.frame) ?? NSScreen.main)?.visibleFrame
+      ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let area = visible.insetBy(dx: 14, dy: 14)
+    let targetWidth = comparisonShowsImagePane
+      ? min(area.width, max(920, min(1180, anchorRect.width + 464)))
+      : min(area.width, Self.cardWidth)
+    let targetHeight = comparisonShowsImagePane
+      ? max(window.frame.height, min(area.height, 548))
+      : min(window.frame.height, area.height)
+    let newX = min(max(area.minX, window.frame.maxX - targetWidth), area.maxX - targetWidth)
+    let newY = min(max(area.minY, window.frame.maxY - targetHeight), area.maxY - targetHeight)
+    window.setFrame(
+      CGRect(x: newX.rounded(), y: newY.rounded(), width: targetWidth.rounded(), height: targetHeight.rounded()),
+      display: true,
+      animate: true
+    )
+
+    let hosting = NSHostingView(rootView: makeComparisonView(textModel: textModel, overlayModel: overlayModel))
+    hosting.sizingOptions = []
+    hosting.frame = CGRect(origin: .zero, size: window.contentView?.bounds.size ?? window.frame.size)
+    hosting.autoresizingMask = [.width, .height]
+    if #available(macOS 26.0, *), let glass = window.contentView as? NSGlassEffectView {
+      glass.contentView = hosting
+    } else {
+      window.contentView = hosting
+    }
+  }
+
+  private func makeComparisonView(
+    textModel: TranslationCardModel,
+    overlayModel: ScreenshotTranslationModel
+  ) -> TranslationComparisonView {
+    TranslationComparisonView(
+      textModel: textModel,
+      overlayModel: overlayModel,
+      showsImagePane: comparisonShowsImagePane,
+      initialShowsOverlayImage: comparisonShowsOverlayImage,
+      onToggleImagePane: { [weak self] in self?.toggleComparisonImagePane() },
+      onShowsOverlayChanged: { [weak self] value in
+        self?.comparisonShowsOverlayImage = value
+      },
+      onClose: { [weak self] in self?.dismiss() },
+      onTogglePin: { [weak self] in self?.togglePin() },
+      onResnip: { [weak self] in self?.triggerResnip() },
+      onCopyAndClose: { [weak self] in self?.copyTranslationAndClose() },
+      onCopyTranslatedImage: { [weak self] in self?.copyTranslatedOverlayImage() },
+      onOpenSettings: { [weak self] in self?.openSettings() }
+    )
   }
 
   private func makeView(model: TranslationCardModel) -> TranslationCardView {

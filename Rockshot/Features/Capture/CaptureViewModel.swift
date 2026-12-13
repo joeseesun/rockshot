@@ -2464,6 +2464,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
             format: resolvedFormat,
             prefetchedContentTask: prefetchedContentTask,
             routing: routing,
+            autoStart: true,
             onSessionEnded: {
               hiddenWindowSession.restore()
             }
@@ -3364,13 +3365,6 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           presentation: TranslateCapturePresentation.current(),
           optionModifierHeld: optionModifierHeld
         ) == .inPlaceImage
-      let recognizingTranslateCardModel: TranslationCardModel? = purpose == .translate && !translatesInPlace
-        ? TranslationCardManager.shared.presentRecognizing(
-          anchorRect: selectedRect,
-          sourceAppName: capturedFrontmostAppName
-        )
-        : nil
-
       let opensOCRWindow = purpose == .copyText && ocrDeliveryPlan.openWindow
       let suppressesProgressToast = purpose == .translate
         || opensOCRWindow
@@ -3391,6 +3385,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
       Task { @MainActor in
         var progressToastResolved = false
         var recognizingOCRCardModel: OCRResultCardModel?
+        var recognizingTranslateCardModel: TranslationCardModel?
         // A missing mouse-up snapshot or failed crop falls back to live display capture.
         // Only present the analysis window once that read finishes, so the window
         // cannot appear in the region being analyzed.
@@ -3449,7 +3444,6 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           presentOCRWindowIfNeeded()
           guard let captured else {
             AppStatusBarController.shared.setProcessing(false)
-            if translatesInPlace { TranslationCardManager.shared.cancelResnipIfNeeded() }
             if let cardModel = recognizingTranslateCardModel {
               TranslationCardManager.shared.failRecognition(
                 for: cardModel,
@@ -3461,6 +3455,9 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                 message: L10n.ScreenCapture.unableToCaptureSelectedArea
               )
             } else {
+              if purpose == .translate {
+                TranslationCardManager.shared.cancelResnipIfNeeded()
+              }
               AppToastManager.shared.show(
                 message: L10n.ScreenCapture.unableToCaptureSelectedArea,
                 style: .error,
@@ -3474,23 +3471,14 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           if let ocrCardModel = recognizingOCRCardModel {
             OCRResultCardManager.shared.attachImage(image, to: ocrCardModel)
           }
-          if translatesInPlace {
-            AppStatusBarController.shared.setProcessing(false)
-            // Preserve the selection's point size and its original Retina pixels.
-            // Flattened AX or OCR strings cannot be mapped back to the selected image.
-            TranslationCardManager.shared.presentImage(
-              NSImage(cgImage: image, size: selectedRect.size),
+          if purpose == .translate {
+            let capturedImage = NSImage(cgImage: image, size: selectedRect.size)
+            recognizingTranslateCardModel = TranslationCardManager.shared.presentComparison(
+              image: capturedImage,
+              sourceText: nil,
               anchorRect: selectedRect,
               sourceAppName: capturedFrontmostAppName,
-              atSelection: true
-            )
-            return
-          }
-          if let cardModel = recognizingTranslateCardModel {
-            TranslationCardManager.shared.attachSourceImage(
-              NSImage(cgImage: image, size: selectedRect.size),
-              atSelection: true,
-              to: cardModel
+              startsWithOverlayImage: translatesInPlace
             )
           }
           let captureDurationMs = Self.elapsedMilliseconds(since: captureStartTime)
@@ -3778,14 +3766,14 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
               guard acceptsResult() else { return }
               presentOCRWindowIfNeeded()
               DiagnosticLogger.shared.logError(.ocr, error, "OCR capture failed")
-              if translatesInPlace {
-                TranslationCardManager.shared.cancelResnipIfNeeded()
-                AppToastManager.shared.show(message: error.localizedDescription, style: .error, duration: 4)
-              } else if let cardModel = recognizingTranslateCardModel {
+              if let cardModel = recognizingTranslateCardModel {
                 TranslationCardManager.shared.failRecognition(
                   for: cardModel,
                   message: error.localizedDescription
                 )
+              } else if purpose == .translate {
+                TranslationCardManager.shared.cancelResnipIfNeeded()
+                AppToastManager.shared.show(message: error.localizedDescription, style: .error, duration: 4)
               } else if let ocrCardModel = recognizingOCRCardModel {
                 OCRResultCardManager.shared.failRecognition(
                   for: ocrCardModel,

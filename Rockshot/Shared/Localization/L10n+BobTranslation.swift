@@ -48,6 +48,22 @@ nonisolated extension L10n.Translate {
     localized(zhHans: "切换为原图覆盖翻译", zhHant: "切換為原圖覆蓋翻譯", en: "Switch to In-Place Image Translation")
   }
 
+  static var imagePaneOriginalSegment: String {
+    localized(zhHans: "原图", zhHant: "原圖", en: "Original")
+  }
+
+  static var imagePaneOverlaySegment: String {
+    localized(zhHans: "原图译文", zhHant: "原圖譯文", en: "Translated Image")
+  }
+
+  static var toggleImagePaneShowTip: String {
+    localized(zhHans: "展开左侧原图对照", zhHant: "展開左側原圖對照", en: "Show Image Comparison Pane")
+  }
+
+  static var toggleImagePaneHideTip: String {
+    localized(zhHans: "收起左侧原图（精简卡片）", zhHant: "收起左側原圖（精簡卡片）", en: "Hide Image Pane (Compact Card)")
+  }
+
   static var settingsPresentationTitle: String {
     localized(zhHans: "默认展示样式", zhHant: "預設顯示樣式", en: "Default Style")
   }
