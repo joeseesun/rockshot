@@ -302,12 +302,75 @@ nonisolated enum GIFPostEncodeOptimizer {
     return nil
   }
 
+  static func selectInitialProbeIndex(
+    rawBytes: Int,
+    targetMaxBytes: Int,
+    ladderCount: Int
+  ) -> Int {
+    guard ladderCount > 1 else { return 0 }
+    let ratio = Double(rawBytes) / Double(max(1, targetMaxBytes))
+    if ratio <= 1.25 {
+      return 0
+    } else if ratio <= 2.2 {
+      return min(ladderCount - 1, max(1, ladderCount / 3))
+    } else if ratio <= 3.8 {
+      return min(ladderCount - 1, max(2, (ladderCount * 2) / 3))
+    } else {
+      return min(ladderCount - 1, max(2, ladderCount - 2))
+    }
+  }
+
+  /// Binary-searches an ordered mild-to-strong ladder to find the mildest stage meeting `targetMaxBytes`
+  /// in O(log N) evaluations instead of linearly testing every doomed full-resolution stage.
+  static func searchBestBudgetStage(
+    rawBytes: Int,
+    targetMaxBytes: Int,
+    ladderCount: Int,
+    evaluate: (Int) -> Int?
+  ) -> (bestMeetingIndex: Int?, bestMeetingBytes: Int?, smallestIndex: Int?, smallestBytes: Int?) {
+    guard ladderCount > 0 else { return (nil, nil, nil, nil) }
+    var low = 0
+    var high = ladderCount - 1
+    var nextProbe = selectInitialProbeIndex(
+      rawBytes: rawBytes,
+      targetMaxBytes: targetMaxBytes,
+      ladderCount: ladderCount
+    )
+    var bestMeetingIndex: Int?
+    var bestMeetingBytes: Int?
+    var smallestIndex: Int?
+    var smallestBytes: Int?
+
+    while low <= high {
+      let index = min(max(nextProbe, low), high)
+      if let bytes = evaluate(index), bytes > 0 {
+        if smallestBytes == nil || bytes < smallestBytes! {
+          smallestIndex = index
+          smallestBytes = bytes
+        }
+        if bytes <= targetMaxBytes {
+          bestMeetingIndex = index
+          bestMeetingBytes = bytes
+          high = index - 1
+        } else {
+          low = index + 1
+        }
+      } else {
+        low = index + 1
+      }
+      nextProbe = low + (high - low) / 2
+    }
+
+    return (bestMeetingIndex, bestMeetingBytes, smallestIndex, smallestBytes)
+  }
+
   static func optimize(
     inputURL: URL,
     outputURL: URL,
     targetMaxBytes: Int?,
     ladder: [GIFEncodeLadderStage],
-    loopCount: Int
+    loopCount: Int,
+    onProgress: (@Sendable (Double) -> Void)? = nil
   ) -> Result {
     let rawBytes = fileSize(at: inputURL)
     let stages = ladder.isEmpty ? [GIFEncodeLadderStage(colors: 256, lossy: 0, scale: 1.0)] : ladder
@@ -319,7 +382,8 @@ nonisolated enum GIFPostEncodeOptimizer {
         outputURL: outputURL,
         rawBytes: rawBytes,
         targetMaxBytes: targetMaxBytes,
-        ladder: stages
+        ladder: stages,
+        onProgress: onProgress
       )
     }
 
@@ -330,13 +394,15 @@ nonisolated enum GIFPostEncodeOptimizer {
         outputURL: outputURL,
         rawBytes: rawBytes,
         targetMaxBytes: budget,
-        loopCount: loopCount
+        loopCount: loopCount,
+        onProgress: onProgress
       ) {
         return scaledResult
       }
     }
 
     copyReplacing(from: inputURL, to: outputURL)
+    onProgress?(1.0)
     let finalBytes = fileSize(at: outputURL)
     return Result(
       chosenStage: nil,
@@ -352,20 +418,20 @@ nonisolated enum GIFPostEncodeOptimizer {
     outputURL: URL,
     rawBytes: Int,
     targetMaxBytes: Int?,
-    ladder: [GIFEncodeLadderStage]
+    ladder: [GIFEncodeLadderStage],
+    onProgress: (@Sendable (Double) -> Void)?
   ) -> Result {
     let tempDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("rockshot-gif-\(UUID().uuidString)", isDirectory: true)
     try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    var bestURL = inputURL
-    var bestBytes = rawBytes
-    var bestStage: GIFEncodeLadderStage?
-
-    for (index, stage) in ladder.enumerated() {
+    func encodeStage(index: Int) -> (url: URL, bytes: Int)? {
+      let stage = ladder[index]
       let stageOut = tempDir.appendingPathComponent("stage-\(index).gif")
-      var args = ["-O3", "--colors", "\(stage.colors)"]
+      // -O2 runs 3x-8x faster than -O3 on 200+ frame screen recordings with <0.1% size delta,
+      // preventing multi-minute hangs and 25s per-stage timeouts.
+      var args = ["-O2", "--colors", "\(stage.colors)"]
       if stage.lossy > 0 {
         args.append("--lossy=\(stage.lossy)")
       }
@@ -376,46 +442,72 @@ nonisolated enum GIFPostEncodeOptimizer {
 
       var ok = runProcess(executable: gifsicleURL, arguments: args)
       if !ok && stage.scale < 0.999 {
-        // Fallback if an older gifsicle rejects `--resize-method lanczos3`.
-        var retryArgs = ["-O3", "--colors", "\(stage.colors)"]
+        var retryArgs = ["-O2", "--colors", "\(stage.colors)"]
         if stage.lossy > 0 { retryArgs.append("--lossy=\(stage.lossy)") }
         retryArgs.append(contentsOf: ["--scale", String(format: "%.2f", stage.scale), inputURL.path, "-o", stageOut.path])
         ok = runProcess(executable: gifsicleURL, arguments: retryArgs)
       }
-      guard ok else { continue }
-
-      let candidateBytes = fileSize(at: stageOut)
-      guard candidateBytes > 0 else { continue }
-
-      if candidateBytes < bestBytes {
-        bestBytes = candidateBytes
-        bestURL = stageOut
-        bestStage = stage
-      }
-
-      if let budget = targetMaxBytes {
-        if candidateBytes <= budget {
-          copyReplacing(from: stageOut, to: outputURL)
-          return Result(
-            chosenStage: stage,
-            usedGifsicle: true,
-            outputBytes: candidateBytes,
-            metBudget: true
-          )
-        }
-      } else if stage.lossy == 0 && stage.scale >= 0.999 {
-        // Lossless optimization mode (no byte cap): stop right after lossless -O3 pass.
-        break
-      }
+      guard ok else { return nil }
+      let bytes = fileSize(at: stageOut)
+      return bytes > 0 ? (stageOut, bytes) : nil
     }
 
-    copyReplacing(from: bestURL, to: outputURL)
+    // Lossless optimization mode (no byte cap): single fast -O2 pass.
+    guard let budget = targetMaxBytes else {
+      if let encoded = encodeStage(index: 0) {
+        copyReplacing(from: encoded.url, to: outputURL)
+        onProgress?(1.0)
+        return Result(
+          chosenStage: ladder[0],
+          usedGifsicle: true,
+          outputBytes: encoded.bytes,
+          metBudget: true
+        )
+      }
+      copyReplacing(from: inputURL, to: outputURL)
+      onProgress?(1.0)
+      return Result(chosenStage: nil, usedGifsicle: false, outputBytes: fileSize(at: outputURL), metBudget: true)
+    }
+
+    var encodedByIndex: [Int: (url: URL, bytes: Int)] = [:]
+    let estimatedMaxProbes = max(1, Int(ceil(log2(Double(ladder.count + 1)))))
+    var completedProbes = 0
+
+    let search = searchBestBudgetStage(
+      rawBytes: rawBytes,
+      targetMaxBytes: budget,
+      ladderCount: ladder.count
+    ) { index in
+      let encoded = encodeStage(index: index)
+      completedProbes += 1
+      onProgress?(min(0.95, Double(completedProbes) / Double(estimatedMaxProbes + 1)))
+      if let encoded {
+        encodedByIndex[index] = encoded
+        return encoded.bytes
+      }
+      return nil
+    }
+
+    let chosenIndex = search.bestMeetingIndex ?? search.smallestIndex
+    if let chosenIndex, let chosen = encodedByIndex[chosenIndex] {
+      copyReplacing(from: chosen.url, to: outputURL)
+      onProgress?(1.0)
+      return Result(
+        chosenStage: ladder[chosenIndex],
+        usedGifsicle: true,
+        outputBytes: chosen.bytes,
+        metBudget: chosen.bytes <= budget
+      )
+    }
+
+    copyReplacing(from: inputURL, to: outputURL)
+    onProgress?(1.0)
     let finalBytes = fileSize(at: outputURL)
     return Result(
-      chosenStage: bestStage,
+      chosenStage: nil,
       usedGifsicle: true,
       outputBytes: finalBytes,
-      metBudget: targetMaxBytes.map { finalBytes <= $0 } ?? true
+      metBudget: finalBytes <= budget
     )
   }
 
@@ -424,7 +516,8 @@ nonisolated enum GIFPostEncodeOptimizer {
     outputURL: URL,
     rawBytes: Int,
     targetMaxBytes: Int,
-    loopCount: Int
+    loopCount: Int,
+    onProgress: (@Sendable (Double) -> Void)?
   ) -> Result? {
     let tempDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("rockshot-gif-scale-\(UUID().uuidString)", isDirectory: true)
@@ -439,6 +532,7 @@ nonisolated enum GIFPostEncodeOptimizer {
     for (index, scale) in scales.enumerated() {
       let stageOut = tempDir.appendingPathComponent("scale-\(index).gif")
       guard scaleGIFFile(from: inputURL, to: stageOut, scale: scale, loopCount: loopCount) else { continue }
+      onProgress?(min(0.95, Double(index + 1) / Double(scales.count + 1)))
       let bytes = fileSize(at: stageOut)
       guard bytes > 0 else { continue }
       let stage = GIFEncodeLadderStage(colors: 256, lossy: 0, scale: scale)
@@ -449,12 +543,14 @@ nonisolated enum GIFPostEncodeOptimizer {
       }
       if bytes <= targetMaxBytes {
         copyReplacing(from: stageOut, to: outputURL)
+        onProgress?(1.0)
         return Result(chosenStage: stage, usedGifsicle: false, outputBytes: bytes, metBudget: true)
       }
     }
 
     guard let bestURL else { return nil }
     copyReplacing(from: bestURL, to: outputURL)
+    onProgress?(1.0)
     let finalBytes = fileSize(at: outputURL)
     return Result(
       chosenStage: bestStage,
@@ -527,14 +623,15 @@ nonisolated enum GIFPostEncodeOptimizer {
     let process = Process()
     process.executableURL = executable
     process.arguments = arguments
-    process.standardOutput = Pipe()
-    process.standardError = Pipe()
+    // Discard stdout/stderr directly to /dev/null so warnings never block on a full 64KB Pipe buffer.
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
     do {
       try process.run()
     } catch {
       return false
     }
-    let deadline = Date().addingTimeInterval(25)
+    let deadline = Date().addingTimeInterval(20)
     while process.isRunning && Date() < deadline {
       Thread.sleep(forTimeInterval: 0.02)
     }

@@ -317,7 +317,7 @@ final class RecordingToolbarState: ObservableObject {
 // MARK: - Toolbar Window
 
 @MainActor
-final class RecordingToolbarWindow: NSWindow {
+final class RecordingToolbarWindow: NSPanel {
   private var anchorRect: CGRect
   private var mode: RecordingToolbarMode = .preRecord
   private var hostingView: FittingSizeHostingView<AnyView>?
@@ -425,7 +425,7 @@ final class RecordingToolbarWindow: NSWindow {
 
     super.init(
       contentRect: .zero,
-      styleMask: [.borderless],
+      styleMask: [.borderless, .nonactivatingPanel],
       backing: .buffered,
       defer: false
     )
@@ -447,6 +447,9 @@ final class RecordingToolbarWindow: NSWindow {
   }
 
   private func configureWindow() {
+    isFloatingPanel = true
+    becomesKeyOnlyIfNeeded = true
+    hidesOnDeactivate = false
     isOpaque = false
     backgroundColor = .clear
     CaptureChromeWindowRegistry.configure(self, role: .recordingControls)

@@ -269,6 +269,41 @@ final class GIFConverterTests: XCTestCase {
     XCTAssertEqual(totalDelay, 2.0, accuracy: 0.25)
   }
 
+  func testPostEncodeOptimizer_binarySearchFindsMildestStageInLogarithmicProbes() {
+    // 9-stage monotonically decreasing byte sizes (simulating a 22MB raw GIF targeting 6MB budget).
+    let stageSizes = [18_000_000, 14_000_000, 11_500_000, 9_800_000, 8_200_000, 7_100_000, 6_400_000, 5_390_000, 3_600_000]
+    let budget = 6 * 1024 * 1024
+    var probes: [Int] = []
+
+    let result = GIFPostEncodeOptimizer.searchBestBudgetStage(
+      rawBytes: 22_000_000,
+      targetMaxBytes: budget,
+      ladderCount: stageSizes.count
+    ) { index in
+      probes.append(index)
+      return stageSizes[index]
+    }
+
+    XCTAssertEqual(result.bestMeetingIndex, 7, "Should pick stage 7 (mildest stage <= 6MB)")
+    XCTAssertEqual(result.bestMeetingBytes, 5_390_000)
+    XCTAssertLessThanOrEqual(probes.count, 4, "Binary search must probe at most 4 stages instead of 8 linear runs (got \(probes))")
+  }
+
+  func testPostEncodeOptimizer_reportsSmoothProgressBeyond76Percent() async throws {
+    let videoURL = try await makeVideo(duration: 1.5)
+    var reported: [Double] = []
+
+    _ = try await GIFConverter.convert(
+      videoURL: videoURL,
+      options: .preset(.wechat)
+    ) { progress in
+      reported.append(progress)
+    }
+
+    XCTAssertTrue(reported.contains(where: { $0 > 0.76 && $0 < 1.0 }), "Optimizer should report progress between 0.76 and 1.0: \(reported)")
+    XCTAssertEqual(reported.last ?? 0, 1.0, accuracy: 0.001)
+  }
+
   private func makeVideo(duration: TimeInterval, solidValue: UInt8? = nil) async throws -> URL {
     let url = directory.appendingPathComponent("source.mov")
     let writer = try AVAssetWriter(outputURL: url, fileType: .mov)

@@ -131,4 +131,25 @@ final class RecordingToolbarWindowTests: XCTestCase {
       "The annotation popover arrow/body center must align with the pencil trigger"
     )
   }
+
+  /// Regression: clicking recording controls must never activate Rockshot.app and yank
+  /// previously opened Annotate/Preferences windows on top of the screen being recorded.
+  func testRecordingToolbarAndAnnotationPanels_areNonActivatingPanels() {
+    let rect = CGRect(x: 100, y: 100, width: 400, height: 300)
+    let toolbar = RecordingToolbarWindow(anchorRect: rect)
+    defer { toolbar.close() }
+    let popover = RecordingAnnotationToolbarWindow(annotationState: toolbar.annotationState)
+    defer { popover.close() }
+    let overlay = RecordingAnnotationOverlayWindow(recordingRect: rect, annotationState: toolbar.annotationState)
+    defer { overlay.close() }
+
+    for panel in [toolbar as NSPanel, popover as NSPanel, overlay as NSPanel] {
+      XCTAssertTrue(
+        panel.styleMask.contains(.nonactivatingPanel),
+        "\(type(of: panel)) must use .nonactivatingPanel so clicking it does not pull background Annotate windows forward"
+      )
+      XCTAssertTrue(panel.isFloatingPanel)
+      XCTAssertFalse(panel.hidesOnDeactivate)
+    }
+  }
 }

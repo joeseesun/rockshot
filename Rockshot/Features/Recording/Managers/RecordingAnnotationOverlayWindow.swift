@@ -11,7 +11,7 @@ import AppKit
 import Combine
 
 @MainActor
-final class RecordingAnnotationOverlayWindow: NSWindow {
+final class RecordingAnnotationOverlayWindow: NSPanel {
 
   let annotationState: RecordingAnnotationState
   private let canvasView: RecordingAnnotationCanvasView
@@ -33,7 +33,7 @@ final class RecordingAnnotationOverlayWindow: NSWindow {
 
     super.init(
       contentRect: recordingRect,
-      styleMask: [.borderless],
+      styleMask: [.borderless, .nonactivatingPanel],
       backing: .buffered,
       defer: false
     )
@@ -67,6 +67,9 @@ final class RecordingAnnotationOverlayWindow: NSWindow {
   // MARK: - Configuration
 
   private func configureWindow() {
+    isFloatingPanel = true
+    becomesKeyOnlyIfNeeded = true
+    hidesOnDeactivate = false
     isOpaque = false
     backgroundColor = .clear
     hasShadow = false

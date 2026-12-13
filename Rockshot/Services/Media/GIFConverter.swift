@@ -220,7 +220,13 @@ final class GIFConverter {
         outputURL: optimizedURL,
         targetMaxBytes: options.targetMaxBytes,
         ladder: options.encodeLadder,
-        loopCount: options.loopCount
+        loopCount: options.loopCount,
+        onProgress: { fraction in
+          let mapped = 0.76 + min(1.0, max(0.0, fraction)) * 0.22
+          Task { @MainActor in
+            onProgress(mapped)
+          }
+        }
       )
 
       try? FileManager.default.removeItem(at: gifURL)
