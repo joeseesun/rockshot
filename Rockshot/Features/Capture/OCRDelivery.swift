@@ -110,6 +110,13 @@ nonisolated enum OCRDeliveryPolicy {
   static func shouldHoldTranslation(elapsed: TimeInterval) -> Bool {
     elapsed >= unattendedThreshold
   }
+
+  /// Live Accessibility text lookup must be skipped when pixels come from a frozen frame:
+  /// underlying video frames, menus, or tooltips may have changed or dismissed while frozen,
+  /// so reading live AX would mismatch what the user actually selected on screen.
+  static func shouldUseAccessibilityDirectRead(capturedFromFrozenFrame: Bool) -> Bool {
+    !capturedFromFrozenFrame
+  }
 }
 
 /// Tells the user why one OCR capture is taking long, whether or not the menu bar

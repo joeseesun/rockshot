@@ -59,6 +59,17 @@ enum ReleaseNotesCatalog {
 
   nonisolated static let bundledEntries: [ReleaseNoteEntry] = [
     ReleaseNoteEntry(
+      version: "2.9.10",
+      build: "273",
+      date: "2026-12-12",
+      headline: "OCR 识字与截屏翻译默认冻结屏幕 · 修复应用内检查更新链路并新增发版实测门禁",
+      highlights: [
+        "OCR 识字与截屏翻译默认冻结屏幕：按下快捷键瞬间 17–25ms 定格视频字幕、悬停菜单与滚动内容，框选时支持按 F 切换冻结/实时，松手直接从冻帧裁图并对齐 Windows / Linux 体验。",
+        "冻帧所见即所识：冻结模式下严格识别冻帧像素，避免底层画面切帧或弹窗关闭导致实时无障碍文本错位；OCR/翻译浮窗接入窗口排除登记，连续重截不留残影。",
+        "修复应用内 Sparkle 检查更新源并固化发版门禁脚本，确保每次发版 appcast.xml、DMG 与增量包在线 200 可达。"
+      ]
+    ),
+    ReleaseNoteEntry(
       version: "2.9.9",
       build: "272",
       date: "2026-12-11",

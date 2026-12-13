@@ -251,4 +251,9 @@ final class OCRResultCardTests: XCTestCase {
     XCTAssertEqual(OCRAfterAction.current(defaults: defaults), .copy)
     XCTAssertFalse(OCRAfterAction.windowAutoCopy(defaults: defaults))
   }
+
+  func testFrozenOCRCaptureDisablesLiveAccessibilityDirectRead() {
+    XCTAssertFalse(OCRDeliveryPolicy.shouldUseAccessibilityDirectRead(capturedFromFrozenFrame: true))
+    XCTAssertTrue(OCRDeliveryPolicy.shouldUseAccessibilityDirectRead(capturedFromFrozenFrame: false))
+  }
 }

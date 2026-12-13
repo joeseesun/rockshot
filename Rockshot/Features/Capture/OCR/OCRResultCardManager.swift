@@ -3,7 +3,7 @@
 //  Rockshot
 //
 /**
- * [INPUT]: 依赖 AppKit、SwiftUI、OCRResultCardModel、OCRResultCardView、TranslationCardManager、AnnotateTextFont、ClipboardHelper、AppStatusBarController 与 ThemeManager
+ * [INPUT]: 依赖 AppKit、SwiftUI、CaptureChromeWindowRegistry、OCRResultCardModel、OCRResultCardView、TranslationCardManager、AnnotateTextFont、ClipboardHelper、AppStatusBarController 与 ThemeManager
  * [OUTPUT]: 导出 OCRResultCardManager 与 OCRResultCardWindow（440pt Liquid Glass 非激活悬浮 OCR 结果窗：0ms 识别中骨架、未保存编辑防误丢、⌘↩ 复制/关闭、⌘T 原地接力翻译、⌘⇧J 合并换行、⌘P 钉住、⌘R 重截、设置直达 Capture → OCR）
  * [POS]: Features/Capture/OCR 的窗口生命周期管理器，与 TranslationCardManager 对齐视觉壳体并实现方案 A 原地无缝切换
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -262,6 +262,7 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
     newWindow.appearance = ThemeManager.shared.nsAppearance
     newWindow.delegate = self
     newWindow.setFrame(frame(forHeight: initialHeight), display: false)
+    CaptureChromeWindowRegistry.configureAppWindow(newWindow)
     window = newWindow
 
     if #available(macOS 26.0, *) {
@@ -308,6 +309,7 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
   private func closeWithoutRestoringFocus() {
     removeOutsideClickMonitors()
     guard let window else { return }
+    CaptureChromeWindowRegistry.shared.unregister(window)
     window.delegate = nil
     window.orderOut(nil)
     self.window = nil

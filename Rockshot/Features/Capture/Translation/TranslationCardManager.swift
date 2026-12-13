@@ -3,7 +3,7 @@
 //  Rockshot
 //
 /**
- * [INPUT]: depends on AppKit, SwiftUI, TranslationCardModel, TranslationCardView, AnnotateTextFont, AppStatusBarController, and ThemeManager
+ * [INPUT]: depends on AppKit, SwiftUI, CaptureChromeWindowRegistry, TranslationCardModel, TranslationCardView, AnnotateTextFont, AppStatusBarController, and ThemeManager
  * [OUTPUT]: provides TranslationCardManager, TranslationCardPasteboard, and TranslationCardWindow (440pt Liquid Glass Bob-style non-activating floating NSPanel with click-outside dismiss, ⌘P pin, ⌘R re-snip, and ⌘⇧J line-break merge)
  * [POS]: window lifecycle manager for Features/Capture/Translation; single floating card entry point shared by ⌥⇧2 snip translate, QuickAccess card, Super Pin, and Clipboard Panel
  * [PROTOCOL]: Update this header on change, then check CLAUDE.md
@@ -234,6 +234,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     newWindow.appearance = ThemeManager.shared.nsAppearance
     newWindow.delegate = self
     newWindow.setFrame(frame(forHeight: initialHeight), display: false)
+    CaptureChromeWindowRegistry.configureAppWindow(newWindow)
     window = newWindow
 
     if #available(macOS 26.0, *) {
@@ -295,6 +296,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   private func closeWithoutRestoringFocus() {
     removeOutsideClickMonitors()
     guard let window else { return }
+    CaptureChromeWindowRegistry.shared.unregister(window)
     window.delegate = nil
     window.orderOut(nil)
     self.window = nil

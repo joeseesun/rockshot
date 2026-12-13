@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.9.10] - 2026-12-12
+
+### Added & Improved
+- **OCR 识字与截屏翻译默认冻结屏幕（所见即所识，三端齐平）**：
+  - 复用区域截图同款 17–25ms 主屏同步冻帧与副屏后台并行冻帧（遵循「冻结屏幕」设置）：按下 OCR 或截屏翻译快捷键瞬间定格当前画面，视频字幕、直播画面、滚动日志、hover 浮层与右键菜单不再消失或切走；选区过程中支持按 `F` 随时切换冻结/实时。
+  - 冻结模式下松手直接从冻帧裁剪目标像素并立即释放整屏内存，同时跳过实时无障碍读屏（`OCRDeliveryPolicy.shouldUseAccessibilityDirectRead`），严格只识别冻帧画面，彻底避免底层窗口变化导致「框 A 认 B」的错位。
+  - `OCRResultCardManager` 与 `TranslationCardManager` 接入 `CaptureChromeWindowRegistry.configureAppWindow`，点击「重截」时按窗口 ID 自动排除，不会把刚关闭的卡片冻进画面。
+
+### Fixed
+- **修复应用内 Sparkle 检查更新链路并固化发版门禁**：
+  - 修复 `v2.9.9` GitHub Release 漏传 `appcast.xml` 导致 `SUFeedURL` 返回 404 的问题（已为 `v2.9.9` 线上补传并恢复 `HTTP/2 200`）。
+  - 新增 `scripts/verify-release-feed.sh` 发版实测门禁：自动读取 `Info.plist` `SUFeedURL`，逐项校验 `appcast.xml`、`DMG` 与 `BinaryDelta` 全部返回 `HTTP/2 200`、版本号与字节数精确匹配。
+
 ## [2.9.9] - 2026-12-11
 
 ### Added & Improved
