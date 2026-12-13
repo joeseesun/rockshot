@@ -2,7 +2,7 @@
 //  CaptureViewModel.swift
 //  Rockshot
 //
-//  [INPUT]: ScreenCaptureManager、WindowListDisplaySnapshot、AreaSelectionController、CaptureChromeWindowRegistry、PostCaptureActionHandler
+//  [INPUT]: ScreenCaptureManager、WindowListDisplaySnapshot、AreaSelectionController、CaptureChromeWindowRegistry、PostCaptureActionHandler、TranslationCardManager、OCRService、OCRAnalysisTranscript、OCRResultCardManager
 //  [OUTPUT]: ImageFormatOption、VideoFormatOption、ScreenCaptureViewModel
 //  [POS]: Features/Capture 的总编排器，协调区域/窗口/全屏/冻结/OCR/滚动截图与录屏入口，松手即时抓取无叠加层与无软件光标快照
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -2921,6 +2921,11 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
   }
 
   private func runTextCapture(purpose: TextCapturePurpose, forceOCRWindow: Bool = false) {
+    // A resnip has already hidden the previous card. Restore it if the selection can't start.
+    if forceOCRWindow && (isOCRProcessing || isAreaSelectionActive) {
+      OCRResultCardManager.shared.cancelResnipIfNeeded()
+    }
+
     // A previous OCR is still capturing/recognizing: tell the user at the pointer
     // instead of silently ignoring the shortcut (which reads as the app hanging).
     if isOCRProcessing {
@@ -3314,15 +3319,9 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
         )
         : nil
 
-      let recognizingOCRCardModel: OCRResultCardModel? = (purpose == .copyText && ocrDeliveryPlan.openWindow)
-        ? OCRResultCardManager.shared.presentRecognizing(
-          anchorRect: selectedRect,
-          sourceAppName: capturedFrontmostAppName
-        )
-        : nil
-
+      let opensOCRWindow = purpose == .copyText && ocrDeliveryPlan.openWindow
       let suppressesProgressToast = purpose == .translate
-        || recognizingOCRCardModel != nil
+        || opensOCRWindow
         || AppStatusBarController.shared.isMenuBarIconVisible
       let progressToast: AppToastHandle? = suppressesProgressToast
         ? nil
@@ -3339,6 +3338,26 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
 
       Task { @MainActor in
         var progressToastResolved = false
+        var recognizingOCRCardModel: OCRResultCardModel?
+        // A missing mouse-up snapshot or failed crop falls back to live display capture.
+        // Only present the analysis window once that read finishes, so the window
+        // cannot appear in the region being analyzed.
+        @MainActor func presentOCRWindowIfNeeded() {
+          guard opensOCRWindow, recognizingOCRCardModel == nil else { return }
+          recognizingOCRCardModel = OCRResultCardManager.shared.presentRecognizing(
+            anchorRect: selectedRect,
+            sourceAppName: capturedFrontmostAppName
+          )
+        }
+
+        // Closing or replacing an in-progress window invalidates its pending side effects,
+        // including any automatic clipboard write after recognition.
+        @MainActor func acceptsResult() -> Bool {
+          guard !Task.isCancelled else { return false }
+          guard let recognizingOCRCardModel else { return true }
+          return OCRResultCardManager.shared.model === recognizingOCRCardModel
+        }
+
         defer {
           frozenSession?.invalidate()
           self.lazyAreaSnapshotFailedDisplayIDs.removeAll()
@@ -3351,6 +3370,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           }
         }
         await Task.yield()
+        guard acceptsResult() else { return }
 
         do {
           let operationStartTime = CFAbsoluteTimeGetCurrent()
@@ -3360,7 +3380,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
 
           // Capture the screen region (frozen crop fast-path or live fallback)
           let captureStartTime = CFAbsoluteTimeGetCurrent()
-          guard let captured = try await self.captureTextSelectionImage(
+          let captured = try await self.captureTextSelectionImage(
             selection: selection,
             frozenSession: frozenSession,
             mouseUpSnapshots: mouseUpSnapshots,
@@ -3369,7 +3389,13 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
             excludeDesktopWidgets: excludeDesktopWidgets,
             excludeOwnApplication: excludeOwnApplication,
             prefetchedContentTask: prefetchedContentTask
-          ) else {
+          )
+          guard acceptsResult() else {
+            AppStatusBarController.shared.setProcessing(false)
+            return
+          }
+          presentOCRWindowIfNeeded()
+          guard let captured else {
             AppStatusBarController.shared.setProcessing(false)
             if translatesInPlace { TranslationCardManager.shared.cancelResnipIfNeeded() }
             if let cardModel = recognizingTranslateCardModel {
@@ -3393,6 +3419,9 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
             return
           }
           let image = captured.image
+          if let ocrCardModel = recognizingOCRCardModel {
+            OCRResultCardManager.shared.attachImage(image, to: ocrCardModel)
+          }
           if translatesInPlace {
             AppStatusBarController.shared.setProcessing(false)
             // Preserve the selection's point size and its original Retina pixels.
@@ -3409,15 +3438,19 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
 
           let processingStartTime = CFAbsoluteTimeGetCurrent()
           slowNotice.start()
-          let axDirectText = OCRDeliveryPolicy.shouldUseAccessibilityDirectRead(
+          // Live AX returns flat text. Both frozen frames and on-image selection
+          // need the recognition result to come from the exact captured pixels.
+          let needsLayout = recognizingOCRCardModel != nil
+          let axDirectText = !needsLayout && OCRDeliveryPolicy.shouldUseAccessibilityDirectRead(
             capturedFromFrozenFrame: captured.capturedFromFrozenFrame
           ) ? AccessibilityTextReader.extractText(inAppKitRect: selectedRect) : nil
               let textOutcome: OCRTextOutcome
+              var lines: [OCRTextLine] = []
               let usedAccessibilityDirectRead: Bool
               var optionalQRResult: QRCodeDetectionResult?
 
               if purpose == .translate {
-                let visionOutcome = await self.recognizeOCRText(in: image)
+                let visionOutcome = await self.recognizeOCRText(in: image).outcome
                 let visionTextCount = visionOutcome.text?.count ?? 0
                 if let axDirectText, axDirectText.count >= visionTextCount, axDirectText.count > 0 {
                   textOutcome = .recognized(axDirectText)
@@ -3432,7 +3465,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                   textOutcome = .recognized(axDirectText)
                   usedAccessibilityDirectRead = true
                 } else {
-                  textOutcome = await self.recognizeOCRText(in: image)
+                  (textOutcome, lines) = await self.recognizeOCRText(in: image, preservingLayout: needsLayout)
                   usedAccessibilityDirectRead = false
                 }
                 optionalQRResult = await qrResultTask
@@ -3508,6 +3541,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
               AppStatusBarController.shared.setProcessing(false)
 
               if let ocrCardModel = recognizingOCRCardModel {
+                guard acceptsResult() else { return }
                 guard let clipboardText else {
                   let failureMessage: String
                   if let failure = textOutcome.failure {
@@ -3528,6 +3562,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                 let structuredContent = await Task.detached(priority: .userInitiated) {
                   OCRStructuredCache.shared.content(forClipboardText: clipboardText)
                 }.value
+                guard acceptsResult() else { return }
                 let entities = Self.detectActionableEntities(
                   in: clipboardText,
                   qrPayloads: qrResult.detections.map(\.payload)
@@ -3546,7 +3581,8 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                   text: clipboardText,
                   autoCopied: shouldAutoCopy,
                   structuredContent: structuredContent,
-                  entities: entities
+                  entities: entities,
+                  lines: lines
                 )
                 var windowContext = performanceContext
                 windowContext["chars"] = "\(clipboardText.count)"
@@ -3680,6 +3716,8 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
             } catch {
               // Error feedback
               AppStatusBarController.shared.setProcessing(false)
+              guard acceptsResult() else { return }
+              presentOCRWindowIfNeeded()
               DiagnosticLogger.shared.logError(.ocr, error, "OCR capture failed")
               if translatesInPlace {
                 TranslationCardManager.shared.cancelResnipIfNeeded()
@@ -3772,22 +3810,50 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     }
   }
 
-  private func recognizeOCRText(in image: CGImage) async -> OCRTextOutcome {
+  private func recognizeOCRText(
+    in image: CGImage,
+    preservingLayout: Bool = false
+  ) async -> (outcome: OCRTextOutcome, lines: [OCRTextLine]) {
     let startTime = CFAbsoluteTimeGetCurrent()
 
     do {
-      let text = try await OCRService.shared.recognizeText(
-        from: image,
+      let request = OCRRequest(
+        image: image,
         preferredLanguageIdentifier: AppLanguageManager.shared.activeOCRLanguageIdentifier,
         contentType: .interfaceText
       )
+      let text: String
+      let lines: [OCRTextLine]
+      if preservingLayout {
+        let provider = OCRModelResolver().resolveStoredSelection().provider
+        switch provider.engine {
+        case .vision:
+          let vision = try await OCRService.shared.recognizeLayout(request)
+          let aspect = CGFloat(image.width) / CGFloat(image.height)
+          let transcript = OCRAnalysisTranscript(lines: vision.lines, aspectRatio: aspect)
+          lines = transcript.lines
+          if !transcript.hasSeparateColumns {
+            OCRStructuredCache.shared.record(text: transcript.text, lines: lines, aspectRatio: aspect)
+          }
+          text = transcript.text
+        case .remote:
+          // The selected endpoint supplies the text once. Only Vision reads the image
+          // for line positions, and unavailable local geometry must not discard that text.
+          async let layout = try? OCRService.shared.recognizeLayout(request)
+          text = try await provider.recognize(request).text
+          lines = await layout?.lines ?? []
+        }
+      } else {
+        text = try await OCRService.shared.recognize(request).text
+        lines = []
+      }
       DiagnosticLogger.shared.log(
         .debug,
         .ocr,
         "OCR text recognition timing",
         context: ["durationMs": Self.elapsedMilliseconds(since: startTime)]
       )
-      return .recognized(text)
+      return (.recognized(text), lines)
     } catch OCRError.noTextFound {
       DiagnosticLogger.shared.log(
         .debug,
@@ -3795,7 +3861,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
         "OCR text recognition found no text",
         context: ["durationMs": Self.elapsedMilliseconds(since: startTime)]
       )
-      return .noText
+      return (.noText, [])
     } catch {
       DiagnosticLogger.shared.logError(
         .ocr,
@@ -3803,7 +3869,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
         "OCR text recognition failed",
         context: ["durationMs": Self.elapsedMilliseconds(since: startTime)]
       )
-      return .failed(error)
+      return (.failed(error), [])
     }
   }
 

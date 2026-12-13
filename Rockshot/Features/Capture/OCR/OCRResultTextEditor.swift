@@ -4,7 +4,7 @@
 //
 /**
  * [INPUT]: 依赖 AppKit 与 SwiftUI
- * [OUTPUT]: 导出 OCRResultTextEditor（封装 NSScrollView + NSTextView，支持精确选区回传、无主菜单场景下的 ⌘A/C/X/V/Z/⇧⌘Z、Esc 关闭与霞鹜文楷/等宽代码排版）
+ * [OUTPUT]: 导出 OCRResultTextEditor（封装 NSScrollView + NSTextView，支持图文选区双向联动、无主菜单场景下的 ⌘A/C/X/V/Z/⇧⌘Z、Esc 关闭与霞鹜文楷/等宽代码排版）
  * [POS]: Features/Capture/OCR 的可编辑文本视图组件，供 OCRResultCardView 承载识别正文并驱动选区感知动作
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -18,6 +18,7 @@ struct OCRResultTextEditor: NSViewRepresentable {
   @Binding var selectedRange: NSRange?
   let isCode: Bool
   let requestInitialFocus: Bool
+  var onEditorClick: (() -> Void)? = nil
 
   func makeCoordinator() -> Coordinator {
     Coordinator(parent: self)
@@ -34,6 +35,9 @@ struct OCRResultTextEditor: NSViewRepresentable {
 
     let textView = OCRResultNSTextView()
     textView.delegate = context.coordinator
+    textView.onEditorClick = onEditorClick
+    textView.minSize = .zero
+    textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
     textView.drawsBackground = false
     textView.backgroundColor = .clear
     textView.isEditable = true
@@ -81,9 +85,16 @@ struct OCRResultTextEditor: NSViewRepresentable {
     context.coordinator.parent = self
     guard let textView = scrollView.documentView as? OCRResultNSTextView else { return }
 
-    let targetFont = Self.resolvedFont(for: text, isCode: isCode)
-    let paragraphStyle = Self.makeParagraphStyle(isCode: isCode)
-    if textView.font != targetFont {
+    textView.onEditorClick = onEditorClick
+    // A drag on the image can change selection many times per second.
+    // Resolve text metrics only when the content or style changes.
+    let coordinator = context.coordinator
+    coordinator.isApplyingExternalUpdate = true
+    defer { coordinator.isApplyingExternalUpdate = false }
+    if textView.string != text || coordinator.lastCodeStyle != isCode {
+      coordinator.lastCodeStyle = isCode
+      let targetFont = Self.resolvedFont(for: text, isCode: isCode)
+      let paragraphStyle = Self.makeParagraphStyle(isCode: isCode)
       textView.font = targetFont
       textView.defaultParagraphStyle = paragraphStyle
       textView.typingAttributes = [
@@ -91,10 +102,7 @@ struct OCRResultTextEditor: NSViewRepresentable {
         .foregroundColor: NSColor.labelColor,
         .paragraphStyle: paragraphStyle,
       ]
-    }
 
-    if textView.string != text {
-      context.coordinator.isApplyingExternalUpdate = true
       let fullRange = NSRange(location: 0, length: (textView.string as NSString).length)
       if textView.shouldChangeText(in: fullRange, replacementString: text) {
         textView.replaceCharacters(in: fullRange, with: text)
@@ -112,7 +120,14 @@ struct OCRResultTextEditor: NSViewRepresentable {
       )
       let end = (textView.string as NSString).length
       textView.setSelectedRange(NSRange(location: end, length: 0))
-      context.coordinator.isApplyingExternalUpdate = false
+    }
+
+    if let selectedRange, selectedRange != textView.selectedRange(),
+       NSMaxRange(selectedRange) <= (textView.string as NSString).length {
+      textView.setSelectedRange(selectedRange)
+      textView.scrollRangeToVisible(selectedRange)
+    } else if selectedRange == nil, textView.selectedRange().length > 0 {
+      textView.setSelectedRange(NSRange(location: textView.selectedRange().location, length: 0))
     }
 
     if requestInitialFocus && !context.coordinator.hasFocusedOnce {
@@ -142,15 +157,21 @@ struct OCRResultTextEditor: NSViewRepresentable {
     weak var textView: OCRResultNSTextView?
     var isApplyingExternalUpdate = false
     var hasFocusedOnce = false
+    var lastCodeStyle: Bool
 
     init(parent: OCRResultTextEditor) {
       self.parent = parent
+      lastCodeStyle = parent.isCode
     }
 
     func focusWhenReady(attempt: Int = 0) {
       DispatchQueue.main.async { [weak self] in
-        guard let self, let textView = self.textView else { return }
+        guard let self, !self.hasFocusedOnce, let textView = self.textView else { return }
         if let window = textView.window {
+          if self.parent.selectedRange != nil {
+            self.hasFocusedOnce = true
+            return
+          }
           if window.firstResponder !== textView {
             window.makeFirstResponder(textView)
           }
@@ -180,12 +201,7 @@ struct OCRResultTextEditor: NSViewRepresentable {
       let range = textView.selectedRange()
       let normalized: NSRange? = range.length > 0 ? range : nil
       if parent.selectedRange != normalized {
-        DispatchQueue.main.async { [weak self] in
-          guard let self else { return }
-          if self.parent.selectedRange != normalized {
-            self.parent.selectedRange = normalized
-          }
-        }
+        parent.selectedRange = normalized
       }
     }
   }
@@ -195,6 +211,13 @@ struct OCRResultTextEditor: NSViewRepresentable {
 /// floating panel even when Rockshot runs in `.accessory` mode without a visible Edit menu,
 /// and forwards Escape (`cancelOperation`) to close the OCR result window.
 final class OCRResultNSTextView: NSTextView {
+  var onEditorClick: (() -> Void)?
+
+  override func mouseDown(with event: NSEvent) {
+    onEditorClick?()
+    super.mouseDown(with: event)
+  }
+
   override func cancelOperation(_ sender: Any?) {
     window?.cancelOperation(sender)
   }

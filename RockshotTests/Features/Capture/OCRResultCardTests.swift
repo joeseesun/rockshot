@@ -4,11 +4,12 @@
 //
 /**
  * [INPUT]: 依赖 XCTest 与 @testable import Rockshot（OCRDeliveryPolicy、OCRAfterAction、OCRResultCardModel、RockshotConfigurationExporter/Importer/DefaultDocument）
- * [OUTPUT]: 导出 OCRResultCardTests，覆盖 OCR 交付策略全组合、可编辑结果窗状态机（未保存编辑保护/选区感知/合并换行/还原原文）与 config.toml 往返校验
+ * [OUTPUT]: 导出 OCRResultCardTests，覆盖 OCR 交付策略全组合、双栏分析窗（图文联动/屏幕适配/未保存编辑保护/选区感知/合并换行/还原原文）与 config.toml 往返校验
  * [POS]: Features/Capture 的可编辑 OCR 结果窗口单元测试套件
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
+import CoreGraphics
 import XCTest
 @testable import Rockshot
 
@@ -187,6 +188,76 @@ final class OCRResultCardTests: XCTestCase {
     model.updateText("Short")
     XCTAssertFalse(model.isSelectionActive)
     XCTAssertEqual(model.effectiveText, "Short")
+  }
+
+  func testImageAndEditorShareSelectionIncludingComposedCharacters() throws {
+    let model = OCRResultCardModel()
+    let context = try XCTUnwrap(CGContext(
+      data: nil, width: 200, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ))
+    let image = try XCTUnwrap(context.makeImage())
+    model.attachImage(image)
+    XCTAssertTrue(model.image === image)
+    let text = "截图👩‍💻文字"
+    let line = OCRTextLine(text: text, confidence: 1, boundingBox: CGRect(x: 0, y: 0, width: 1, height: 1))
+    model.selectInImage(NSRange(location: 0, length: 1))
+    XCTAssertNil(model.imageSelection)
+    model.completeRecognition(text: text, lines: [line])
+    XCTAssertEqual(model.lines.first?.text, text)
+    model.selectInImage(NSRange(location: 3, length: 1))
+    XCTAssertEqual(model.selectedRange, (text as NSString).range(of: "👩‍💻"))
+    XCTAssertEqual(model.effectiveText, "👩‍💻")
+    let word = (text as NSString).range(of: "文字")
+    model.updateSelection(word)
+    XCTAssertEqual(model.imageSelection, word)
+    XCTAssertEqual(model.effectiveText, "文字")
+    model.selectInImage(nil)
+    XCTAssertNil(model.selectedRange)
+    XCTAssertEqual(model.effectiveText, text)
+  }
+
+  func testImageSelectionAfterEditDoesNotUseStaleOffsetsOrDiscardEdits() {
+    let model = OCRResultCardModel(phase: .ready, originalText: "原始截图文字")
+    model.updateText("改写")
+    model.updateSelection(NSRange(location: 0, length: 1))
+    XCTAssertNil(model.imageSelection)
+    model.selectInImage(NSRange(location: 2, length: 2))
+    XCTAssertNil(model.selectedRange)
+    XCTAssertEqual(model.effectiveText, "截图")
+    model.markCopiedCurrentEdit(emitFeedback: true)
+    XCTAssertTrue(model.hasUnsavedEdits)
+    XCTAssertFalse(model.shouldDismissOnOutsideClick)
+    model.updateSelection(nil)
+    XCTAssertNil(model.imageOnlyRange)
+    XCTAssertEqual(model.effectiveText, "改写")
+    model.restoreOriginal()
+    model.selectInImage(NSRange(location: 2, length: 2))
+    XCTAssertEqual(model.selectedRange, model.imageSelection)
+    XCTAssertEqual(model.effectiveText, "截图")
+  }
+
+  func testCopyingPartOfAnEditPreservesItUntilFullCopy() {
+    let model = OCRResultCardModel(phase: .ready, originalText: "abc")
+    model.updateText("部分改动")
+    model.updateSelection(NSRange(location: 0, length: 2))
+    model.markCopiedCurrentEdit()
+    XCTAssertTrue(model.hasUnsavedEdits)
+    model.updateSelection(NSRange(location: 0, length: 4))
+    model.markCopiedCurrentEdit()
+    XCTAssertFalse(model.hasUnsavedEdits)
+  }
+
+  func testAnalysisWindowFitsSmallSecondaryDisplayAndLongCaptures() {
+    let anchor = CGRect(x: -610, y: 50, width: 300, height: 5000)
+    for screen in [CGRect(x: -700, y: -80, width: 700, height: 430),
+                   CGRect(x: -1920, y: 0, width: 1920, height: 1080)] {
+      let frame = OCRResultCardManager.initialFrame(for: anchor, visible: screen)
+      XCTAssertTrue(screen.contains(frame))
+      XCTAssertEqual(frame.midX, screen.midX, accuracy: 0.5)
+      XCTAssertEqual(frame.midY, screen.midY, accuracy: 0.5)
+      XCTAssertLessThanOrEqual(frame.height, 780)
+    }
   }
 
   func testModelMergeLineBreaksReusesNormalizerAndTracksDirty() {

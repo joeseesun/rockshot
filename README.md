@@ -54,7 +54,7 @@
 | 模块 | 你能直接得到什么 |
 | :--- | :--- |
 | **全场景截图、超级钉图与统一临时中转浮岛** | 默认开启**冻结屏幕所见即所截**（菜单栏弹层、通知中心与播放中视频帧瞬间定格），底部磨砂模式胶囊一键或按 `A` / 拖拽前 `Space` 切窗口、`F` 切冻结/实况；覆盖全屏、区域、窗口、UI 智能元素与丝滑去重滚动长截图（拼完直达标注）；`⇧⌘8` 直钉桌面，滚轮缩放低至 `5%`，支持 **Hover 顶部移动控制条**、按住 `Space` 抓手拖窗、**三档响应式精简控件**、Live Text 划词取字、边框美化开关与**统一便携临时中转浮岛（Drop Shelf）** |
-| **结构化 OCR 与可编辑结果窗 / 取色 / 标尺** | **OCR 识字与截屏翻译默认冻结屏幕**（视频字幕、悬浮菜单与滚动日志瞬间定格，支持 `F` 切换冻结/实况）；支持配置「直接复制」或「打开可编辑结果窗」（`⌥` 松手单次反转），窗内可局部改字、合并换行（`⌘⇧J`）、还原原文、选区优先复制或 `⌘T` 一键原地切换翻译窗；框选表格直接还原行列粘进飞书/Excel/Markdown，框选代码自动去行号保缩进；Snipaste 式实时放大镜取色（`X` 切格式 / `C` 即拷即退）、主体抠图、像素级标尺 |
+| **结构化 OCR 与图文分析窗口 / 取色 / 标尺** | 默认冻结画面，按 `F` 切换实况。可选「自动复制」或「打开分析窗口」。按住 `⌥` 松手可切换本次操作。左侧在截图上拖选文字，右侧可改字、合并换行（`⌘⇧J`）、还原原文、选区优先复制或 `⌘T` 一键原地切换翻译窗；框选表格直接还原行列粘进飞书/Excel/Markdown，框选代码自动去行号保缩进；Snipaste 式实时放大镜取色（`X` 切格式 / `C` 即拷即退）、主体抠图、像素级标尺 |
 | **剪贴板融合面板与防膨胀护栏** | 文本/链接/代码/颜色/图片/音视频/文件自动分类（截图历史合一、双层中性卡片与列表分栏检查器）；原生 AppKit 文件拖出与微信 PNG 物化；`1/7/30天/永久` 四档保留与跨应用语义去重；斜杠秒筛、即敲即算/净链/脱敏灵动动作、连续粘贴栈与三档防膨胀护栏 |
 | **标注美化与多图同画布拼接** | 25 款丝绸流体渐变与默认四边等宽自动平衡留白、macOS/Arc 窗口顶栏外框、一键隐私脱敏与聊天头像昵称打码、原位擦字重写、焦点放大卡，支持多图拖入与「从剪贴板添加拼接图片」同画布自由排布 |
 | **AI 标注、一键发送 AI 与 38 套模型预设** | 编辑器内 `⌘K` 一句话调用本机 Apple Intelligence / 38 套云端与本机免 Key 模型（DeepSeek、词元跳动、硅基流动、OpenRouter、OpenCode Go、Claude Anthropic、Ollama、Magpie、LM Studio、MLX 等）/ Claude Code / Codex 动手标注；卡片右键一键发给桌面 AI 应用 |
@@ -132,6 +132,7 @@ curl -fsSL https://raw.githubusercontent.com/joeseesun/rockshot/master/reset-per
 <img src="docs/assets/ocr-table.webp" width="760" alt="结构化表格 OCR 识别" />
 
 - **冻帧识字与自定义 OCR（`⇧⌘2`）**：按下快捷键瞬间冻结屏幕（支持 `F` 切换实况），视频字幕与瞬态浮层稳定框选；默认调用本机 Apple Vision 离线高速识字，也可在设置中切换至任意 OpenAI 兼容视觉接口。
+- **图文分析窗口**：在「设置 → 截屏 → OCR → 识别完成后」选择「自动复制」或「打开分析窗口」。默认自动复制，框选松手时按住 `⌥` 可仅本次打开窗口并保留原剪贴板。左侧可缩放截图、拖选文字、双击选词，右侧可校对和编辑。原文未改动时两侧选区同步。按 `⌘C` 复制并保留窗口，`⌘T` 翻译选中内容。
 - **结构化表格与代码还原**：框选表格自动还原行列结构，浮出卡片一键复制为 **Excel / 飞书多维表格 TSV**、**Markdown 表格**或 **CSV**；框选代码自动剥离行号并保留缩进层级；普通段落照常复制纯文本。
 - **实时放大镜取色**：选框阶段默认浮现像素级放大镜（含非冻结实时模式），鼠标悬停按 `X` 实时切换 `#HEX` / `rgb(r, g, b)`，按 `C` 直接复制色值并即刻退出；独立取色窗额外支持复制为 `HSL`、`HSB`、`CMYK`、`OKLCH` 或 `SwiftUI Color` 代码。
 - **主体一键抠图（`⇧⌘1`）**：将人物或物体从背景中分离，支持安全自动裁除四周空白透明边。
@@ -351,7 +352,7 @@ Or install manually:
 - **Series-friendly workflow**: Repeat the last region with `⌃⌘⇧4`, and optionally hide desktop icons & widgets during captures.
 
 ### 2. Text (Structured OCR), Color Picker, Subject Cutout & Screen Ruler
-- **On-device, custom & editable-window OCR (`⇧⌘2`)**: Runs offline via Apple Vision by default, or connects to any OpenAI-compatible vision endpoint. Configure **Direct Copy** (default) or **Open Editable Result Window** (with optional auto-copy, off by default; hold `⌥` on release to flip once) to fix typos, merge line breaks (`⌘⇧J`), copy a selected span (`⌘↩`), or hand off in place to the Bob-style translation card (`⌘T`).
+- **Screenshot OCR (`⇧⌘2`)** uses Apple Vision by default and supports custom vision endpoints. Choose **Copy Automatically** or **Open Analysis Window**. Hold `⌥` when releasing the mouse to switch for one capture. Drag over text in the original image on the left or edit the transcript on the right. Selections stay in sync until you edit the text. Use `⌘C` to copy without closing, `⌘⇧J` to merge lines, or `⌘T` to translate the selection.
 - **Structured Table & Code OCR**: Capturing a table reconstructs rows and columns ready to paste into **Excel, Feishu/Lark, Markdown, or CSV**; capturing code strips line numbers while preserving indentation.
 - **Magnifier Color Picker**: Active by default in area selection (including live non-frozen mode)—press `X` to toggle `#HEX` / `rgb(r, g, b)` live and `C` to copy & exit immediately, or open the full result card for `HSL`, `HSB`, `CMYK`, `OKLCH`, and `SwiftUI` code.
 - **Subject Cutout (`⇧⌘1`) & Screen Ruler (`⌥⇧M`)**: Lift subjects from backgrounds with safe transparent-edge auto-crop; measure pixel/point gaps between UI edges with content snapping and exportable guides.

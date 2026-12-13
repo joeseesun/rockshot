@@ -3,9 +3,9 @@
 //  Rockshot
 //
 /**
- * [INPUT]: 依赖 SwiftUI、OCRResultCardModel、OCRResultTextEditor、TranslationIconPillButton、LiquidGlassActionButton、OCRStructuredDelivery、OCRActionableEntity 与 L10n
- * [OUTPUT]: 导出 OCRResultCardView（与 Bob 翻译窗同源的 440pt Liquid Glass 可编辑 OCR 结果视图，含选区感知复制/翻译、合并换行、还原原文、表格/代码一键复制及链接/二维码实体条）
- * [POS]: Features/Capture/OCR 的根 SwiftUI 视图，嵌入 OCRResultCardWindow 并向 OCRResultCardManager 回报动态高度
+ * [INPUT]: 依赖 SwiftUI、OCRResultCardModel、OCRResultTextEditor、OCRImageSelectionView、TranslationIconPillButton、LiquidGlassActionButton、OCRStructuredDelivery、OCRActionableEntity 与 L10n
+ * [OUTPUT]: 导出 OCRResultCardView（双栏截图识别与可编辑 OCR 结果视图，含选区感知复制/翻译、合并换行、还原原文、表格/代码一键复制及链接/二维码实体条）
+ * [POS]: Features/Capture/OCR 的根 SwiftUI 视图，嵌入 OCRResultCardWindow 并随窗口调整两侧工作区
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -20,7 +20,6 @@ struct OCRResultCardView: View {
   let onCopyPrimary: () -> Void
   let onTranslate: () -> Void
   let onOpenSettings: () -> Void
-  let onHeightChange: (CGFloat) -> Void
 
   @State private var copiedPrimaryFeedback = false
   @State private var copiedPrimaryResetTask: Task<Void, Never>?
@@ -33,49 +32,122 @@ struct OCRResultCardView: View {
   private static let collapsedEntityLimit = 3
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(spacing: 0) {
       topBar
-
-      switch model.phase {
-      case .recognizing:
-        recognizingSkeletonSection
-      case .failed(let message):
-        recognitionFailureSection(message: message)
-      case .ready:
-        readyContentSection
-      }
-
-      footerBar
-    }
-    .padding(.horizontal, Self.margin)
-    .padding(.top, 12)
-    .padding(.bottom, Self.margin)
-    .frame(width: OCRResultCardManager.cardWidth, alignment: .leading)
-    .fixedSize(horizontal: false, vertical: true)
-    .background(
+        .padding(.horizontal, Self.margin)
+        .frame(height: 48)
+      Divider()
       GeometryReader { proxy in
-        Color.clear
-          .onAppear { onHeightChange(proxy.size.height) }
-          .onChange(of: proxy.size.height) { onHeightChange($0) }
+        let rightWidth = min(proxy.size.width * 0.54, max(372, proxy.size.width * 0.42))
+        HStack(spacing: 0) {
+          imagePane
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+          Divider()
+          transcriptPane
+            .frame(width: rightWidth, height: proxy.size.height)
+        }
       }
-    )
+      Divider()
+      footerBar
+        .padding(.horizontal, Self.margin)
+        .frame(height: 54)
+    }
     .onDisappear {
       copiedPrimaryResetTask?.cancel()
       copiedStructuredResetTask?.cancel()
     }
-    .onChange(of: model.copyFeedbackGeneration) { _ in
-      if model.isPinned {
-        flashPrimaryCopied()
+    .onChange(of: model.copyFeedbackGeneration) { _ in flashPrimaryCopied() }
+    .ignoresSafeArea()
+  }
+
+  private func paneLabel(_ title: String, icon: String) -> some View {
+    Label(title, systemImage: icon)
+      .font(.system(size: 12, weight: .semibold))
+      .foregroundStyle(LiquidGlassTokens.inkBody)
+      .lineLimit(1)
+  }
+
+  private var imagePane: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 8) {
+        paneLabel(L10n.OCRResult.imagePaneTitle, icon: "photo")
+        Spacer(minLength: 0)
+        if let image = model.image {
+          Text(verbatim: "\(image.width) × \(image.height)")
+            .font(.system(size: 11).monospacedDigit())
+            .foregroundStyle(LiquidGlassTokens.inkMuted)
+        }
+      }
+      .padding(.horizontal, Self.margin)
+      .frame(height: 38)
+
+      if let image = model.image {
+        OCRImageSelectionView(
+          image: image,
+          lines: model.lines,
+          text: model.originalText,
+          selection: model.imageSelection,
+          onSelect: { model.selectInImage($0) }
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else {
+        ZStack {
+          Color.black.opacity(0.06)
+          if model.phase == .recognizing {
+            ProgressView().controlSize(.small)
+          } else {
+            Image(systemName: "photo").font(.largeTitle).foregroundStyle(.secondary)
+          }
+        }
       }
     }
-    .frame(maxHeight: .infinity, alignment: .top)
-    .ignoresSafeArea()
+  }
+
+  private var transcriptPane: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 6) {
+        paneLabel(L10n.OCRResult.textPaneTitle, icon: "text.alignleft")
+        Spacer(minLength: 0)
+        if model.phase == .ready {
+          if model.imageOnlyRange != nil {
+            badgePill(text: L10n.OCRResult.originalSelectionBadge, tint: Color.accentColor)
+          } else {
+            countBadge
+          }
+        }
+      }
+      .frame(height: 38)
+
+      switch model.phase {
+      case .recognizing:
+        recognizingSkeletonSection
+        Spacer()
+      case .failed(let message):
+        recognitionFailureSection(message: message)
+        Spacer()
+      case .ready:
+        readyContentSection
+      }
+    }
+    .padding(.horizontal, Self.margin)
+    .padding(.bottom, 10)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    .background(Color(nsColor: .textBackgroundColor).opacity(0.68))
   }
 
   // MARK: - Top Bar
 
   private var topBar: some View {
     HStack(spacing: 7) {
+      Image(systemName: "text.viewfinder")
+        .font(.system(size: 17, weight: .medium))
+        .foregroundStyle(Color.accentColor)
+      Text(L10n.OCRResult.windowTitle)
+        .font(.system(size: 14, weight: .semibold))
+        .foregroundStyle(LiquidGlassTokens.inkPrimary)
+        .lineLimit(1)
+      statusBadge
+      Spacer(minLength: 4)
       TranslationIconPillButton(
         systemName: "pin",
         activeSystemName: "pin.fill",
@@ -84,20 +156,12 @@ struct OCRResultCardView: View {
         action: onTogglePin
       )
 
-      Text(L10n.OCRResult.windowTitle)
-        .font(.system(size: 12.5, weight: .semibold))
-        .foregroundStyle(LiquidGlassTokens.inkPrimary)
-        .lineLimit(1)
-
-      statusBadge
-
-      Spacer(minLength: 4)
-
       TranslationIconPillButton(
         systemName: "viewfinder",
         tipText: L10n.OCRResult.resnipTip,
         action: onResnip
       )
+      .disabled(model.phase == .recognizing)
       TranslationIconPillButton(
         systemName: "gearshape",
         tipText: L10n.OCRResult.settingsTip,
@@ -158,10 +222,12 @@ struct OCRResultCardView: View {
   }
 
   private func skeletonBar(widthRatio: CGFloat) -> some View {
-    let available = OCRResultCardManager.cardWidth - Self.margin * 2 - 24
-    return RoundedRectangle(cornerRadius: 4, style: .continuous)
-      .fill(LiquidGlassTokens.veilFill.opacity(0.11))
-      .frame(width: max(48, available * widthRatio), height: 10)
+    GeometryReader { proxy in
+      RoundedRectangle(cornerRadius: 4, style: .continuous)
+        .fill(LiquidGlassTokens.veilFill.opacity(0.11))
+        .frame(width: proxy.size.width * widthRatio)
+    }
+    .frame(height: 10)
   }
 
   private func recognitionFailureSection(message: String) -> some View {
@@ -190,8 +256,6 @@ struct OCRResultCardView: View {
 
   private var readyContentSection: some View {
     VStack(alignment: .leading, spacing: 8) {
-      editingUtilityRow
-
       OCRResultTextEditor(
         text: Binding(
           get: { model.currentText },
@@ -202,20 +266,28 @@ struct OCRResultCardView: View {
           set: { model.updateSelection($0) }
         ),
         isCode: isCodeStructuredContent,
-        requestInitialFocus: true
+        requestInitialFocus: true,
+        onEditorClick: {
+          if model.imageOnlyRange != nil { model.updateSelection(nil) }
+        }
       )
-      .frame(height: editorHeight)
-      .background(Self.wellShape.fill(LiquidGlassTokens.veilFill.opacity(0.05)))
+      .frame(minHeight: 96, maxHeight: .infinity)
+      .background(Self.wellShape.fill(Color(nsColor: .textBackgroundColor)))
       .overlay(Self.wellShape.strokeBorder(LiquidGlassTokens.veilFill.opacity(0.09), lineWidth: 0.5))
       .clipShape(Self.wellShape)
 
-      if let structured = model.structuredContent {
-        structuredContentSection(structured)
+      if model.structuredContent != nil || !model.entities.isEmpty {
+        ScrollView(.vertical) {
+          VStack(spacing: 6) {
+            if let structured = model.structuredContent {
+              structuredContentSection(structured)
+            }
+            if !model.entities.isEmpty { entitiesSection }
+          }
+        }
+        .frame(maxHeight: supplementalHeight)
       }
-
-      if !model.entities.isEmpty {
-        entitiesSection
-      }
+      editingUtilityRow
     }
   }
 
@@ -224,16 +296,14 @@ struct OCRResultCardView: View {
     return false
   }
 
-  private var editorHeight: CGFloat {
-    let lines = Self.estimatedLineCount(model.currentText)
-    let computed = CGFloat(lines) * 21.5 + 24
-    return min(max(computed, 112), 264)
+  private var supplementalHeight: CGFloat {
+    let structured: CGFloat = model.structuredContent == nil ? 0 : 72
+    let entities = CGFloat(min(4, model.entities.count)) * 30
+    return min(140, structured + entities + 16)
   }
 
   private var editingUtilityRow: some View {
     HStack(spacing: 6) {
-      countBadge
-
       Spacer(minLength: 4)
 
       if model.isDirty {
@@ -406,6 +476,9 @@ struct OCRResultCardView: View {
       if model.hasUnsavedEdits {
         return ("pencil", L10n.OCRResult.footerUnsavedHint)
       }
+      if !model.lines.isEmpty {
+        return ("cursorarrow.rays", L10n.OCRResult.imageSelectionHint)
+      }
       return ("hand.tap", L10n.Translate.footerEphemeralHint)
     }()
 
@@ -438,13 +511,6 @@ struct OCRResultCardView: View {
       guard !Task.isCancelled else { return }
       copiedStructuredAction = nil
     }
-  }
-
-  private static func estimatedLineCount(_ text: String) -> Int {
-    guard !text.isEmpty else { return 3 }
-    let charactersPerLine = 42
-    return text.split(separator: "\n", omittingEmptySubsequences: false)
-      .reduce(0) { $0 + max(1, Int((Double($1.count) / Double(charactersPerLine)).rounded(.up))) }
   }
 }
 

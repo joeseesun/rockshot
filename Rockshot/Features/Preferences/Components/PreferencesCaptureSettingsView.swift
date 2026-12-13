@@ -4,7 +4,7 @@
 //
 /**
  * [INPUT]: Depends on PreferencesKeys (@AppStorage), RecordingUXPreferences, RecordingMicrophoneDeviceProvider, and PrefForm/PrefSection components.
- * [OUTPUT]: Exports CaptureSettingsView for configuring General, Screenshot, Recording, and OCR preferences.
+ * [OUTPUT]: Exports CaptureSettingsView for General, Screenshot, Recording, and OCR delivery preferences.
  * [POS]: Capture tab inside Preferences window, syncing default-on microphone & Studio recording settings with the recording toolbar.
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -554,12 +554,9 @@ struct CaptureSettingsView: View {
         if selectedPane == .ocr {
           PreferencesInlineShortcutSection(kinds: [.ocr])
 
-          PrefSection(L10n.OCRResult.deliverySection) {
-            SettingRow(
-              title: L10n.OCRResult.afterActionTitle,
-              description: L10n.OCRResult.afterActionDescription
-            ) {
-              Picker("", selection: $ocrAfterActionRaw) {
+          PrefSection {
+            SettingRow(title: L10n.OCRResult.afterActionTitle, description: nil) {
+              Picker(L10n.OCRResult.afterActionTitle, selection: $ocrAfterActionRaw) {
                 Text(L10n.OCRResult.afterActionCopy).tag(OCRAfterAction.copy.rawValue)
                 Text(L10n.OCRResult.afterActionWindow).tag(OCRAfterAction.window.rawValue)
               }
@@ -573,10 +570,14 @@ struct CaptureSettingsView: View {
                 title: L10n.OCRResult.windowAutoCopyTitle,
                 description: L10n.OCRResult.windowAutoCopyDescription
               ) {
-                Toggle("", isOn: $ocrWindowAutoCopy)
+                Toggle(L10n.OCRResult.windowAutoCopyTitle, isOn: $ocrWindowAutoCopy)
                   .labelsHidden()
               }
             }
+          } header: {
+            Text(L10n.OCRResult.deliverySection)
+          } footer: {
+            Text(L10n.OCRResult.afterActionDescription)
           }
 
           PreferencesOCRModelListView()

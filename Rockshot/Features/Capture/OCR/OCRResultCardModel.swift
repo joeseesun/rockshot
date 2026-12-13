@@ -3,13 +3,14 @@
 //  Rockshot
 //
 /**
- * [INPUT]: 依赖 Foundation、Combine、OCRStructuredContent、OCRActionableEntity 与 TranslationTextNormalizer
- * [OUTPUT]: 导出 OCRResultCardModel（可编辑 OCR 结果窗口的纯状态机：识别中/就绪/失败、未保存编辑保护、选区感知、PDF 合并换行与原文还原）
+ * [INPUT]: 依赖 Foundation、CoreGraphics、Combine、OCRTextLine、OCRStructuredContent、OCRActionableEntity 与 TranslationTextNormalizer
+ * [OUTPUT]: 导出 OCRResultCardModel（原图与可编辑识别文本的双栏状态、图文选区同步：识别中/就绪/失败、未保存编辑保护、选区感知、PDF 合并换行与原文还原）
  * [POS]: Features/Capture/OCR 的核心状态机，驱动 OCRResultCardView 与 OCRResultCardManager 的窗口生命周期判断
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
 import Combine
+import CoreGraphics
 import Foundation
 
 @MainActor
@@ -21,18 +22,25 @@ final class OCRResultCardModel: ObservableObject {
   }
 
   @Published private(set) var phase: Phase
+  @Published private(set) var image: CGImage?
+  @Published private(set) var lines: [OCRTextLine] = []
   @Published private(set) var originalText: String
   @Published var currentText: String {
     didSet {
       guard currentText != oldValue else { return }
       hasCopiedCurrentEdit = false
+      imageOnlyRange = nil
       let clamped = Self.clampedSelection(selectedRange, for: currentText)
       if clamped != selectedRange {
         selectedRange = clamped
       }
     }
   }
-  @Published var selectedRange: NSRange?
+  @Published private(set) var selectedRange: NSRange?
+  // The image refers to the original Vision transcript. After an edit the
+  // same offsets may refer to completely different words in the editor.
+  @Published private(set) var imageOnlyRange: NSRange?
+  var imageSelection: NSRange? { isDirty ? imageOnlyRange : selectedRange }
   @Published var isPinned: Bool
   @Published private(set) var hasCopiedCurrentEdit: Bool
   @Published private(set) var autoCopiedOnArrival: Bool
@@ -78,13 +86,26 @@ final class OCRResultCardModel: ObservableObject {
     !isPinned && !hasUnsavedEdits
   }
 
-  /// Non-whitespace selected substring when the user highlighted a range in the editor.
-  var selectedText: String? {
-    guard let range = Self.clampedSelection(selectedRange, for: currentText),
-          range.length > 0 else {
-      return nil
+  func attachImage(_ image: CGImage) {
+    guard phase == .recognizing else { return }
+    self.image = image
+  }
+
+  func selectInImage(_ range: NSRange?) {
+    guard phase == .ready else { return }
+    let original = Self.clampedSelection(range, for: originalText)
+    if isDirty {
+      if selectedRange != nil { selectedRange = nil }
+      if imageOnlyRange != original { imageOnlyRange = original }
+    } else {
+      updateSelection(original)
     }
-    let slice = (currentText as NSString).substring(with: range)
+  }
+
+  var selectedText: String? {
+    let source = imageOnlyRange == nil ? currentText : originalText
+    guard let range = Self.clampedSelection(imageOnlyRange ?? selectedRange, for: source) else { return nil }
+    let slice = (source as NSString).substring(with: range)
     guard !slice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
       return nil
     }
@@ -104,8 +125,11 @@ final class OCRResultCardModel: ObservableObject {
     text: String,
     autoCopied: Bool = false,
     structuredContent: OCRStructuredContent? = nil,
-    entities: [OCRActionableEntity] = []
+    entities: [OCRActionableEntity] = [],
+    lines: [OCRTextLine] = []
   ) {
+    self.lines = lines
+    imageOnlyRange = nil
     phase = .ready
     originalText = text
     currentText = text
@@ -118,6 +142,8 @@ final class OCRResultCardModel: ObservableObject {
 
   func failRecognition(message: String) {
     phase = .failed(message)
+    lines = []
+    imageOnlyRange = nil
     originalText = ""
     currentText = ""
     selectedRange = nil
@@ -133,13 +159,20 @@ final class OCRResultCardModel: ObservableObject {
   }
 
   func updateSelection(_ range: NSRange?) {
+    if imageOnlyRange != nil { imageOnlyRange = nil }
     let clamped = Self.clampedSelection(range, for: currentText)
     guard clamped != selectedRange else { return }
     selectedRange = clamped
   }
 
+  var copyIncludesCurrentEdit: Bool {
+    guard let selectedText else { return true }
+    return imageOnlyRange == nil && selectedText == currentText
+  }
+
   func markCopiedCurrentEdit(emitFeedback: Bool = false) {
-    hasCopiedCurrentEdit = true
+    // Copying an excerpt must not mark unrelated edits as safely copied.
+    if copyIncludesCurrentEdit { hasCopiedCurrentEdit = true }
     if emitFeedback {
       copyFeedbackGeneration += 1
     }
@@ -157,6 +190,7 @@ final class OCRResultCardModel: ObservableObject {
   }
 
   func restoreOriginal() {
+    imageOnlyRange = nil
     selectedRange = nil
     if currentText != originalText {
       currentText = originalText
@@ -175,6 +209,8 @@ final class OCRResultCardModel: ObservableObject {
     let maxLength = utf16Length - range.location
     let clampedLength = min(range.length, maxLength)
     guard clampedLength > 0 else { return nil }
-    return NSRange(location: range.location, length: clampedLength)
+    return (text as NSString).rangeOfComposedCharacterSequences(
+      for: NSRange(location: range.location, length: clampedLength)
+    )
   }
 }

@@ -4,7 +4,7 @@
 //
 /**
  * [INPUT]: 依赖 Shared/Localization/L10n.swift 的 string / format 入口；键前缀 ocr. 与 preferences-capture. 由 manifest.json 映射到 Capture.xcstrings
- * [OUTPUT]: 导出 L10n.OCRResult（可编辑 OCR 结果窗口与偏好设置交付选项的中英文动态本地化字符串）
+ * [OUTPUT]: 导出 L10n.OCRResult（OCR 分析窗口与识别结果偏好设置的多语言文案）
  * [POS]: Features/Capture/OCR 的本地化入口，独立于主 L10n.swift 避免合并冲突
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -18,6 +18,38 @@ extension L10n {
         "ocr.result.window-title",
         defaultValue: "Text Recognition",
         comment: "Title of the floating editable OCR result window"
+      )
+    }
+
+    static var imagePaneTitle: String {
+      string(
+        "ocr.result.image-pane-title",
+        defaultValue: "Original Screenshot",
+        comment: "Heading above the original screenshot in the OCR analysis window"
+      )
+    }
+
+    static var textPaneTitle: String {
+      string(
+        "ocr.result.text-pane-title",
+        defaultValue: "Recognized Text",
+        comment: "Heading above the editable recognized text in the OCR analysis window"
+      )
+    }
+
+    static var imageSelectionHint: String {
+      string(
+        "ocr.result.image-selection-hint",
+        defaultValue: "Drag on the image to select text",
+        comment: "Hint for selecting text directly in the screenshot"
+      )
+    }
+
+    static var originalSelectionBadge: String {
+      string(
+        "ocr.result.original-selection-badge",
+        defaultValue: "Text Selected in Image",
+        comment: "Badge when text is selected in the screenshot"
       )
     }
 
@@ -156,7 +188,7 @@ extension L10n {
     static var deliverySection: String {
       string(
         "preferences-capture.ocr-delivery-section",
-        defaultValue: "Result Delivery",
+        defaultValue: "Recognition Results",
         comment: "Section title in Capture > OCR preferences for post-OCR delivery behavior"
       )
     }
@@ -165,22 +197,23 @@ extension L10n {
       string(
         "preferences-capture.ocr-after-action-title",
         defaultValue: "After Recognition",
-        comment: "Setting row title for choosing copy vs text window after OCR"
+        comment: "Setting row title for choosing automatic copying or the analysis window after OCR"
       )
     }
 
     static var afterActionDescription: String {
       string(
         "preferences-capture.ocr-after-action-description",
-        defaultValue: "Hold ⌥ (Option) when releasing a selection to temporarily switch modes for that capture.",
-        comment: "Setting row description explaining the Option key single-shot mode flip"
+        defaultValue: "In the analysis window, select text in the screenshot on the left and edit the recognized text "
+          + "on the right. Hold ⌥ (Option) when you release the mouse to switch modes for this capture only.",
+        comment: "Description of the analysis window and one-time Option shortcut for OCR"
       )
     }
 
     static var afterActionCopy: String {
       string(
         "preferences-capture.ocr-after-action-copy",
-        defaultValue: "Copy Directly",
+        defaultValue: "Copy Automatically",
         comment: "Segmented option for copying OCR text directly to the clipboard"
       )
     }
@@ -188,15 +221,15 @@ extension L10n {
     static var afterActionWindow: String {
       string(
         "preferences-capture.ocr-after-action-window",
-        defaultValue: "Open Text Window",
-        comment: "Segmented option for opening the editable OCR result window"
+        defaultValue: "Open Analysis Window",
+        comment: "Segmented option for opening the OCR analysis window"
       )
     }
 
     static var windowAutoCopyTitle: String {
       string(
         "preferences-capture.ocr-window-auto-copy-title",
-        defaultValue: "Auto-copy when opening window",
+        defaultValue: "Also Copy When Opening the Analysis Window",
         comment: "Toggle title for automatically copying recognized text when opening the OCR result window"
       )
     }
@@ -204,7 +237,7 @@ extension L10n {
     static var windowAutoCopyDescription: String {
       string(
         "preferences-capture.ocr-window-auto-copy-description",
-        defaultValue: "Write recognized text to the clipboard immediately while keeping the window open for editing or translation.",
+        defaultValue: "Copy the recognized text to the clipboard before you edit it.",
         comment: "Toggle description for window auto-copy option"
       )
     }

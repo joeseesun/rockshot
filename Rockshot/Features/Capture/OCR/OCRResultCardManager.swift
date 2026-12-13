@@ -4,7 +4,7 @@
 //
 /**
  * [INPUT]: 依赖 AppKit、SwiftUI、CaptureChromeWindowRegistry、OCRResultCardModel、OCRResultCardView、TranslationCardManager、AnnotateTextFont、ClipboardHelper、AppStatusBarController 与 ThemeManager
- * [OUTPUT]: 导出 OCRResultCardManager 与 OCRResultCardWindow（440pt Liquid Glass 非激活悬浮 OCR 结果窗：0ms 识别中骨架、未保存编辑防误丢、⌘↩ 复制/关闭、⌘T 原地接力翻译、⌘⇧J 合并换行、⌘P 钉住、⌘R 重截、设置直达 Capture → OCR）
+ * [OUTPUT]: 导出 OCRResultCardManager 与 OCRResultCardWindow（可调整大小的图文 OCR 分析窗口：截图选字、未保存编辑防误丢、⌘↩ 复制/关闭、⌘T 原地接力翻译、⌘⇧J 合并换行、⌘P 钉住、⌘R 重截、设置直达 Capture → OCR）
  * [POS]: Features/Capture/OCR 的窗口生命周期管理器，与 TranslationCardManager 对齐视觉壳体并实现方案 A 原地无缝切换
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -17,16 +17,24 @@ import SwiftUI
 final class OCRResultCardManager: NSObject, NSWindowDelegate {
   static let shared = OCRResultCardManager()
 
-  static let cardWidth: CGFloat = TranslationCardManager.cardWidth
   static let cardWindowLevel = TranslationCardManager.cardWindowLevel
-  private static let anchorGap: CGFloat = 12
-  private static let screenMargin: CGFloat = 12
-  private static let canvasHeight: CGFloat = 1400
+  static let minimumSize = CGSize(width: 740, height: 430)
+
+  // Match the display containing the captured area, including screens at
+  // negative coordinates. A long document scrolls inside a bounded window.
+  static func initialFrame(for anchor: CGRect, visible: CGRect) -> CGRect {
+    let area = visible.insetBy(dx: 14, dy: 14)
+    let width = min(area.width, max(920, min(1180, anchor.width + 464)))
+    let height = min(area.height, max(548, min(780, anchor.height + 176)))
+    return CGRect(
+      x: (area.midX - width / 2).rounded(), y: (area.midY - height / 2).rounded(),
+      width: width, height: height
+    )
+  }
 
   private var window: OCRResultCardWindow?
   private(set) var model: OCRResultCardModel?
   private var anchorRect: CGRect = .zero
-  private var pendingHeight: CGFloat?
   private var previousApp: NSRunningApplication?
   private var outsideClickMonitors: [Any] = []
   private var resnipSavedPin: Bool?
@@ -39,8 +47,8 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
     window?.isVisible == true
   }
 
-  /// Opens the OCR result window immediately in its recognizing skeleton state so users get
-  /// 0ms visual feedback while text extraction finishes in the background.
+  /// Present only once the source pixels have been captured. Recognition can
+  /// proceed while the user inspects the screenshot.
   @discardableResult
   func presentRecognizing(
     anchorRect: CGRect,
@@ -58,19 +66,26 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
     return newModel
   }
 
+  func attachImage(_ image: CGImage, to targetModel: OCRResultCardModel) {
+    guard model === targetModel else { return }
+    targetModel.attachImage(image)
+  }
+
   func completeRecognition(
     for targetModel: OCRResultCardModel,
     text: String,
     autoCopied: Bool,
     structuredContent: OCRStructuredContent?,
-    entities: [OCRActionableEntity]
+    entities: [OCRActionableEntity],
+    lines: [OCRTextLine] = []
   ) {
     guard model === targetModel else { return }
     targetModel.completeRecognition(
       text: text,
       autoCopied: autoCopied,
       structuredContent: structuredContent,
-      entities: entities
+      entities: entities,
+      lines: lines
     )
   }
 
@@ -85,7 +100,7 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
   }
 
   /// Copies `effectiveText` (selection if active, otherwise full edited text).
-  /// Unpinned windows close immediately after copy; pinned windows stay open with inline feedback.
+  /// Keep the window open if pinned or if the selection omits unsaved edits.
   @discardableResult
   func copyPrimaryAction() -> Bool {
     guard let model, model.phase == .ready else { return false }
@@ -94,24 +109,22 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
 
     ClipboardHelper.copyText(text)
     QuickAccessSound.complete.play()
-    model.markCopiedCurrentEdit(emitFeedback: model.isPinned)
-
-    if !model.isPinned {
-      dismiss()
-    }
+    let keepOpen = model.isPinned || (model.hasUnsavedEdits && !model.copyIncludesCurrentEdit)
+    model.markCopiedCurrentEdit(emitFeedback: keepOpen)
+    if !keepOpen { dismiss() }
     return true
   }
 
-  /// Copies full text when ⌘C is pressed without an active text selection.
+  /// Unlike the primary action, ⌘C keeps the selection and the panel open.
   @discardableResult
-  func copyFullWithoutClosing() -> Bool {
+  func copyWithoutClosing() -> Bool {
     guard let model, model.phase == .ready else { return false }
-    let text = model.currentText
+    let text = model.effectiveText
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
 
     ClipboardHelper.copyText(text)
     QuickAccessSound.complete.play()
-    model.markCopiedCurrentEdit(emitFeedback: model.isPinned)
+    model.markCopiedCurrentEdit(emitFeedback: true)
     return true
   }
 
@@ -147,7 +160,7 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
   }
 
   func triggerResnip() {
-    guard resnipSavedPin == nil else { return }
+    guard resnipSavedPin == nil, model?.phase != .recognizing else { return }
     resnipSavedPin = model?.isPinned ?? false
     removeOutsideClickMonitors()
     window?.orderOut(nil)
@@ -228,23 +241,23 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
     self.model = model
     self.anchorRect = anchorRect
 
-    let view = makeView(model: model)
-    let initialHeight = max(148, NSHostingView(rootView: view).fittingSize.height)
-    let hostingView = NSHostingView(rootView: view)
-    hostingView.sizingOptions = []
-
-    let canvasHeight = Self.canvasHeight
-    let container = NSView(frame: CGRect(x: 0, y: 0, width: Self.cardWidth, height: initialHeight))
+    let visible = (screen(containing: anchorRect) ?? NSScreen.main)?.visibleFrame
+      ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let frame = Self.initialFrame(for: anchorRect, visible: visible)
+    let container = NSHostingView(rootView: makeView(model: model))
+    container.sizingOptions = []
+    container.frame = CGRect(origin: .zero, size: frame.size)
     container.autoresizingMask = [.width, .height]
-    hostingView.frame = CGRect(x: 0, y: initialHeight - canvasHeight, width: Self.cardWidth, height: canvasHeight)
-    hostingView.autoresizingMask = [.width, .minYMargin]
-    container.addSubview(hostingView)
 
     let newWindow = OCRResultCardWindow(
-      contentRect: frame(forHeight: initialHeight),
-      styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
+      contentRect: frame,
+      styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel, .resizable],
       backing: .buffered,
       defer: false
+    )
+    newWindow.minSize = CGSize(
+      width: min(Self.minimumSize.width, frame.width),
+      height: min(Self.minimumSize.height, frame.height)
     )
     newWindow.isFloatingPanel = true
     newWindow.becomesKeyOnlyIfNeeded = false
@@ -261,7 +274,7 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
     newWindow.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
     newWindow.appearance = ThemeManager.shared.nsAppearance
     newWindow.delegate = self
-    newWindow.setFrame(frame(forHeight: initialHeight), display: false)
+    newWindow.setFrame(frame, display: false)
     CaptureChromeWindowRegistry.configureAppWindow(newWindow)
     window = newWindow
 
@@ -279,7 +292,7 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
 
     newWindow.onCancel = { [weak self] in self?.dismiss() }
     newWindow.onCopyPrimary = { [weak self] in self?.copyPrimaryAction() ?? false }
-    newWindow.onCopyFull = { [weak self] in self?.copyFullWithoutClosing() ?? false }
+    newWindow.onCopy = { [weak self] in self?.copyWithoutClosing() ?? false }
     newWindow.onTranslate = { [weak self] in self?.handoffToTranslation() ?? false }
     newWindow.onTogglePin = { [weak self] in self?.togglePin() }
     newWindow.onResnip = { [weak self] in self?.triggerResnip() }
@@ -301,8 +314,7 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
       onResnip: { [weak self] in self?.triggerResnip() },
       onCopyPrimary: { [weak self] in _ = self?.copyPrimaryAction() },
       onTranslate: { [weak self] in _ = self?.handoffToTranslation() },
-      onOpenSettings: { [weak self] in self?.openSettings() },
-      onHeightChange: { [weak self] height in self?.updateHeight(height) }
+      onOpenSettings: { [weak self] in self?.openSettings() }
     )
   }
 
@@ -314,53 +326,7 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
     window.orderOut(nil)
     self.window = nil
     model = nil
-    pendingHeight = nil
     previousApp = nil
-  }
-
-  private func updateHeight(_ height: CGFloat) {
-    guard window != nil, height > 0 else { return }
-    let isScheduled = pendingHeight != nil
-    pendingHeight = height
-    guard !isScheduled else { return }
-    DispatchQueue.main.async { [weak self] in
-      guard let self, let height = self.pendingHeight else { return }
-      self.pendingHeight = nil
-      self.applyHeight(height)
-    }
-  }
-
-  private func applyHeight(_ height: CGFloat) {
-    guard let window else { return }
-    let current = window.frame
-    if abs(current.height - height) > 0.5 {
-      var newFrame = CGRect(x: current.minX, y: current.maxY - height, width: current.width, height: height)
-      if let visible = screen(containing: current)?.visibleFrame, newFrame.minY < visible.minY + Self.screenMargin {
-        newFrame.origin.y = visible.minY + Self.screenMargin
-      }
-      let animates = window.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-      NSAnimationContext.runAnimationGroup { context in
-        context.duration = animates ? TranslationCardMotion.revealDuration : 0
-        context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1)
-        context.allowsImplicitAnimation = animates
-        if animates {
-          window.animator().setFrame(newFrame, display: true)
-        } else {
-          window.setFrame(newFrame, display: true)
-        }
-      } completionHandler: { [weak window] in
-        MainActor.assumeIsolated {
-          if let window { Self.pinContentView(of: window) }
-        }
-      }
-    }
-    Self.pinContentView(of: window)
-  }
-
-  private static func pinContentView(of window: NSWindow) {
-    if let contentView = window.contentView, contentView.frame.size != window.frame.size {
-      contentView.frame = CGRect(origin: .zero, size: window.frame.size)
-    }
   }
 
   func windowWillClose(_ notification: Notification) {
@@ -374,27 +340,6 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
     if !wasPinned, NSApp.isActive, let previous, !previous.isTerminated {
       previous.activate()
     }
-  }
-
-  private func frame(forHeight height: CGFloat) -> CGRect {
-    let size = CGSize(width: Self.cardWidth, height: height)
-    let visible = (screen(containing: anchorRect) ?? NSScreen.main)?.visibleFrame
-      ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-    let margin = Self.screenMargin
-    let gap = Self.anchorGap
-
-    var origin: CGPoint
-    if anchorRect.maxX + gap + size.width <= visible.maxX - margin {
-      origin = CGPoint(x: anchorRect.maxX + gap, y: anchorRect.maxY - size.height)
-    } else if anchorRect.minX - gap - size.width >= visible.minX + margin {
-      origin = CGPoint(x: anchorRect.minX - gap - size.width, y: anchorRect.maxY - size.height)
-    } else {
-      origin = CGPoint(x: anchorRect.midX - size.width / 2, y: anchorRect.minY - gap - size.height)
-    }
-
-    origin.x = min(max(origin.x, visible.minX + margin), visible.maxX - margin - size.width)
-    origin.y = min(max(origin.y, visible.minY + margin), visible.maxY - margin - size.height)
-    return CGRect(origin: origin, size: size)
   }
 
   private func screen(containing rect: CGRect) -> NSScreen? {
@@ -417,7 +362,7 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
 final class OCRResultCardWindow: NSPanel {
   var onCancel: (() -> Void)?
   var onCopyPrimary: (() -> Bool)?
-  var onCopyFull: (() -> Bool)?
+  var onCopy: (() -> Bool)?
   var onTranslate: (() -> Bool)?
   var onTogglePin: (() -> Void)?
   var onResnip: (() -> Void)?
@@ -452,7 +397,7 @@ final class OCRResultCardWindow: NSPanel {
     default:
       switch char {
       case "c":
-        if !hasTextSelection, onCopyFull?() == true { return true }
+        if !hasTextSelection, onCopy?() == true { return true }
       case "t":
         if onTranslate?() == true { return true }
       case "w", "q":
