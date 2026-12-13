@@ -2,7 +2,7 @@
 //  ClipboardPanelViewModel+SmartActions.swift
 //  Rockshot
 //
-//  [INPUT]: ClipboardPanelViewModel、ClipSmartIntentEngine、ClipboardHelper、ComposerWindowController、OCRService、ColorPickerFormat、AppToastManager
+//  [INPUT]: ClipboardPanelViewModel、ClipSmartIntentEngine、ClipboardHelper、ComposerWindowController、OCRService、TranslationCardManager、ColorPickerFormat、AppToastManager
 //  [OUTPUT]: ClipboardPanelViewModel 灵动动作扩展（净链/脱敏/时间戳/JSON/OCR 即时提字/长图切片/Bento 拼图对比/即敲即算）与配套轻量 UI 组件
 //  [POS]: Features/ClipboardLibrary 的高惊喜感交互层，将底层意图引擎、结构化 OCR 与 Composer 工作室无缝接入面板主循环。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -162,8 +162,7 @@ extension ClipboardPanelViewModel {
     return !plain.isEmpty
   }
 
-  /// 一键把剪贴板中的文本/代码/富文本或图片/截图送入 Bob 式悬浮翻译窗。
-  /// 文本类剪贴 0ms 直开；图片类已有 OCR 索引时 0ms 直开，否则即时跑 Vision OCR。
+  /// 纯文字使用可编辑翻译卡片。图片使用原图和文字坐标，已有的 OCR 索引仅在原图不可读时回退使用。
   func translateClipItem(_ item: ClipFeedItem? = nil) {
     guard let target = item ?? focusedItem else { return }
     let pointer = NSEvent.mouseLocation
@@ -185,15 +184,6 @@ extension ClipboardPanelViewModel {
     case .capture(_, let recognizedText, _):
       existingText = recognizedText
     }
-    if let existingText {
-      let trimmed = existingText.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !trimmed.isEmpty {
-        closeRequests.send()
-        TranslationCardManager.shared.present(sourceText: trimmed, anchorRect: anchor, sourceAppName: appName)
-        return
-      }
-    }
-
     let payloads = ClipLibraryStore.shared.payloads
     Task { @MainActor in
       let cgImage: CGImage? = await Task.detached(priority: .userInitiated) {
@@ -219,26 +209,16 @@ extension ClipboardPanelViewModel {
         }
       }.value
 
-      guard let cgImage else {
-        AppToastManager.shared.show(message: "无法读取该图片", style: .warning, duration: 1.6, variant: .compact)
-        return
+      if let cgImage {
+        self.closeRequests.send()
+        let image = NSImage(cgImage: cgImage, size: CGSize(width: cgImage.width, height: cgImage.height))
+        TranslationCardManager.shared.presentImage(image, anchorRect: anchor, sourceAppName: appName)
+      } else if let text = existingText?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+        self.closeRequests.send()
+        TranslationCardManager.shared.present(sourceText: text, anchorRect: anchor, sourceAppName: appName)
+      } else {
+        AppToastManager.shared.show(message: L10n.AnnotateTranslate.imageUnavailable, style: .warning, duration: 1.6, variant: .compact)
       }
-
-      let recognized = (try? await OCRService.shared.recognizeWithVision(OCRRequest(image: cgImage)).text)?
-        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-      guard !recognized.isEmpty else {
-        AppToastManager.shared.show(message: L10n.OCR.noTextFound, style: .info, duration: 1.6, variant: .compact)
-        return
-      }
-
-      switch target {
-      case .clip(let record):
-        ClipLibraryStore.shared.setOCRText(recognized, for: record.id)
-      case .capture(let record, _, _):
-        ClipLibraryStore.shared.setCaptureText(recognized, for: record.id)
-      }
-      self.closeRequests.send()
-      TranslationCardManager.shared.present(sourceText: recognized, anchorRect: anchor, sourceAppName: appName)
     }
   }
 

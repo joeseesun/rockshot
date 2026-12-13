@@ -887,10 +887,11 @@ final class InlineAreaAnnotateSession: ObservableObject {
     guard phase == .annotating, !isIntelligenceBusy else { return }
     guard let payload = renderedCapturePayload() else { return }
     complete(.failure(.cancelled))
-    Self.performOCRAndTranslate(
-      image: payload.cgImage,
+    TranslationCardManager.shared.presentImage(
+      NSImage(cgImage: payload.cgImage, size: payload.anchorScreenRect.size),
       anchorRect: payload.anchorScreenRect,
-      sourceAppName: payload.sourceAppName
+      sourceAppName: payload.sourceAppName,
+      atSelection: true
     )
   }
 
@@ -1026,58 +1027,6 @@ final class InlineAreaAnnotateSession: ObservableObject {
           OCRLinkPromptManager.shared.show(entities: entities)
         }
       }
-    }
-  }
-
-  private static func performOCRAndTranslate(
-    image: CGImage,
-    anchorRect: CGRect,
-    sourceAppName: String?
-  ) {
-    Task { @MainActor in
-      let resolver = TranslationEngineResolver()
-      let routes = resolver.enabledSelections().map(resolver.resolve(_:))
-      if !routes.isEmpty,
-         routes.allSatisfy({ if case .unavailable = $0 { return true } else { return false } }),
-         case .unavailable(let reason) = routes[0] {
-        TranslationCardManager.shared.presentUnavailable(reason)
-        return
-      }
-
-      AppStatusBarController.shared.setProcessing(true)
-      let cardModel = TranslationCardManager.shared.presentRecognizing(
-        anchorRect: anchorRect,
-        sourceAppName: sourceAppName
-      )
-      defer {
-        AppStatusBarController.shared.setProcessing(false)
-      }
-
-      let recognizedText: String
-      do {
-        recognizedText = try await OCRService.shared.recognizeText(
-          from: image,
-          preferredLanguageIdentifier: AppLanguageManager.shared.activeOCRLanguageIdentifier,
-          contentType: .interfaceText
-        )
-      } catch OCRError.noTextFound {
-        TranslationCardManager.shared.failRecognition(for: cardModel, message: L10n.OCR.noTextFound)
-        QuickAccessSound.failed.play()
-        return
-      } catch {
-        TranslationCardManager.shared.failRecognition(for: cardModel, message: error.localizedDescription)
-        QuickAccessSound.failed.play()
-        return
-      }
-
-      let trimmed = recognizedText.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !trimmed.isEmpty else {
-        TranslationCardManager.shared.failRecognition(for: cardModel, message: L10n.OCR.noTextFound)
-        QuickAccessSound.failed.play()
-        return
-      }
-
-      TranslationCardManager.shared.completeRecognition(for: cardModel, text: trimmed)
     }
   }
 

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 QuickAccessPinWindow 与 QuickAccessPinWindowState；依赖 QuickAccessSuperPinModels 的命令；
  *          依赖 QuickAccessPinShelfController / QuickAccessPinShelfLayout 承载右侧统一堆叠收纳栈；
- *          依赖 QuickAccessPinTextRecognizer 与 ClipboardHelper 完成即时 OCR。
+ *          依赖 QuickAccessPinTextRecognizer、ClipboardHelper 与 TranslationCardManager 完成即时 OCR 与原图翻译。
  * [OUTPUT]: 提供 QuickAccessSuperPinController：统一调度单个钉图的穿透切换、边框美化转发、透明度步进、
  *           拖拽右缘收纳进右侧栈 / 从收纳栈恢复，以及 Vision 即时文字识别。
  * [POS]: 超级钉图的协调层。由 QuickAccessPinWindowController 一对一持有，把窗口事件翻译成状态迁移与右侧收纳栈动作。
@@ -260,21 +260,8 @@ final class QuickAccessSuperPinController {
   private func recognizeAndTranslateText() {
     guard let state, let window else { return }
     ocrTask?.cancel()
-    let image = state.image
-    let anchorFrame = window.frame
-    state.flashHUD(.recognizing)
-    ocrTask = Task { @MainActor [weak self] in
-      let result = await QuickAccessPinTextRecognizer.recognize(image: image)
-      guard !Task.isCancelled, let self, let state = self.state else { return }
-      let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
-      if trimmed.isEmpty {
-        state.flashHUD(.noText)
-      } else {
-        state.hud = nil
-        let rect = self.window?.frame ?? anchorFrame
-        TranslationCardManager.shared.present(sourceText: trimmed, anchorRect: rect)
-      }
-    }
+    state.hud = nil
+    TranslationCardManager.shared.presentImage(state.image, anchorRect: window.frame)
   }
 
   // ==========================================================================

@@ -3,9 +3,9 @@
 //  Rockshot
 //
 /**
- * [INPUT]: depends on AppKit, SwiftUI, CaptureChromeWindowRegistry, TranslationCardModel, TranslationCardView, AnnotateTextFont, AppStatusBarController, and ThemeManager
- * [OUTPUT]: provides TranslationCardManager, TranslationCardPasteboard, and TranslationCardWindow (440pt Liquid Glass Bob-style non-activating floating NSPanel with click-outside dismiss, ⌘P pin, ⌘R re-snip, and ⌘⇧J line-break merge)
- * [POS]: window lifecycle manager for Features/Capture/Translation; single floating card entry point shared by ⌥⇧2 snip translate, QuickAccess card, Super Pin, and Clipboard Panel
+ * [INPUT]: depends on AppKit, SwiftUI, CaptureChromeWindowRegistry, TranslationCardModel, TranslationCardView, ScreenshotTranslationView, AnnotateTextFont, AppStatusBarController, and ThemeManager
+ * [OUTPUT]: provides TranslationCardManager, TranslationCardPasteboard, and TranslationCardWindow (selection-aligned translated image or 440pt text NSPanel with click-outside dismiss, ⌘P pin, ⌘R re-snip, and ⌘⇧J line-break merge)
+ * [POS]: window lifecycle manager for Features/Capture/Translation; single floating card entry point shared by ⇧⌘1 snip translate, QuickAccess card, Super Pin, and Clipboard Panel
  * [PROTOCOL]: Update this header on change, then check CLAUDE.md
  */
 
@@ -26,6 +26,8 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
 
   private var window: TranslationCardWindow?
   private(set) var model: TranslationCardModel?
+  private var screenshot: ScreenshotTranslationModel?
+  private var isPinned: Bool { screenshot?.isPinned ?? model?.isPinned ?? false }
   private var anchorRect: CGRect = .zero
   private var preferredTopLeft: CGPoint?
   private var pendingHeight: CGFloat?
@@ -48,7 +50,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     initialPinned: Bool? = nil,
     preferredTopLeft: CGPoint? = nil
   ) {
-    let keepPinned = initialPinned ?? resnipSavedPin ?? (model?.isPinned == true)
+    let keepPinned = initialPinned ?? resnipSavedPin ?? isPinned
     resnipSavedPin = nil
 
     let newModel = TranslationCardModel(
@@ -60,6 +62,45 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     show(model: newModel, anchorRect: anchorRect, preferredTopLeft: preferredTopLeft)
   }
 
+  /// A single-image entry point for snipping, annotations, pins, and clipboard images.
+  /// Only a screen snip has a 1:1 point-space rectangle to cover.
+  func presentImage(
+    _ image: NSImage,
+    anchorRect: CGRect,
+    sourceAppName: String? = nil,
+    atSelection: Bool = false
+  ) {
+    let keepPinned = resnipSavedPin ?? isPinned
+    resnipSavedPin = nil
+    closeWithoutRestoringFocus()
+    let session = ScreenshotTranslationModel(image: image, sourceAppName: sourceAppName, isPinned: keepPinned)
+    screenshot = session
+    let visible = (screen(containing: anchorRect) ?? NSScreen.main)?.visibleFrame
+      ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let geometry = ScreenshotTranslationGeometry(
+      image: image.size, anchor: anchorRect, visible: visible, atSelection: atSelection
+    )
+    let view = ScreenshotTranslationView(
+      model: session,
+      layout: geometry,
+      onClose: { [weak self] in self?.dismiss() },
+      onTogglePin: { [weak self] in self?.togglePin() },
+      onResnip: { [weak self] in self?.triggerResnip() },
+      onOpenSettings: { [weak self] in self?.openSettings() },
+      onTextMode: { [weak self, weak session] in
+        guard let self, let session, screenshot === session, !session.sourceText.isEmpty else { return }
+        present(sourceText: session.sourceText, anchorRect: anchorRect, sourceAppName: session.sourceAppName)
+      },
+      onCopyImage: { [weak self] in self?.copyTranslationAndClose() }
+    )
+    let hosting = NSHostingView(rootView: view)
+    hosting.sizingOptions = []
+    hosting.frame = CGRect(origin: .zero, size: geometry.frame.size)
+    hosting.autoresizingMask = [.width, .height]
+    showPanel(content: hosting, frame: geometry.frame)
+    session.start()
+  }
+
   /// Opens the translation card immediately in its OCR-recognizing skeleton state so
   /// users get 0ms visual feedback while text extraction finishes in the background.
   @discardableResult
@@ -67,7 +108,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     anchorRect: CGRect,
     sourceAppName: String? = nil
   ) -> TranslationCardModel {
-    let keepPinned = resnipSavedPin ?? (model?.isPinned == true)
+    let keepPinned = resnipSavedPin ?? isPinned
     resnipSavedPin = nil
 
     let newModel = TranslationCardModel(
@@ -105,23 +146,34 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     window.close()
   }
 
-  func copyTranslationAndClose() {
-    guard let text = model?.translatedText, !text.isEmpty else { return }
+  private func copyResult() -> Bool {
+    if let image = screenshot?.translated {
+      ClipboardHelper.copyImage(image, format: .png)
+      return true
+    }
+    guard let text = model?.translatedText, !text.isEmpty else { return false }
     TranslationCardPasteboard.copy(text)
+    return true
+  }
+
+  @discardableResult
+  func copyTranslationAndClose() -> Bool {
+    guard copyResult() else { return false }
     QuickAccessSound.complete.play()
     dismiss()
+    return true
   }
 
   func togglePin() {
-    guard let model else { return }
-    model.isPinned.toggle()
+    model?.isPinned.toggle()
+    screenshot?.isPinned.toggle()
     window?.level = Self.cardWindowLevel
     window?.hidesOnDeactivate = false
   }
 
   func triggerResnip() {
     guard resnipSavedPin == nil else { return }
-    resnipSavedPin = model?.isPinned ?? false
+    resnipSavedPin = isPinned
     model?.speechPlayer.stop()
     removeOutsideClickMonitors()
     window?.orderOut(nil)
@@ -131,7 +183,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   func cancelResnipIfNeeded() {
     guard resnipSavedPin != nil else { return }
     resnipSavedPin = nil
-    if let window, model != nil {
+    if let window {
       window.makeKeyAndOrderFront(nil)
       installOutsideClickMonitors()
     }
@@ -141,8 +193,8 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     removeOutsideClickMonitors()
     let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
     let localMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
-      guard let self, self.window != nil, let model = self.model,
-            !model.isPinned, self.resnipSavedPin == nil else {
+      guard let self, self.window != nil,
+            !self.isPinned, self.resnipSavedPin == nil else {
         return event
       }
       if !self.isClickInsideCardOrAttachedPopup(eventWindow: event.window, screenPoint: NSEvent.mouseLocation) {
@@ -153,8 +205,8 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     let globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
       let screenPoint = NSEvent.mouseLocation
       MainActor.assumeIsolated {
-        guard let self, let model = self.model,
-              !model.isPinned, self.resnipSavedPin == nil else {
+        guard let self, self.window != nil,
+              !self.isPinned, self.resnipSavedPin == nil else {
           return
         }
         if !self.isClickInsideCardOrAttachedPopup(eventWindow: nil, screenPoint: screenPoint) {
@@ -212,8 +264,12 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     hostingView.autoresizingMask = [.width, .minYMargin]
     container.addSubview(hostingView)
 
+    showPanel(content: container, frame: frame(forHeight: initialHeight))
+  }
+
+  private func showPanel(content container: NSView, frame: CGRect) {
     let newWindow = TranslationCardWindow(
-      contentRect: frame(forHeight: initialHeight),
+      contentRect: frame,
       styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
       backing: .buffered,
       defer: false
@@ -233,7 +289,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     newWindow.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
     newWindow.appearance = ThemeManager.shared.nsAppearance
     newWindow.delegate = self
-    newWindow.setFrame(frame(forHeight: initialHeight), display: false)
+    newWindow.setFrame(frame, display: false)
     CaptureChromeWindowRegistry.configureAppWindow(newWindow)
     window = newWindow
 
@@ -250,24 +306,16 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     }
 
     newWindow.onCancel = { [weak self] in self?.dismiss() }
-    newWindow.onCopyAndClose = { [weak self] in
-      guard let self, let text = self.model?.translatedText, !text.isEmpty else { return false }
-      self.copyTranslationAndClose()
-      return true
-    }
-    newWindow.onCopy = { [weak model] in
-      guard let text = model?.translatedText, !text.isEmpty else { return false }
-      TranslationCardPasteboard.copy(text)
-      return true
-    }
+    newWindow.onCopyAndClose = { [weak self] in self?.copyTranslationAndClose() ?? false }
+    newWindow.onCopy = { [weak self] in self?.copyResult() ?? false }
     newWindow.onTogglePin = { [weak self] in
       self?.togglePin()
     }
     newWindow.onResnip = { [weak self] in
       self?.triggerResnip()
     }
-    newWindow.onMergeLineBreaks = { [weak model] in
-      _ = model?.mergeLineBreaksAndRetranslate()
+    newWindow.onMergeLineBreaks = { [weak self] in
+      _ = self?.model?.mergeLineBreaksAndRetranslate()
     }
 
     let frontmost = NSWorkspace.shared.frontmostApplication
@@ -289,7 +337,10 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
       onResnip: { [weak self] in self?.triggerResnip() },
       onCopyAndClose: { [weak self] in self?.copyTranslationAndClose() },
       onOpenSettings: { [weak self] in self?.openSettings() },
-      onHeightChange: { [weak self] height in self?.updateHeight(height) }
+      onHeightChange: { [weak self, weak model] height in
+        guard let self, let model, self.model === model else { return }
+        self.updateHeight(height)
+      }
     )
   }
 
@@ -302,6 +353,8 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     self.window = nil
     model?.cancel()
     model = nil
+    screenshot?.cancel()
+    screenshot = nil
     preferredTopLeft = nil
     pendingHeight = nil
     previousApp = nil
@@ -355,9 +408,12 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   func windowWillClose(_ notification: Notification) {
     guard let closing = notification.object as? NSWindow, closing === window else { return }
     removeOutsideClickMonitors()
-    let wasPinned = model?.isPinned ?? false
+    let wasPinned = isPinned
     model?.cancel()
     model = nil
+    screenshot?.cancel()
+    screenshot = nil
+    pendingHeight = nil
     window = nil
     let previous = previousApp
     previousApp = nil
@@ -400,7 +456,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   }
 
   private func openSettings() {
-    if model?.isPinned != true {
+    if !isPinned {
       closeWithoutRestoringFocus()
     }
     AppStatusBarController.shared.openPreferencesWindow(tab: .translate)

@@ -4,7 +4,7 @@
 //
 /**
  * [INPUT]: depends on Foundation and L10n.overrideLocaleIdentifier
- * [OUTPUT]: provides localized copy under L10n.Translate for Bob-style screenshot translation, same-language target guidance, natural TTS actions, and SubCast/Capwise AI provider preset sheets
+ * [OUTPUT]: provides localized copy under L10n.Translate for in-place image and text-card translation, same-language target guidance, natural TTS actions, and SubCast/Capwise AI provider preset sheets
  * [POS]: localization extension in Shared/Localization for screenshot translation and AI preset sheets without inflating L10n.swift
  * [PROTOCOL]: Update this header on change, then check CLAUDE.md
  */
@@ -30,6 +30,22 @@ nonisolated extension L10n.Translate {
 
   static var bobWindowTitle: String {
     localized(zhHans: "截图翻译", zhHant: "截圖翻譯", en: "Snip Translate")
+  }
+
+  static var imageCopy: String {
+    localized(zhHans: "复制译图", zhHant: "複製譯圖", en: "Copy Image")
+  }
+
+  static var imageShowResult: String {
+    localized(zhHans: "查看译图", zhHant: "查看譯圖", en: "Show Translation")
+  }
+
+  static var imageTextMode: String {
+    localized(zhHans: "用文字翻译窗口打开…", zhHant: "用文字翻譯視窗打開…", en: "Open in Text Translator…")
+  }
+
+  static var imageRetryMissing: String {
+    localized(zhHans: "部分区域未翻译，点击重试", zhHant: "部分區域未翻譯，點擊重試", en: "Retry untranslated regions")
   }
 
   static var quickAccessActionTitle: String {
@@ -262,9 +278,9 @@ nonisolated extension L10n.Translate {
 
   static var settingsShortcutRowDescription: String {
     localized(
-      zhHans: "默认激活 ⌥⇧2（可在快捷键设置中改为 ⌥S 等任意组合）；快访浮卡、超级钉图按 T、剪贴板右键均可直达。",
-      zhHant: "預設啟用 ⌥⇧2（可在快捷鍵設定中改為 ⌥S 等任意組合）；快訪浮卡、超級釘圖按 T、剪貼簿右鍵均可直達。",
-      en: "Active as ⌥⇧2 out of the box (customizable to ⌥S, etc. in Shortcuts). Also reachable from Quick Access, Super Pin (T), and Clipboard."
+      zhHans: "默认按 ⇧⌘1 框选，译文直接显示在原图上。如需文字翻译窗口，松开鼠标时按住 ⌥。",
+      zhHant: "預設按 ⇧⌘1 框選，譯文直接顯示在原圖上。如需文字翻譯視窗，放開滑鼠時按住 ⌥。",
+      en: "Press ⇧⌘1 and select an area to translate in place. Hold ⌥ as you release the mouse to open the text translator."
     )
   }
 
@@ -278,9 +294,9 @@ nonisolated extension L10n.Translate {
 
   static var settingsParallelModeHint: String {
     localized(
-      zhHans: "开启后可同时勾选多个引擎（如 Google 免费 + 大模型），像 Bob 一样在悬浮窗内上下卡片并列对比。",
-      zhHant: "開啟後可同時勾選多個引擎（如 Google 免費 + 大模型），像 Bob 一樣在懸浮窗內上下卡片並列對比。",
-      en: "Select multiple engines at once to compare translations side-by-side in the floating card."
+      zhHans: "文字翻译窗口会并列显示多个引擎的结果。图片翻译默认只使用首个引擎，可在图上方切换。",
+      zhHant: "文字翻譯視窗會並列顯示多個引擎的結果。圖片翻譯預設只使用首個引擎，可在圖片上方切換。",
+      en: "Compare multiple engines in the text translator. Image translation uses the first engine by default. Switch engines above the image."
     )
   }
 

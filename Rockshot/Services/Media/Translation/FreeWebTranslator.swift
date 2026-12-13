@@ -4,7 +4,7 @@
 //
 /**
  * [INPUT]: depends on URLSessionProtocol, TranslationLanguage, and Foundation
- * [OUTPUT]: provides FreeWebTranslator (lossless newline-preserving paragraph/sentence chunker with Google gtx + elon.qiaomu.ai relay fallback) and BilibiliIndexTranslator (free Index-Translate-35B-A3B endpoint)
+ * [OUTPUT]: provides FreeWebTranslator (ID-aligned image regions and lossless newline-preserving paragraph/sentence chunker with Google gtx + elon.qiaomu.ai relay fallback) and BilibiliIndexTranslator (free Index-Translate-35B-A3B endpoint)
  * [POS]: zero-configuration cloud translation runners inside Services/Media/Translation; used by RemoteTranslationProvider and RemoteBlockTranslator when Free Web Translate or Index-Translate 35B is selected
  * [PROTOCOL]: Update this header on change, then check CLAUDE.md
  */
@@ -448,17 +448,8 @@ nonisolated enum FreeWebTranslator {
       return anchored
     }
 
-    let split = response.components(separatedBy: "\n").map { line -> String in
-      let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-      if let (_, endIndex) = parseMarker(in: trimmed, at: trimmed.startIndex) {
-        return String(trimmed[endIndex...]).trimmingCharacters(in: .whitespacesAndNewlines)
-      }
-      return trimmed
-    }
-    if split.count == lines.count {
-      return split
-    }
-
+    // Newlines can disappear, split a single region, or accompany reordered
+    // markers. Matching line counts alone cannot establish image coordinates.
     var fallback: [String] = []
     fallback.reserveCapacity(lines.count)
     for line in lines {
@@ -478,63 +469,57 @@ nonisolated enum FreeWebTranslator {
   static func parseAnchored(_ text: String, expectedCount: Int) -> [String]? {
     guard expectedCount > 1 else { return nil }
     var hits: [(index: Int, markerStart: String.Index, contentStart: String.Index)] = []
-    var expected = 0
+    var seen = Set<Int>()
     var cursor = text.startIndex
 
-    while cursor < text.endIndex && expected < expectedCount {
-      if let (idx, afterMarker) = parseMarker(in: text, at: cursor), idx == expected {
+    while cursor < text.endIndex {
+      if let (idx, afterMarker) = parseMarker(in: text, at: cursor) {
+        // Duplicates, missing IDs, and source text containing numeric citations
+        // are ambiguous. Let translateGroup retry the individual source blocks.
+        guard (0 ..< expectedCount).contains(idx), seen.insert(idx).inserted else { return nil }
         hits.append((idx, cursor, afterMarker))
-        expected += 1
         cursor = afterMarker
-        continue
+      } else {
+        cursor = text.index(after: cursor)
       }
-      cursor = text.index(after: cursor)
     }
-
-    guard hits.count == expectedCount else { return nil }
-    var results: [String] = []
-    results.reserveCapacity(expectedCount)
-    for pos in 0 ..< hits.count {
+    guard hits.count == expectedCount,
+          let first = hits.first, text[..<first.markerStart].allSatisfy(\.isWhitespace) else { return nil }
+    var results = [String](repeating: "", count: expectedCount)
+    for pos in hits.indices {
       let start = hits[pos].contentStart
       let end = (pos + 1 < hits.count) ? hits[pos + 1].markerStart : text.endIndex
-      let slice = text[start ..< end]
+      results[hits[pos].index] = text[start ..< end]
         .components(separatedBy: .newlines)
         .map { $0.trimmingCharacters(in: .whitespaces) }
         .filter { !$0.isEmpty }
         .joined(separator: " ")
-      results.append(slice)
     }
     return results
   }
 
-  private static func parseMarker(in text: String, at start: String.Index) -> (Int, String.Index)? {
-    guard start < text.endIndex else { return nil }
-    let ch = text[start]
-    let fullWidth: Bool
-    if ch == "[" {
-      fullWidth = false
-    } else if ch == "【" {
-      fullWidth = true
-    } else {
-      return nil
+  private static func parseMarker(in text: String, at index: String.Index) -> (Int, String.Index)? {
+    guard index < text.endIndex else { return nil }
+    let closer: Character
+    switch text[index] {
+    case "[": closer = "]"
+    case "【": closer = "】"
+    case "［": closer = "］"
+    default: return nil
     }
-
-    var cursor = text.index(after: start)
-    while cursor < text.endIndex && text[cursor] == " " {
-      cursor = text.index(after: cursor)
-    }
+    var cursor = text.index(after: index)
+    while cursor < text.endIndex && text[cursor] == " " { cursor = text.index(after: cursor) }
     let digitStart = cursor
-    while cursor < text.endIndex, let ascii = text[cursor].asciiValue, (48 ... 57).contains(ascii) {
+    var value = 0
+    while cursor < text.endIndex, let digit = text[cursor].wholeNumberValue, (0 ... 9).contains(digit) {
+      guard value <= (Int.max - digit) / 10 else { return nil }
+      value = value * 10 + digit
       cursor = text.index(after: cursor)
     }
-    guard cursor > digitStart, let number = Int(text[digitStart ..< cursor]) else { return nil }
-    while cursor < text.endIndex && text[cursor] == " " {
-      cursor = text.index(after: cursor)
-    }
-    guard cursor < text.endIndex else { return nil }
-    let expectedClose: Character = fullWidth ? "】" : "]"
-    guard text[cursor] == expectedClose else { return nil }
-    return (number, text.index(after: cursor))
+    guard cursor > digitStart else { return nil }
+    while cursor < text.endIndex && text[cursor] == " " { cursor = text.index(after: cursor) }
+    guard cursor < text.endIndex, text[cursor] == closer else { return nil }
+    return (value, text.index(after: cursor))
   }
 
   private static func requestDirect(

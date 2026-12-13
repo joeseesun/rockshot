@@ -3,7 +3,7 @@
 //  Rockshot
 //
 //  Translates many independent text blocks at once and keeps each result tied to
-//  its block (Annotate Auto Translate). Snip to Translate keeps its own runners.
+//  its block for both image translation and Annotate Auto Translate.
 //
 
 import Foundation
@@ -166,6 +166,7 @@ struct RemoteBlockTranslator {
       return texts
     }
 
+    var seen = Set<Int>()
     for item in items {
       guard let item = item as? [String: Any],
             let text = item["text"] as? String else { continue }
@@ -178,6 +179,11 @@ struct RemoteBlockTranslator {
         id = nil
       }
       guard let id, texts.indices.contains(id) else { continue }
+      guard seen.insert(id).inserted else {
+        // Conflicting IDs have no reliable destination. Keep the source visible.
+        texts[id] = nil
+        continue
+      }
       let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
       texts[id] = trimmed.isEmpty ? nil : trimmed
     }

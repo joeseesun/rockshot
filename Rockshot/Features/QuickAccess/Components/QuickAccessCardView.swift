@@ -6,7 +6,7 @@
 //  Direction-based gesture handling: swipe toward edge = dismiss, drag away = external app
 //
 /**
- * [INPUT]: 依赖 QuickAccessManager、QuickAccessActionConfigurationStore、ComposerWindowController 与动作按钮组件。
+ * [INPUT]: 依赖 QuickAccessManager、QuickAccessActionConfigurationStore、ComposerWindowController、TranslationCardManager 与动作按钮组件。
  * [OUTPUT]: 提供 QuickAccessCardView。
  * [POS]: 快捷访问的单张卡片。悬停按钮常驻视图树，只切换透明度与命中，
  *        避免插入视图重建跟踪区域，引发悬停进出循环与闪烁。
@@ -595,15 +595,7 @@ struct QuickAccessCardView: View {
     let image = NSImage(contentsOf: item.url) ?? item.thumbnail
     isDismissing = true
     manager.removeScreenshot(id: item.id)
-    Task { @MainActor in
-      let result = await QuickAccessPinTextRecognizer.recognize(image: image)
-      let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !trimmed.isEmpty else {
-        AppToastManager.shared.show(message: L10n.OCR.noTextFound, style: .warning, duration: 2.2, variant: .compact)
-        return
-      }
-      TranslationCardManager.shared.present(sourceText: trimmed, anchorRect: anchor)
-    }
+    TranslationCardManager.shared.presentImage(image, anchorRect: anchor)
   }
 
   private func deleteItem() {

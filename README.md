@@ -58,7 +58,7 @@
 | **剪贴板融合面板与防膨胀护栏** | 文本/链接/代码/颜色/图片/音视频/文件自动分类（截图历史合一、双层中性卡片与列表分栏检查器）；原生 AppKit 文件拖出与微信 PNG 物化；`1/7/30天/永久` 四档保留与跨应用语义去重；斜杠秒筛、即敲即算/净链/脱敏灵动动作、连续粘贴栈与三档防膨胀护栏 |
 | **标注美化与多图同画布拼接** | 25 款丝绸流体渐变与默认四边等宽自动平衡留白、macOS/Arc 窗口顶栏外框、一键隐私脱敏与聊天头像昵称打码、原位擦字重写、焦点放大卡，支持多图拖入与「从剪贴板添加拼接图片」同画布自由排布 |
 | **AI 标注、一键发送 AI 与 38 套模型预设** | 编辑器内 `⌘K` 一句话调用本机 Apple Intelligence / 38 套云端与本机免 Key 模型（DeepSeek、词元跳动、硅基流动、OpenRouter、OpenCode Go、Claude Anthropic、Ollama、Magpie、LM Studio、MLX 等）/ Claude Code / Codex 动手标注；卡片右键一键发给桌面 AI 应用 |
-| **Bob 式悬浮截图翻译（`⇧⌘1`）** | 0ms 即刻弹出识别中卡片再无缝译出（点外部自动收起、`⌘P` 钉住置顶、`⌘R` 重截、`⌘↩` 复制并关闭）；默认中英自动双向互译，支持 PDF 断行合并（`⌘⇧J`）、自然神经语音朗读译文与多引擎并排对照；截图并标注竖排栏、快速访问卡片、钉图（`T`）与剪贴板右键均可一键唤起 |
+| **截图原位翻译（`⇧⌘1`）** | 框选后在原图上显示译文，支持对照原图、切换语言和引擎、复制译图。按住 `⌥` 松开鼠标可用原来的文字翻译窗口。 |
 | **长图语义切片与 Bento 拼图（`⌥⇧B`）** | 原生浅/深色自适应工作室，内置最近剪贴板快选胶片条与画廊选择器；长截图按小红书 `3:4`、`4:5`、`1:1`、`16:9` 零断行切片（左侧切线图点击跳页）；6 种矢量示意 Bento / 前后对比版式 |
 | **防翻车录屏与弹簧运镜剪辑** | 录前实时摄像头画中画预览与磁吸摆放、麦克风电平监测、静音提醒；录后自带弹簧跟随鼠标运镜、动态模糊与本机双语字幕 |
 | **无头 CLI 与极致速度内存表现** | 默认就绪 `~/.local/bin/rockshot`，支持无遮挡截窗口、丝绸美化与 OCR 步骤标注；截后零盘往返内存直传、阴影与背景 10× 渲染提速与 48MB 缓存上限、裁切后瞬时释放冻结底图、无字画面 `<1ms` 预筛免唤 OCR，Vision 子进程闲置 10s 自动归还约 `135MB` 权重内存 |
@@ -178,9 +178,15 @@ curl -fsSL https://raw.githubusercontent.com/joeseesun/rockshot/master/reset-per
 - **Studio 弹簧运镜与丝滑光标**：「跟随鼠标」自动平滑光标轨迹并配合点击推进镜头、叠加自然动态模糊，背景留白与圆角与截图美化保持同一视觉体系。
 - **本机双语字幕**：离线语音识别生成时间轴字幕，一键翻译为中外双语，内置四套字幕样式与霞鹜文楷/思源黑体等开源字体，预览画面中直接拖拽摆放。
 
-### 9. Bob 式悬浮截图翻译（`⇧⌘1`）
-- **0ms 即用即走悬浮卡片**：遇到外文界面、PDF 论文或报错，按 `⇧⌘1` 框选文字松手即刻弹出「正在识别文字…」悬浮卡片并无缝衔接多引擎译文，**不污染当前剪贴板**（保留 `⇧⌘2` 为纯 OCR 直拷）；点击外部窗口自动收起，按 `⌘P` 钉住置顶对照、`⌘R` 重新框选、`⌘↩` 一键复制译文并关闭；截图并标注竖排栏、快速访问卡片（`⌘T`）、超级钉图（`T`）与剪贴板条目右键均可直接发起翻译。
-- **自动双向互译与多引擎对照**：默认开启 `跟随系统（简体中文）⇄ English` 双向自动互译（中文自动译英、外文自动译中，卡片内临时切换目标语不覆盖全局默认，同语种智能引导切换）；内置 `合并换行`（`⌘⇧J`）一键修复 PDF 硬回车断句，支持流式 **自然神经人声朗读译文**（原文朗读独立收纳于原文抽屉），并可同时勾选免费 Web 翻译、Apple 翻译、38 套云端/本机大模型与 Agent CLI 并排对照。
+### 9. 截图原位翻译（`⇧⌘1`）
+
+| 原始截图 | 原位翻译 |
+| --- | --- |
+| ![英文通知设置示例](docs/assets/screenshot-translation-before.png) | ![保留原布局的中文译图](docs/assets/screenshot-translation-after.png) |
+
+- 框选屏幕后，Rockshot 用本机 Vision 识别文字区域，按原图布局回填译文。截图和标注、快速访问、钉图与剪贴板中的图片也可直接翻译。长图可纵向滚动。
+- 在窗口中对照原图、切换目标语言或引擎。使用在线引擎时，仅向所选引擎提交待译文字。没译出的区域保留原图，可单独重试。
+- `⌘C` 复制译图，`⌘↩` 复制译图并关闭，`⌘P` 钉住，`⌘R` 重新框选。需要多引擎文字对照、PDF 断行合并或朗读时，框选后按住 `⌥` 松开鼠标，或在译图窗口切换到文字模式。
 
 ### 10. 快速访问悬浮卡、超级钉图与统一临时中转架（Drop Shelf）
 - **快速访问卡片**：截完在屏幕角落浮出轻量卡片，悬停即按 `⌘C` 复制、`⌘S` 保存、`⌘E` 编辑、`⌘U` 上传、`⌘P` 钉图、`⌘⌫` 删除，或直接拖进微信、飞书、邮件与 Finder。
@@ -261,7 +267,7 @@ rockshot record window --app "Cursor" --duration 8 --gif -o demo.gif
 | :--- | :--- | :--- | :--- |
 | `⇧⌘4` | 区域截图（`A`/`Space` 切窗口，`F` 切冻结） | `⌘⇧V` | 唤出剪贴板与截图融合面板 |
 | `⇧⌘3` | 全屏截图 | `⇧⌘2` | 识别文字 / 结构化表格代码 OCR |
-| `⇧⌘9` | 截取当前活动窗口 | `⇧⌘1` | 框选截图翻译（悬浮卡片） |
+| `⇧⌘9` | 截取当前活动窗口 | `⇧⌘1` | 框选截图原位翻译 |
 | `⇧⌘6` | 滚动长截图（吸顶栏自动去重） | `⇧⌘1` | 提取图像主体（一键抠图） |
 | `⇧⌘7` | 区域截图并直接进入标注编辑器 | `⇧⌘8` | 区域截图并直接钉到桌面（Super Pin） |
 | `⇧⌘5` | 开始 / 停止录屏或 GIF | `⌥⇧B` | 打开拼图对比工作室（Bento Studio） |
@@ -381,9 +387,11 @@ Or install manually:
 ### 8. Video Editor (Spring Camera & Bilingual Captions)
 - Trim segments, add zoom and speed ramps, enable **Follow Mouse** spring camera tracking with smooth cursor paths and motion blur, and generate on-device speech-to-text **bilingual captions** in 4 customizable styles.
 
-### 9. Bob-Style Floating Screenshot Translation (`⇧⌘1`)
-- **0ms instant ephemeral translation window**: Draw around any on-screen text (`⇧⌘1`, or use the inline annotate rail, Quick Access `⌘T`, Super Pin `T`, and Clipboard context menu) to immediately show a non-activating recognizing card that flows seamlessly into translations without overwriting your clipboard (leaving `⇧⌘2` untouched for silent OCR copy). Click outside to auto-dismiss, or press `⌘P` to pin on top, `⌘R` to re-snip, and `⌘↩` to copy & close.
-- **Bidirectional auto-pair, PDF line merger & neural TTS**: Automatically translates between your **Primary ⇄ Secondary** languages (`System Language ⇄ English` by default) with interactive target-language guidance, one-click `Merge Line Breaks` (`⌘⇧J`) for hard-wrapped PDFs, natural streaming **Neural TTS** reading the translation result, and parallel multi-engine comparison cards across zero-key web translation, Apple Translation, 38 cloud/local LLM presets, and local agent CLIs.
+### 9. In-place screenshot translation (`⇧⌘1`)
+
+- Select a region to see translations in the image. On-device Vision locates text blocks. An online engine receives only the text selected for translation. The same view opens for images in Annotate, Quick Access, Super Pins and the Clipboard.
+- Compare the original, switch languages or engines, and scroll through tall images. Missing translations keep the original pixels and can be retried together.
+- Use `⌘C` to copy the translated image, `⌘↩` to copy and close, `⌘P` to pin and `⌘R` to capture again. For parallel text translations, PDF line merging or speech, hold `⌥` when releasing the mouse or choose text mode in the window.
 
 ### 10. Quick Access Cards, Super Pins & Unified Drop Shelf
 - Act immediately after capture (`⌘C` copy, `⌘S` save, `⌘E` edit, `⌘U` upload, `⌘P` pin, or drag-and-drop).

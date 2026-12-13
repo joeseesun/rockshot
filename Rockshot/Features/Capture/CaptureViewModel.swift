@@ -2791,8 +2791,8 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     runTextCapture(purpose: .copyText, forceOCRWindow: forceWindow)
   }
 
-  /// Snip to Translate: same selection, capture and OCR as `captureOCR()`, but the
-  /// recognized text opens the translation card instead of going to the clipboard.
+  /// Translate directly on the snip. Hold Option at mouse-up to request
+  /// the editable text card (including its Accessibility text fallback).
   func captureTranslate() {
     let resolver = TranslationEngineResolver()
     let routes = resolver.enabledSelections().map(resolver.resolve(_:))
@@ -3258,7 +3258,11 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
       }
 
       let selectedRect = selection.rect
-      let optionModifierHeld = NSEvent.modifierFlags.contains(.option)
+      // Prefer the actual release event if available. The modifier can
+      // already be up when the selection callback handles a queued event.
+      let event = NSApp.currentEvent
+      let flags = event?.type == .leftMouseUp ? event?.modifierFlags : nil
+      let optionModifierHeld = (flags ?? NSEvent.modifierFlags).contains(.option)
       let ocrDeliveryPlan = purpose == .copyText
         ? OCRDeliveryPolicy.resolve(
           afterAction: OCRAfterAction.current(),
@@ -3302,7 +3306,8 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
       self.isOCRProcessing = true
       let clipboardChangeCount = NSPasteboard.general.changeCount
 
-      let recognizingTranslateCardModel: TranslationCardModel? = purpose == .translate
+      let translatesInPlace = purpose == .translate && !optionModifierHeld
+      let recognizingTranslateCardModel: TranslationCardModel? = purpose == .translate && !translatesInPlace
         ? TranslationCardManager.shared.presentRecognizing(
           anchorRect: selectedRect,
           sourceAppName: capturedFrontmostAppName
@@ -3366,6 +3371,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
             prefetchedContentTask: prefetchedContentTask
           ) else {
             AppStatusBarController.shared.setProcessing(false)
+            if translatesInPlace { TranslationCardManager.shared.cancelResnipIfNeeded() }
             if let cardModel = recognizingTranslateCardModel {
               TranslationCardManager.shared.failRecognition(
                 for: cardModel,
@@ -3387,6 +3393,18 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
             return
           }
           let image = captured.image
+          if translatesInPlace {
+            AppStatusBarController.shared.setProcessing(false)
+            // Preserve the selection's point size and its original Retina pixels.
+            // Flattened AX or OCR strings cannot be mapped back to the selected image.
+            TranslationCardManager.shared.presentImage(
+              NSImage(cgImage: image, size: selectedRect.size),
+              anchorRect: selectedRect,
+              sourceAppName: capturedFrontmostAppName,
+              atSelection: true
+            )
+            return
+          }
           let captureDurationMs = Self.elapsedMilliseconds(since: captureStartTime)
 
           let processingStartTime = CFAbsoluteTimeGetCurrent()
@@ -3663,7 +3681,10 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
               // Error feedback
               AppStatusBarController.shared.setProcessing(false)
               DiagnosticLogger.shared.logError(.ocr, error, "OCR capture failed")
-              if let cardModel = recognizingTranslateCardModel {
+              if translatesInPlace {
+                TranslationCardManager.shared.cancelResnipIfNeeded()
+                AppToastManager.shared.show(message: error.localizedDescription, style: .error, duration: 4)
+              } else if let cardModel = recognizingTranslateCardModel {
                 TranslationCardManager.shared.failRecognition(
                   for: cardModel,
                   message: error.localizedDescription

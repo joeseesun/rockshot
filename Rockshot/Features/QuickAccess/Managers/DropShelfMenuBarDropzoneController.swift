@@ -465,6 +465,10 @@ final class DropShelfMenuBarDropzoneController {
     case .translate:
       if !imageURLs.isEmpty {
         Task { @MainActor in
+          if imageURLs.count == 1, let url = imageURLs.first, let image = NSImage(contentsOf: url) {
+            TranslationCardManager.shared.presentImage(image, anchorRect: anchorRect)
+            return
+          }
           var chunks: [String] = []
           for url in imageURLs {
             guard let image = NSImage(contentsOf: url) else { continue }
@@ -517,13 +521,17 @@ final class DropShelfMenuBarDropzoneController {
     let ingested = shelf.ingestor.ingest(from: pasteboard, groupAsStack: false, isLocked: false)
     let urls = ingested.flatMap(\.urls).filter { FileManager.default.fileExists(atPath: $0.path) }
 
-    // 1. 图片翻译：按 Finder 顺序 OCR 识字后弹出 Bob 风格翻译卡片
+    // 1. 单张图片原位翻译。多张图片保留 Finder 顺序合并到文字翻译卡片。
     let imageURLs = urls.filter { QuickAccessPinShelfItem.isImageURL($0) }
     if !imageURLs.isEmpty {
       let ownedDirs = ingested.compactMap(\.ownsMaterializedDirectory)
       Task { @MainActor in
         defer {
           for dir in ownedDirs { shelf.ingestor.removeMaterializedDirectory(dir) }
+        }
+        if imageURLs.count == 1, let url = imageURLs.first, let image = NSImage(contentsOf: url) {
+          TranslationCardManager.shared.presentImage(image, anchorRect: anchorRect)
+          return
         }
         var chunks: [String] = []
         for url in imageURLs {
