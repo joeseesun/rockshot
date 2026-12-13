@@ -260,6 +260,7 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
   // MARK: - Window Construction & Lifecycle
 
   private func show(model: OCRResultCardModel, anchorRect: CGRect) {
+    AppIconManager.shared.recordSuperpower(.ocrOrTranslate)
     AnnotateTextFont.registerBundledFonts()
     closeWithoutRestoringFocus()
     self.model = model

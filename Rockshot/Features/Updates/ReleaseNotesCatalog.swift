@@ -59,6 +59,17 @@ enum ReleaseNotesCatalog {
 
   nonisolated static let bundledEntries: [ReleaseNoteEntry] = [
     ReleaseNoteEntry(
+      version: "2.9.12",
+      build: "275",
+      date: "2026-12-13",
+      headline: "全新品牌图标与 5 套解锁换肤体系 · 官网直连更新源加速与失败引导 · 录屏工具栏与 GIF 提速",
+      highlights: [
+        "全新品牌主图标与 5 套可解锁图标：主图标焕新为暗夜摇滚，设置页新增「应用图标」解锁体系（暗夜摇滚、极简取景、工程蓝图、冰蓝贴纸与隐藏彩蛋「经典像素 R」），支持程序坞与菜单栏联动换肤与战绩推荐卡分享。",
+        "应用内更新源升级至官网直连镜像 https://rockshot.qiaomu.ai/appcast.xml，大幅提升国内网络检查更新稳定性；检查或下载异常时自动提供一键前往官网下载引导。",
+        "录屏工具栏改为非抢焦点面板不再抢夺焦点；GIF 导出接入 -O2 二分压缩算法，成片更快更小。"
+      ]
+    ),
+    ReleaseNoteEntry(
       version: "2.9.11",
       build: "274",
       date: "2026-12-13",

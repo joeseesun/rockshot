@@ -57,6 +57,7 @@ final class QuickAccessPinWindowManager {
     controllers[item.id] = controller
     controllerOrder.append(item.id)
     controller.show()
+    AppIconManager.shared.recordSuperpower(.pinOrShelf)
     return true
   }
 

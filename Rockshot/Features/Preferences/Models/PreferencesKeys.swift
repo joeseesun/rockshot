@@ -53,6 +53,9 @@ enum PreferencesKeys {
   /// Appearance
   static let appearanceMode = "appearanceMode"
   static let useLiquidGlass = "appearance.useLiquidGlass"
+  static let appIconStyle = "appearance.appIconStyle"
+  static let appIconSyncMenuBar = "appearance.appIconSyncMenuBar"
+  static let appIconProgressSnapshot = "appearance.appIconProgressSnapshot.v1"
 
   /// Updates
   static let updateChannel = "updates.channel"

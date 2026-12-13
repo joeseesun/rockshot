@@ -47,18 +47,35 @@ final class MenuBarIconRenderer {
     }
   }
 
-  /// Current bundled-artwork rendering (moved from AppStatusBarController).
+  /// Current bundled-artwork rendering, synced with the active AppIcon when enabled.
   private func makeBundledStatusImage() -> NSImage? {
-    guard let appIcon = NSImage(named: "MenubarIcon") else { return nil }
+    let assetName = AppIconManager.shared.effectiveMenuBarAssetName
+    let source = NSImage(named: assetName) ?? NSImage(named: "MenubarIcon")
+    guard let source else { return nil }
+    return renderNormalizedTemplateImage(from: source)
+  }
 
+  /// Renders a specific bundled template image asset normalized to 89% of the 18pt slot.
+  func statusImage(forBundledAssetName assetName: String) -> NSImage? {
+    guard let source = NSImage(named: assetName) else { return nil }
+    return renderNormalizedTemplateImage(from: source)
+  }
+
+  private func renderNormalizedTemplateImage(from source: NSImage) -> NSImage? {
+    guard let cgImage = source.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+      return nil
+    }
     let canvasSize = NSSize(width: 18, height: 18)
     let targetVisibleOccupancy: CGFloat = 0.89
-    // Current MenubarIcon PNG alpha bounds occupy 75.28% of its transparent canvas.
-    let sourceVisibleOccupancy: CGFloat = 0.7528
-    let drawSize = NSSize(
-      width: canvasSize.width * targetVisibleOccupancy / sourceVisibleOccupancy,
-      height: canvasSize.height * targetVisibleOccupancy / sourceVisibleOccupancy
+
+    let content = Self.visibleContent(of: cgImage)
+    let contentSize = NSSize(width: content.width, height: content.height)
+    let fitScale = min(
+      canvasSize.width * targetVisibleOccupancy / contentSize.width,
+      canvasSize.height * targetVisibleOccupancy / contentSize.height
     )
+    guard fitScale.isFinite, fitScale > 0 else { return nil }
+    let drawSize = NSSize(width: contentSize.width * fitScale, height: contentSize.height * fitScale)
     let drawRect = NSRect(
       x: (canvasSize.width - drawSize.width) / 2,
       y: (canvasSize.height - drawSize.height) / 2,
@@ -66,18 +83,17 @@ final class MenuBarIconRenderer {
       height: drawSize.height
     )
 
-    let resizedIcon = NSImage(size: canvasSize)
-    resizedIcon.lockFocus()
-    appIcon.draw(
+    let rendered = NSImage(size: canvasSize)
+    rendered.lockFocus()
+    NSImage(cgImage: content, size: contentSize).draw(
       in: drawRect,
-      from: NSRect(origin: .zero, size: appIcon.size),
+      from: NSRect(origin: .zero, size: contentSize),
       operation: .copy,
       fraction: 1.0
     )
-    resizedIcon.unlockFocus()
-    // Template images let AppKit adapt the glyph color to the current menu bar material.
-    resizedIcon.isTemplate = true
-    return resizedIcon
+    rendered.unlockFocus()
+    rendered.isTemplate = true
+    return rendered
   }
 
   private func makeSymbolStatusImage(symbolName: String?) -> NSImage? {
@@ -95,46 +111,10 @@ final class MenuBarIconRenderer {
   private func makeCustomStatusImage() -> NSImage? {
     guard let url = customIconURL,
           fileManager.fileExists(atPath: url.path),
-          let source = NSImage(contentsOf: url),
-          let cgImage = source.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+          let source = NSImage(contentsOf: url) else {
       return nil
     }
-
-    let canvasSize = NSSize(width: 18, height: 18)
-    let targetVisibleOccupancy: CGFloat = 0.89
-
-    // Crop to the visible artwork so transparent padding (centered or not) is
-    // dropped; fully opaque images keep their whole frame.
-    let content = Self.visibleContent(of: cgImage)
-    let contentSize = NSSize(width: content.width, height: content.height)
-
-    // Fit the longer visible side to the target occupancy, preserving aspect ratio.
-    let fitScale = min(
-      canvasSize.width * targetVisibleOccupancy / contentSize.width,
-      canvasSize.height * targetVisibleOccupancy / contentSize.height
-    )
-    guard fitScale.isFinite, fitScale > 0 else { return nil }
-    let drawSize = NSSize(width: contentSize.width * fitScale, height: contentSize.height * fitScale)
-
-    let drawRect = NSRect(
-      x: (canvasSize.width - drawSize.width) / 2,
-      y: (canvasSize.height - drawSize.height) / 2,
-      width: drawSize.width,
-      height: drawSize.height
-    )
-
-    let rendered = NSImage(size: canvasSize)
-    rendered.lockFocus()
-    NSImage(cgImage: content, size: contentSize).draw(
-      in: drawRect,
-      from: NSRect(origin: .zero, size: contentSize),
-      operation: .copy,
-      fraction: 1.0
-    )
-    rendered.unlockFocus()
-    // Template rendering makes any imported PNG monochrome automatically.
-    rendered.isTemplate = true
-    return rendered
+    return renderNormalizedTemplateImage(from: source)
   }
 
   /// The image cropped to its alpha bounds, or the image itself when it has no

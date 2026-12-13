@@ -138,4 +138,10 @@ fi
 
 rm -f "$ITEM_FILE"
 
+WEBSITE_PUBLIC="$(cd "$(dirname "$0")/../../.." && pwd)/rockshot-website/public"
+if [ -d "$WEBSITE_PUBLIC" ]; then
+  cp "$APPCAST_FILE" "$WEBSITE_PUBLIC/appcast.xml"
+  echo "Synced $APPCAST_FILE -> $WEBSITE_PUBLIC/appcast.xml (remember to deploy rockshot-website)"
+fi
+
 echo "Updated $APPCAST_FILE with v${VERSION} (build ${BUILD_NUMBER}, size ${FILE_SIZE} bytes)"

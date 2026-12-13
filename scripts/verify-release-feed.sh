@@ -9,22 +9,26 @@ EXPECTED_VERSION="${1:?Usage: verify-release-feed.sh <shortVersion> <buildNumber
 EXPECTED_BUILD="${2:?Usage: verify-release-feed.sh <shortVersion> <buildNumber>}"
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-FEED_URL="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$ROOT_DIR/Rockshot/Resources/Info.plist")"
+PRIMARY_FEED_URL="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$ROOT_DIR/Rockshot/Resources/Info.plist")"
+GITHUB_LEGACY_FEED_URL="https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml"
 
-echo "==> Verifying live Sparkle feed: $FEED_URL"
-TMP_XML="$(mktemp -t rockshot-appcast.XXXXXX.xml)"
-trap 'rm -f "$TMP_XML"' EXIT
+verify_one_feed() {
+  local feed_url="$1"
+  echo "==> Verifying live Sparkle feed: $feed_url"
+  local tmp_xml
+  tmp_xml="$(mktemp -t rockshot-appcast.XXXXXX.xml)"
+  local http_code
+  http_code="$(curl -sSL -w '%{http_code}' -o "$tmp_xml" "$feed_url")"
+  if [[ "$http_code" != "200" ]]; then
+    rm -f "$tmp_xml"
+    echo "FAIL: feed returned HTTP $http_code (expected 200): $feed_url" >&2
+    exit 1
+  fi
 
-HTTP_CODE="$(curl -sSL -w '%{http_code}' -o "$TMP_XML" "$FEED_URL")"
-if [[ "$HTTP_CODE" != "200" ]]; then
-  echo "FAIL: SUFeedURL returned HTTP $HTTP_CODE (expected 200): $FEED_URL" >&2
-  exit 1
-fi
+  xmllint --noout "$tmp_xml"
+  echo "    appcast.xml HTTP 200 & XML valid ($(wc -c < "$tmp_xml" | tr -d ' ') bytes)"
 
-xmllint --noout "$TMP_XML"
-echo "    appcast.xml HTTP 200 & XML valid ($(wc -c < "$TMP_XML" | tr -d ' ') bytes)"
-
-python3 - "$TMP_XML" "$EXPECTED_VERSION" "$EXPECTED_BUILD" <<'PY'
+  python3 - "$tmp_xml" "$EXPECTED_VERSION" "$EXPECTED_BUILD" <<'PY'
 import sys, urllib.request, xml.etree.ElementTree as ET
 
 xml_path, exp_ver, exp_build = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -60,5 +64,12 @@ for enc in enclosures:
             sys.exit(f"FAIL: length mismatch for {url}: appcast={expected_len}, live={actual_len}")
         print(f"    enclosure HTTP 200 & length={actual_len}: {url.rsplit('/', 1)[-1]}")
 PY
+  rm -f "$tmp_xml"
+}
 
-echo "==> PASS: live Sparkle update feed verified for $EXPECTED_VERSION ($EXPECTED_BUILD)"
+verify_one_feed "$PRIMARY_FEED_URL"
+if [[ "$PRIMARY_FEED_URL" != "$GITHUB_LEGACY_FEED_URL" ]]; then
+  verify_one_feed "$GITHUB_LEGACY_FEED_URL"
+fi
+
+echo "==> PASS: live Sparkle update feeds verified for $EXPECTED_VERSION ($EXPECTED_BUILD)"

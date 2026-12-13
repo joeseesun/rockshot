@@ -169,6 +169,7 @@ final class ClipboardPanelController {
     panel.setFrame(ClipboardPanelGeometry.frame(saved: savedFrame, visible: mouseScreenVisibleFrame), display: true)
     panel.orderFrontRegardless()
     panel.makeKeyAndOrderFront(nil)
+    AppIconManager.shared.recordSuperpower(.recordOrClipboardSearch)
     NotificationCenter.default.post(name: .clipboardPanelDidShow, object: panel)
     Task { @MainActor [weak self, weak panel] in
       self?.viewModel.pointerTracker.updateHover(in: panel)

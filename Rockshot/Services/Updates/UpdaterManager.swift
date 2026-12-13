@@ -9,6 +9,7 @@
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
+import AppKit
 import Foundation
 import Sparkle
 
@@ -201,16 +202,33 @@ final class UpdaterManager: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverD
     DiagnosticLogger.shared.log(.info, .update, "Installing update: v\(version)")
   }
 
+  private static let websiteDownloadURL = URL(string: "https://rockshot.qiaomu.ai")!
+
   func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
     let nsError = error as NSError
-    // Sparkle invokes didAbortWithError with code 1001 after a manual "already up to date" check.
-    if nsError.domain == SUSparkleErrorDomain && nsError.code == 1001 {
+    // Sparkle invokes didAbortWithError with code 1001 after a manual "already up to date" check,
+    // and 4007 when the user explicitly cancels installation.
+    if nsError.domain == SUSparkleErrorDomain && (nsError.code == 1001 || nsError.code == 4007) {
       return
     }
     DiagnosticLogger.shared.log(
       .error, .update,
       "Update aborted: \(nsError.localizedDescription) [code=\(nsError.code), domain=\(nsError.domain), info=\(nsError.userInfo)]"
     )
+    Task { @MainActor in
+      PreferencesUpdateStatus.shared.didNotFind(isError: true)
+      AppToastManager.shared.show(
+        message: "检查更新失败，可直接前往官网获取最新版",
+        style: .warning,
+        position: .topCenter,
+        duration: 8.0,
+        variant: .regular,
+        actionTitle: "前往官网",
+        action: {
+          NSWorkspace.shared.open(Self.websiteDownloadURL)
+        }
+      )
+    }
   }
 
   func updater(_ updater: SPUUpdater, didCancelInstallUpdateOnQuit item: SUAppcastItem) {

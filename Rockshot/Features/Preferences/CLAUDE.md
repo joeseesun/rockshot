@@ -44,7 +44,9 @@ Components/PreferencesAnnotateSettingsView.swift: 标注页。工具分组含「
 Components/PreferencesSettingRow.swift: SettingRow（标题、ⓘ 提示、右侧控件；跳转锚点 = 标题）。
 Components/PreferencesSidebarView.swift: 左栏，顶部全局搜索框（⌘F 聚焦、Esc 清空）+ 8 个分区单色图标与文字，↑↓ 切换，「关于」有更新小点。
 Components/PreferencesDropShelfSettingsView.swift: 独立「中转架」设置页，集中管理晃两下/按空格/菜单栏 Dropzone/右缘磁吸/拖起自动弹出、自动收边与默认锁定开关。
-Components/PreferencesAboutSettingsView.swift: 关于页：版本与在线更新、更新选项、公众号与赞赏二维码（Assets: AboutWechatQR、AboutRewardQR）、链接、隐私说明。
+Components/PreferencesAppIconPickerSection.swift: 通用页「应用图标」卡片网格（4 款新图标 + 隐藏怀旧像素 R 彩蛋）、三阶实时解锁进度面板、菜单栏图标联动开关与战绩卡入口。
+Components/AppIconStatsCardSheet.swift: 1200×630 个人战绩海报预览、复制图片/保存 PNG/分享到 X/复制安利文案弹窗，完成分享动作后立即解锁「工程蓝图」图标。
+Components/PreferencesAboutSettingsView.swift: 关于页：版本与在线更新、动态应用图标（连点 8 次触发「经典像素 R」彩蛋）、更新选项、公众号与赞赏二维码（Assets: AboutWechatQR、AboutRewardQR）、链接、隐私说明。
 Components/PreferencesIconTile.swift: 深色图标块与配色，供快捷键、云上传、自动化卡片标题使用。
 Components/PreferencesPageHero.swift: PreferencesExpandableCardHeader（快捷键块的可展开卡片标题）。
 Components/Preferences*SettingsView.swift: 各设置块内容，每个文件一个块（其中 PreferencesPermissionsSettingsView 与引导页共用 RockshotPermissionCenter，分核心必需与智能增强两组并实时轮询开关状态；PreferencesCaptureSettingsView 录屏分栏含智能自动缩放与后台自动字幕开关）。

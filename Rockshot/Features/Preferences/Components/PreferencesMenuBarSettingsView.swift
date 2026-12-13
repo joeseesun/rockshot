@@ -14,6 +14,7 @@ extension UTType {
 
 struct MenuBarSettingsView: View {
   @ObservedObject private var store = MenuBarCustomizationStore.shared
+  @ObservedObject private var appIconManager = AppIconManager.shared
   @State private var draggedItem: MenuBarItemKind?
   @State private var activeDragID: UUID?
   @State private var mouseUpMonitor: Any?
@@ -91,7 +92,7 @@ struct MenuBarSettingsView: View {
             )
           }
         }
-        .id(iconRefreshID)
+        .id("\(iconRefreshID.uuidString)-\(appIconManager.effectiveMenuBarAssetName)")
 
         Text(L10n.PreferencesMenuBar.iconSectionDescription)
           .font(.caption)

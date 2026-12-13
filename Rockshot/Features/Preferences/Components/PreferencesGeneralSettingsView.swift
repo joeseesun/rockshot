@@ -101,6 +101,8 @@ struct GeneralSettingsView: View {
         }
       }
 
+      PreferencesAppIconPickerSection()
+
       PrefSection(L10n.PreferencesGeneral.storageSection) {
         SettingRow(title: L10n.PreferencesGeneral.saveLocationTitle, description: exportLocationDisplay, descriptionStyle: .subtitle) {
           Button(L10n.PreferencesGeneral.chooseButton) {

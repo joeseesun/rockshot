@@ -32,10 +32,10 @@ scripts/install_local.sh - 构建签名版，替换 /Applications/Rockshot.app �
 scripts/release-local.sh - 本机发版唯一入口：universal（arm64 + x86_64）归档、由内向外 Developer ID 签名、DMG、Sparkle BinaryDelta (.delta) 差分包生成、公证装订；产物在 .build/release-local/。CI 无签名密钥
 scripts/import-lucide-glyphs.py - 界面图标唯一导入入口，生成 Assets.xcassets/Glyphs/lucide.*；代码经 Shared/Styles/Glyph.swift 解析。Lucide 许可见 THIRD_PARTY_NOTICES.md
 scripts/dmg/render-background.swift - DMG 窗口背景唯一来源（中英文拖拽提示 + 三步安装路径），产出 assets/dmg-background{,@2x}.png 与发布用 .tiff；画布与 create-dmg 的窗口 660×440、图标 (180,150)/(480,150) 绑定，五处调用点（含 release-local.sh）须同步
-assets/brand/rockshot-icon-1024.png - 品牌图标源（海军蓝像素 R）；AppIcon.appiconset 由它缩放生成
+assets/brand/rockshot-icon-1024.png - 品牌主图标源（黑底白色摇滚手势，由 assets/brand/icons/Rockshot.icon 经 ictool 生成）；AppIcon.appiconset 与 AppIcons/*.imageset 同步维护 5 套图标
 Rockshot/Resources/Sounds/ - 截图快门音效 shutter-*.wav，由 Shared/Services/ScreenshotSound.swift 读取。文件须先处理成单声道 48 kHz、开头无静音、峰值 -6 dBFS；来源与许可见 THIRD_PARTY_NOTICES.md
 Rockshot/Resources/Fonts/ - 标注文字工具的 6 款内置 OFL 字体，由 Features/Annotate/Models/AnnotateTextFont.swift 注册到本进程。许可见 FONT-LICENSES.txt 与 THIRD_PARTY_NOTICES.md
-Rockshot/Resources/Assets.xcassets/MenubarIcon - 6×7 像素 R 模板图，字形高占画布 75.28%，与 MenuBarIconRenderer 常量一致
+Rockshot/Resources/Assets.xcassets/MenubarIcon* - 5 套配套菜单栏模板图（默认摇滚手势 + 极简取景/工程蓝图/冰蓝贴纸/经典像素 R），MenuBarIconRenderer 统一按 89% alpha 边界归一化绘制
 </config>
 
 <install>

@@ -84,6 +84,19 @@ final class AppCoordinator {
       updater: UpdaterManager.shared.updater,
       didCrash: didCrash && DiagnosticLogger.shared.isEnabled
     )
+    AppIconManager.shared.applyCurrentIcon()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+      let captures = CaptureHistoryStore.shared.records
+      let clips = ClipLibraryStore.shared.records
+      let clipReuseTotal = clips.reduce(0) { $0 + $1.useCount }
+      AppIconManager.shared.backfillFromExistingHistory(
+        captureDates: captures.map(\.capturedAt),
+        hasVideoCapture: captures.contains { $0.captureType == .video },
+        clipReuseTotal: clipReuseTotal,
+        clipDates: clips.map(\.createdAt),
+        announce: true
+      )
+    }
     DiagnosticLogger.shared.log(
       .debug,
       .ui,

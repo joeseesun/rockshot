@@ -469,6 +469,7 @@ final class ClipLibraryStore: ObservableObject {
         records[index] = updated
       }
       recordUsageDidUpdate.send((id: id, lastUsedAt: now))
+      AppIconManager.shared.recordClipReuse(date: now)
     } catch {
       logger.error("Clip markUsed failed: \(error.localizedDescription)")
     }

@@ -106,6 +106,10 @@ final class CaptureHistoryStore: ObservableObject {
   /// Add a new capture record.
   /// Respects the `historyEnabled` preference; no-op if disabled.
   func add(_ record: CaptureHistoryRecord) {
+    AppIconManager.shared.recordCapture(
+      date: record.capturedAt,
+      isRecording: record.captureType == .video
+    )
     guard let dbPool = requireDatabase(for: "add capture history record") else { return }
 
     guard userDefaults.rockshotHistoryEnabled else {
@@ -152,6 +156,10 @@ final class CaptureHistoryStore: ObservableObject {
       add(record)
       return
     }
+    AppIconManager.shared.recordCapture(
+      date: record.capturedAt,
+      isRecording: record.captureType == .video
+    )
     guard let dbPool = requireDatabase(for: "add capture history record") else { return }
     guard userDefaults.rockshotHistoryEnabled else {
       logger.debug("History disabled, skipping record for \(record.fileName)")

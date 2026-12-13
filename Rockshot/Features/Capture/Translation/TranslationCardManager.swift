@@ -342,6 +342,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   }
 
   private func show(model: TranslationCardModel, anchorRect: CGRect, preferredTopLeft: CGPoint? = nil) {
+    AppIconManager.shared.recordSuperpower(.ocrOrTranslate)
     AnnotateTextFont.registerBundledFonts()
     closeWithoutRestoringFocus()
     self.model = model

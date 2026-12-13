@@ -152,6 +152,7 @@ final class AnnotateManager {
     }
     let controller = AnnotateWindowController(item: item, sessionData: sessionData)
     windowControllers[item.id] = controller
+    AppIconManager.shared.recordSuperpower(.annotate)
     DiagnosticLogger.shared.log(.info, .action, "Annotate window opened for item \(item.id)")
 
     // Pause Quick Access countdown for this item + newer items
@@ -230,6 +231,7 @@ final class AnnotateManager {
     let controller = AnnotateWindowController(url: url, sessionData: restoredSessionData)
     let controllerId = UUID()
     windowControllers[controllerId] = controller
+    AppIconManager.shared.recordSuperpower(.annotate)
     DiagnosticLogger.shared.log(.info, .action, "Annotate window opened for URL \(url.lastPathComponent)")
 
     // Remove from tracking when window closes

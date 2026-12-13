@@ -33,6 +33,7 @@ final class AppStatusBarController: ObservableObject {
   private var cachedIdleStatusImage: NSImage?
   private var cachedIdleStatusStyle: MenuBarIconStyle?
   private var cachedCustomIconDate: Date?
+  private var cachedBundledAssetName: String?
   private lazy var recordingStopImage = makeRecordingStopImage()
   private var menu: NSMenu?
   private var didDetectCrash = false
@@ -393,6 +394,14 @@ final class AppStatusBarController: ObservableObject {
         self?.renderStatusItem()
       }
       .store(in: &cancellables)
+
+    NotificationCenter.default.publisher(for: AppIconManager.iconSelectionDidChangeNotification)
+      .receive(on: RunLoop.main)
+      .sink { [weak self] _ in
+        self?.cachedIdleStatusImage = nil
+        self?.renderStatusItem()
+      }
+      .store(in: &cancellables)
   }
 
   private var isStatusItemRenderScheduled = false
@@ -502,10 +511,12 @@ final class AppStatusBarController: ObservableObject {
   private var idleStatusImage: NSImage? {
     let style = menuBarCustomizationStore.iconStyle
     let customDate = style == .custom ? menuBarIconRenderer.customIconModificationDate : nil
+    let bundledAssetName = style == .default ? AppIconManager.shared.effectiveMenuBarAssetName : nil
 
     if let cachedIdleStatusImage,
        cachedIdleStatusStyle == style,
-       cachedCustomIconDate == customDate {
+       cachedCustomIconDate == customDate,
+       cachedBundledAssetName == bundledAssetName {
       return cachedIdleStatusImage
     }
 
@@ -513,6 +524,7 @@ final class AppStatusBarController: ObservableObject {
     cachedIdleStatusImage = image
     cachedIdleStatusStyle = style
     cachedCustomIconDate = customDate
+    cachedBundledAssetName = bundledAssetName
     return image
   }
 

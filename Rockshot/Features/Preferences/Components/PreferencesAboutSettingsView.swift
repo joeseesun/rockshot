@@ -17,7 +17,11 @@ import SwiftUI
 
 struct AboutSettingsView: View {
   @ObservedObject private var updateStatus = PreferencesUpdateStatus.shared
+  @ObservedObject private var appIconManager = AppIconManager.shared
   @AppStorage(PreferencesKeys.updateChannel) private var updateChannel = UpdateChannel.stable.rawValue
+  @State private var logoTapCount = 0
+  @State private var easterEggHint: String?
+  @State private var showEasterEggSwitchButton = false
 
   private var updater: SPUUpdater { UpdaterManager.shared.updater }
 
@@ -37,38 +41,96 @@ struct AboutSettingsView: View {
   // ============================================================
 
   private var identity: some View {
-    HStack(alignment: .center, spacing: 16) {
-      Image(nsImage: NSApp.applicationIconImage)
-        .resizable()
-        .scaledToFit()
-        .frame(width: 64, height: 64)
-
-      VStack(alignment: .leading, spacing: 3) {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-          Text(verbatim: "Rockshot")
-            .font(.system(size: 20, weight: .bold))
-          Text(verbatim: Self.versionText)
-            .font(.system(size: 12).monospacedDigit())
-            .foregroundStyle(.secondary)
-            .textSelection(.enabled)
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(alignment: .center, spacing: 16) {
+        Button {
+          handleAboutLogoTap()
+        } label: {
+          Image(nsImage: appIconManager.currentIconImage)
+            .resizable()
+            .interpolation(.high)
+            .antialiased(true)
+            .scaledToFit()
+            .frame(width: 64, height: 64)
+            .contentShape(Rectangle())
         }
-        Text(L10n.PreferencesShell.aboutTagline)
-          .font(.system(size: 12))
-          .foregroundStyle(.secondary)
-        statusLine
+        .buttonStyle(.plain)
+        .onHover { hovering in
+          if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+        }
+
+        VStack(alignment: .leading, spacing: 3) {
+          HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(verbatim: "Rockshot")
+              .font(.system(size: 20, weight: .bold))
+            Text(verbatim: Self.versionText)
+              .font(.system(size: 12).monospacedDigit())
+              .foregroundStyle(.secondary)
+              .textSelection(.enabled)
+          }
+          Text(L10n.PreferencesShell.aboutTagline)
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
+          statusLine
+        }
+
+        Spacer(minLength: 12)
+
+        HStack(spacing: 8) {
+          Button("更新说明") {
+            ReleaseNotesWindowController.shared.show()
+          }
+          .buttonStyle(.bordered)
+          updateButton
+        }
       }
 
-      Spacer(minLength: 12)
-
-      HStack(spacing: 8) {
-        Button("更新说明") {
-          ReleaseNotesWindowController.shared.show()
+      if let easterEggHint {
+        HStack(spacing: 10) {
+          Text(easterEggHint)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(showEasterEggSwitchButton ? .primary : .secondary)
+          Spacer(minLength: 8)
+          if showEasterEggSwitchButton, appIconManager.selectedIcon != .classicPixelR {
+            Button("立即换上「经典像素 R」") {
+              if appIconManager.selectIcon(.classicPixelR) {
+                self.easterEggHint = "🤘 Rock Never Dies · 已切换为「经典像素 R」怀旧图标"
+                self.showEasterEggSwitchButton = false
+              }
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+          }
         }
-        .buttonStyle(.bordered)
-        updateButton
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Radius.rect(Radius.controlS).fill(Color.primary.opacity(0.04)))
+        .overlay(Radius.rect(Radius.controlS).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
       }
     }
     .padding(.top, 4)
+  }
+
+  private func handleAboutLogoTap() {
+    logoTapCount += 1
+    let target = AppIconUnlockRules.easterEggTapCount
+    if appIconManager.isUnlocked(.classicPixelR) {
+      if logoTapCount >= 3 {
+        easterEggHint = "🤘 Rock Never Dies · 怀旧款「经典像素 R」已在「通用 ▸ 应用图标」等你"
+        showEasterEggSwitchButton = appIconManager.selectedIcon != .classicPixelR
+      }
+      return
+    }
+    if logoTapCount >= target {
+      _ = appIconManager.unlockEasterEgg()
+      SoundManager.preview(.rangefinderChime)
+      easterEggHint = "🤘 Rock Never Dies · 已解锁隐藏怀旧图标「经典像素 R」"
+      showEasterEggSwitchButton = true
+      logoTapCount = 0
+    } else if logoTapCount >= 4 {
+      easterEggHint = "继续轻点 \(target - logoTapCount) 次，唤醒隐藏彩蛋…"
+      showEasterEggSwitchButton = false
+    }
   }
 
   @ViewBuilder

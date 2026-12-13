@@ -347,6 +347,24 @@ enum PreferencesSearchCatalog {
         keywords: ["命令行", "终端", "cli", "rockshot", "url scheme", "raycast", "alfred", "agent", "mcp"]
       ),
       PreferencesSearchItem(
+        id: "general.appIcon",
+        title: "应用图标",
+        subtitle: L10n.Preferences.generalTab,
+        tab: .general,
+        pane: nil,
+        settingTitle: "菜单栏图标跟随应用图标",
+        keywords: ["图标", "logo", "换图标", "应用图标", "解锁", "皮肤", "暗夜摇滚", "工程蓝图", "冰蓝贴纸", "app icon", "icon"]
+      ),
+      PreferencesSearchItem(
+        id: "general.statsCard",
+        title: "个人战绩卡",
+        subtitle: L10n.Preferences.generalTab,
+        tab: .general,
+        pane: nil,
+        settingTitle: "个人战绩卡",
+        keywords: ["战绩", "战绩卡", "分享", "安利", "推荐", "海报", "stats", "share", "card"]
+      ),
+      PreferencesSearchItem(
         id: "about.section",
         title: L10n.Preferences.aboutTab,
         subtitle: L10n.Preferences.aboutTab,

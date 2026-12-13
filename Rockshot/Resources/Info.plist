@@ -107,7 +107,7 @@
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Rockshot needs screen recording permission to capture screenshots and record your screen.</string>
 	<key>SUFeedURL</key>
-	<string>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</string>
+	<string>https://rockshot.qiaomu.ai/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>ftyDAv8Qvb8tv4nf5jnMWtCgIi9yVI2IM6p+qhrKz90=</string>
 	<key>SUEnableInstallerLauncherService</key>

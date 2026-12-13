@@ -225,11 +225,14 @@ struct PreferencesIconTile<Glyph: View>: View {
 }
 
 struct PreferencesAppIconImage: View {
+  @ObservedObject private var appIconManager = AppIconManager.shared
   var size: CGFloat
 
   var body: some View {
-    Image(nsImage: NSApp.applicationIconImage)
+    Image(nsImage: appIconManager.currentIconImage)
       .resizable()
+      .interpolation(.high)
+      .antialiased(true)
       .scaledToFit()
       .frame(width: size, height: size)
   }
