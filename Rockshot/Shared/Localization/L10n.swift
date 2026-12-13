@@ -12507,14 +12507,14 @@ nonisolated enum L10n {
     static var guidanceSlowDown: String {
       string(
         "scrolling-capture.guidance-slow-down",
-        defaultValue: "Slow down",
-        comment: "Selection guidance title shown when scrolling capture needs slower scrolling"
+        defaultValue: "Scroll back to the preview’s end",
+        comment: "Selection guidance title shown for an unaligned gap in a scrolling capture"
       )
     }
     static var guidanceKeepOneDirectionSoRockshotCanRealign: String {
       string(
         "scrolling-capture.guidance-keep-one-direction-so-rockshot-can-realign",
-        defaultValue: "Keep one direction so Rockshot can re-align",
+        defaultValue: "Once aligned, continue scrolling down",
         comment: "Selection guidance detail shown when scrolling capture needs recovery"
       )
     }
@@ -12738,6 +12738,13 @@ nonisolated enum L10n {
         "scrolling-capture.toast-no-stitched-frame-ready",
         defaultValue: "No stitched frame is ready yet.",
         comment: "Toast shown when scrolling capture cannot save because no stitched frame is ready"
+      )
+    }
+    static var toastSavedPartialStitchedImage: String {
+      string(
+        "scrolling-capture.toast-saved-partial-stitched-image",
+        defaultValue: "Saved the stitched portion. The last screen may be incomplete.",
+        comment: "Warning after saving a scrolling capture when the last screen could not be aligned"
       )
     }
     static var toastSavedStitchedImage: String {
@@ -15207,7 +15214,7 @@ nonisolated enum L10n {
     static var alignmentPaused: String {
       string(
         "scrolling-capture-status.alignment-paused",
-        defaultValue: "Alignment paused. Slow down and keep one direction so Rockshot can recover.",
+        defaultValue: "Couldn’t align this screen. Scroll back up to the end of the preview to reconnect.",
         comment: "Status shown when scrolling capture pauses to recover alignment"
       )
     }

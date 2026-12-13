@@ -307,7 +307,8 @@ nonisolated enum ScrollingCaptureGlobalMatcher {
     headerHeight: Int,
     footerHeight: Int,
     columnStart: Int,
-    columnEnd: Int
+    columnEnd: Int,
+    samplePrevious: Bool = false
   ) -> DenseVerification {
     let contentBottom = previous.height - footerHeight
     let overlapHeight = contentBottom - headerHeight - deltaY
@@ -323,27 +324,27 @@ nonisolated enum ScrollingCaptureGlobalMatcher {
     var exactMatches = 0
     var totalDiff = 0.0
 
+    let texture = samplePrevious ? previous : current
+    let stationary = samplePrevious ? current : previous
     for y in stride(from: headerHeight, to: headerHeight + overlapHeight, by: rowStep) {
-      let rowAbove = max(headerHeight, y - 1)
-      let rowBelow = min(contentBottom - 1, y + 2)
+      let row = samplePrevious ? y + deltaY : y
+      let rowAbove = max(headerHeight, row - 1)
+      let rowBelow = min(contentBottom - 1, row + 2)
       for x in stride(from: columnStart, to: columnEnd, by: colStep) {
-        let currVal = current.value(x: x, y: y)
+        let value = texture.value(x: x, y: row)
         let rightX = min(columnEnd - 1, x + colStep)
-        let hContrast = abs(currVal - current.value(x: rightX, y: y))
-        let vContrast = abs(currVal - current.value(x: x, y: rowAbove))
+        let hContrast = abs(value - texture.value(x: rightX, y: row))
+        let vContrast = abs(value - texture.value(x: x, y: rowAbove))
         guard max(hContrast, vContrast) >= localContrastFloor else { continue }
 
-        // Exclude stationary overlays (toolbars, floating buttons, badges) whose
-        // 3-point local neighbourhood stays fixed at the same viewport coordinates.
+        // A stationary neighbourhood is chrome, not evidence of motion.
         let right2X = min(columnEnd - 1, x + 2)
-        if abs(currVal - previous.value(x: x, y: y)) <= staticChromeTolerance,
-           abs(current.value(x: right2X, y: y) - previous.value(x: right2X, y: y)) <= staticChromeTolerance,
-           abs(current.value(x: x, y: rowBelow) - previous.value(x: x, y: rowBelow)) <= staticChromeTolerance {
+        if abs(value - stationary.value(x: x, y: row)) <= staticChromeTolerance,
+           abs(texture.value(x: right2X, y: row) - stationary.value(x: right2X, y: row)) <= staticChromeTolerance,
+           abs(texture.value(x: x, y: rowBelow) - stationary.value(x: x, y: rowBelow)) <= staticChromeTolerance {
           continue
         }
-
-        let prevVal = previous.value(x: x, y: y + deltaY)
-        let diff = abs(currVal - prevVal)
+        let diff = abs(current.value(x: x, y: y) - previous.value(x: x, y: y + deltaY))
         totalDiff += Double(diff)
         if diff <= exactSampleDiffLimit {
           exactMatches += 1

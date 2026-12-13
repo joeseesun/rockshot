@@ -6,6 +6,7 @@
 //  scrolling viewport, so stitched strips can be cut from above that band.
 //
 
+import Accelerate
 import CoreGraphics
 import Foundation
 
@@ -26,16 +27,28 @@ nonisolated struct ScrollingCaptureLumaPlane {
   /// top row of the image.
   init(rgbaPixels: [UInt8], width: Int, height: Int, bytesPerRow: Int) {
     var luma = [UInt8](repeating: 0, count: width * height)
-    for y in 0..<height {
-      let sourceRow = y * bytesPerRow
-      let destinationRow = y * width
-      for x in 0..<width {
-        let index = sourceRow + x * 4
-        let value =
-          Int(rgbaPixels[index]) * 299 +
-          Int(rgbaPixels[index + 1]) * 587 +
-          Int(rgbaPixels[index + 2]) * 114
-        luma[destinationRow + x] = UInt8(value / 1000)
+    // vImage applies the matrix in memory order. The source is RGBA.
+    let status = rgbaPixels.withUnsafeBytes { src in
+      luma.withUnsafeMutableBytes { dst in
+        var input = vImage_Buffer(
+          data: UnsafeMutableRawPointer(mutating: src.baseAddress),
+          height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: bytesPerRow
+        )
+        var output = vImage_Buffer(
+          data: dst.baseAddress, height: input.height, width: input.width, rowBytes: width
+        )
+        return vImageMatrixMultiply_ARGB8888ToPlanar8(
+          &input, &output, [299, 587, 114, 0], 1_000, nil, 0, vImage_Flags(kvImageNoFlags)
+        )
+      }
+    }
+    if status != kvImageNoError {
+      for y in 0..<height {
+        for x in 0..<width {
+          let i = y * bytesPerRow + x * 4
+          let sum = Int(rgbaPixels[i]) * 299 + Int(rgbaPixels[i + 1]) * 587 + Int(rgbaPixels[i + 2]) * 114
+          luma[y * width + x] = UInt8(sum / 1000)
+        }
       }
     }
     self.init(width: width, height: height, pixels: luma)

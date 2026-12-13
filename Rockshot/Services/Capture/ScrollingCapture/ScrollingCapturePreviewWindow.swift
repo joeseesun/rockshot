@@ -12,6 +12,7 @@ import SwiftUI
 final class ScrollingCapturePreviewWindow: NSPanel {
   private var anchorRect: CGRect
   private var modelObservation: AnyCancellable?
+  private var layoutScheduled = false
 
   init(anchorRect: CGRect, model: ScrollingCaptureSessionModel) {
     self.anchorRect = anchorRect
@@ -36,11 +37,19 @@ final class ScrollingCapturePreviewWindow: NSPanel {
     collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
     appearance = ThemeManager.shared.nsAppearance
     contentView = NSHostingView(rootView: ScrollingCapturePreviewView(model: model))
-    modelObservation = model.objectWillChange.sink { [weak self] _ in
-      DispatchQueue.main.async {
-        self?.updateLayout()
+    // A single commit publishes the image, height, status and caption. Measure
+    // after those changes land together, never once per published property.
+    modelObservation = model.$previewImage
+      .combineLatest(model.$livePreviewImage, model.$previewCaption, model.$phase)
+      .dropFirst()
+      .sink { [weak self] _ in
+        guard let self, !self.layoutScheduled else { return }
+        self.layoutScheduled = true
+        DispatchQueue.main.async { [weak self] in
+          self?.layoutScheduled = false
+          self?.updateLayout()
+        }
       }
-    }
 
     updateLayout()
   }
@@ -51,24 +60,12 @@ final class ScrollingCapturePreviewWindow: NSPanel {
   }
 
   private func updateLayout() {
-    contentView?.invalidateIntrinsicContentSize()
-    contentView?.layoutSubtreeIfNeeded()
-    let size =
-      contentView?.fittingSize
-      ?? CGSize(
-        width: ScrollingCapturePreviewLayout.panelWidth,
-        height: 236
-      )
-    guard frame.size != size else {
-      position(near: anchorRect, size: frame.size)
-      return
-    }
-
-    NSAnimationContext.runAnimationGroup { ctx in
-      ctx.duration = 0.25
-      ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-      self.animator().setContentSize(size)
-    }
+    guard let contentView else { return }
+    contentView.layoutSubtreeIfNeeded()
+    let size = CGSize(
+      width: ScrollingCapturePreviewLayout.panelWidth,
+      height: contentView.fittingSize.height.rounded(.up)
+    )
     position(near: anchorRect, size: size)
   }
 
@@ -83,8 +80,16 @@ final class ScrollingCapturePreviewWindow: NSPanel {
     let x = preferredX + size.width <= visible.maxX - 12
       ? preferredX
       : max(visible.minX + 12, fallbackX)
-    let y = min(max(visible.minY + 12, rect.midY - size.height / 2), visible.maxY - size.height - 12)
-    setFrame(CGRect(x: x, y: y, width: size.width, height: size.height), display: false)
+    // Reserve room for the fully grown rail and its labels from the start.
+    // Growth then moves only the lower edge, even near the bottom of the screen.
+    let reservedHeight = max(size.height, ScrollingCapturePreviewLayout.maxPreviewHeight + 96)
+    let top = min(visible.maxY - 12, max(visible.minY + 12 + reservedHeight, rect.maxY))
+    let target = CGRect(
+      x: x.rounded(), y: top.rounded() - size.height, width: size.width, height: size.height
+    )
+    if frame != target {
+      setFrame(target, display: false)
+    }
   }
 
   override var canBecomeKey: Bool { false }

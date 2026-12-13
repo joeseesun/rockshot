@@ -19,9 +19,9 @@ final class ScrollingCaptureCoordinator {
 
   private let captureManager = ScreenCaptureManager.shared
   private let maxOutputHeight = ScrollingCaptureConfiguration.maxOutputHeight
-  private let liveRefreshIntervalNanoseconds: UInt64 = 50_000_000
-  private let defaultMinimumRefreshSpacing: TimeInterval = 0.09
-  private let fastMinimumRefreshSpacing: TimeInterval = 0.06
+  private let liveRefreshIntervalNanoseconds: UInt64 = 16_000_000
+  private let defaultMinimumRefreshSpacing: TimeInterval = 0.035
+  private let fastMinimumRefreshSpacing: TimeInterval = 0.025
   private let defaultScrollSettleDelay: TimeInterval = 0.05
   private let fastScrollSettleDelay: TimeInterval = 0.03
   private let scrollIdleTimeout: TimeInterval = 0.28
@@ -47,7 +47,8 @@ final class ScrollingCaptureCoordinator {
   private var stitcher: ScrollingCaptureStitcher?
   private var unalignedFrameDumpCount = 0
   private var liveFrameSource: ScrollingCaptureFrameSource?
-  private let liveFrameRing = ScrollingCaptureFrameRing(capacity: 8)
+  private let liveFrameRing = ScrollingCaptureFrameRing(capacity: 18)
+  private let speedGuard = ScrollingCaptureSpeedGuard()
   private var commitScheduler: ScrollingCaptureCommitScheduler?
   private var sessionMetrics = ScrollingCaptureSessionMetrics()
   private var didFlushSessionMetrics = false
@@ -91,6 +92,7 @@ final class ScrollingCaptureCoordinator {
   /// `.automation` when an automation started this session; its run gets the stitched image.
   private var routing: PostCaptureRouting = .standard
   private var isFinishRequested = false
+  private var hasUnalignedTail = false
 
   var isActive: Bool {
     sessionModel != nil
@@ -142,6 +144,7 @@ final class ScrollingCaptureCoordinator {
     self.sessionMetrics = ScrollingCaptureSessionMetrics()
     self.didFlushSessionMetrics = false
     self.isFinishRequested = false
+    self.hasUnalignedTail = false
 
     showRegionOverlay(for: rect, interactionEnabled: !autoStart)
     bindRegionOverlayGuidance(to: model)
@@ -177,6 +180,7 @@ final class ScrollingCaptureCoordinator {
   }
 
   func cancel() {
+    speedGuard.stop()
     stopAutoScrolling(reason: .cancelRequested)
     flushSessionMetricsIfNeeded(reason: "cancelled")
     sessionGeneration += 1
@@ -255,6 +259,10 @@ final class ScrollingCaptureCoordinator {
     )
     updatePreviewTruthState()
     installScrollMonitorIfNeeded()
+    if let rect = selectedRect {
+      let origin = quartzGlobalPoint(fromAppKitGlobalPoint: CGPoint(x: rect.minX, y: rect.maxY))
+      speedGuard.start(region: CGRect(origin: origin, size: rect.size))
+    }
 
     Task { @MainActor in
       await startLivePreviewIfPossible()
@@ -276,6 +284,7 @@ final class ScrollingCaptureCoordinator {
     guard sessionModel.canToggleAutoScroll else { return }
     guard autoScrollTask == nil else { return }
 
+    speedGuard.isAutomatic = true
     sessionModel.isAutoScrolling = true
     sessionModel.setStatus(
       L10n.ScrollingCaptureStatus.sessionActive(
@@ -294,6 +303,7 @@ final class ScrollingCaptureCoordinator {
       guard let self else { return }
       defer {
         if self.autoScrollTaskID == taskID {
+          self.speedGuard.isAutomatic = false
           self.sessionModel?.isAutoScrolling = false
           self.sessionModel?.isAutoScrollStopping = false
           self.autoScrollTask = nil
@@ -663,6 +673,8 @@ final class ScrollingCaptureCoordinator {
     }
 
     isFinishRequested = true
+    pendingRefreshTask?.cancel()
+    pendingRefreshTask = nil
     let generation = sessionGeneration
     stopAutoScrolling(reason: .finishRequested)
 
@@ -675,24 +687,42 @@ final class ScrollingCaptureCoordinator {
 
       guard generation == sessionGeneration,
             let sessionModel = self.sessionModel, sessionModel.phase == .capturing else { return }
+      // Give a recent wheel event one display settling interval. Leave
+      // the stream running so the last movement and its bridges are retained.
+      if !calledFromAutoScrollLoop, let lastScrollEventTime {
+        let delay = 0.12 - (ProcessInfo.processInfo.systemUptime - lastScrollEventTime)
+        if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+        guard generation == sessionGeneration else { return }
+      }
       beginFinalizing()
 
       // Always seal the current viewport. Auto Scroll zeros pending distance at
       // the start of each burst, so a pending-only check drops the last slice.
-      _ = await refreshPreview(reason: "Final visible frame captured before save")
+      var finalUpdate = await refreshPreview(reason: "Final visible frame captured before save")
       guard generation == sessionGeneration else { return }
 
-      if latestImage == nil {
-        _ = await refreshPreview(reason: "Current frame captured before save")
+      // One bounded retry covers a transient render or a failed still.
+      // Never require another Done or invent missing rows to close a gap.
+      if finalUpdate == nil || hasUnalignedTail {
+        try? await Task.sleep(nanoseconds: 90_000_000)
+        guard generation == sessionGeneration else { return }
+        finalUpdate = await refreshPreview(reason: "Settled frame before save")
+        guard generation == sessionGeneration else { return }
       }
-      guard generation == sessionGeneration else { return }
-
+      let savedPartial = hasUnalignedTail || finalUpdate == nil
+      speedGuard.stop()
       stopLivePreviewIfNeeded()
 
-      if let mergedImage = stitcher?.mergedImage() {
-        latestImage = mergedImage
-        sessionModel.previewImage = mergedImage
+      let current = stitcher
+      let mergedImage: CGImage? = await withCheckedContinuation { continuation in
+        processingQueue.async {
+          continuation.resume(returning: current?.mergedImage())
+        }
       }
+      guard generation == sessionGeneration else { return }
+      // Never fall back to an old preview when full-resolution rendering fails.
+      if current != nil { latestImage = mergedImage }
+      if let mergedImage { sessionModel.previewImage = mergedImage }
 
       guard let latestImage, let saveDirectory else {
         sessionMetrics.recordFinalizingCompleted(at: ProcessInfo.processInfo.systemUptime)
@@ -735,8 +765,10 @@ final class ScrollingCaptureCoordinator {
         flushSessionMetricsIfNeeded(reason: "saved")
         SoundManager.playScreenshotCapture()
         AppToastManager.shared.show(
-          message: L10n.ScrollingCapture.toastSavedStitchedImage,
-          style: .info
+          message: savedPartial
+            ? L10n.ScrollingCapture.toastSavedPartialStitchedImage
+            : L10n.ScrollingCapture.toastSavedStitchedImage,
+          style: savedPartial ? .warning : .info
         )
         cancel()
         if openAnnotate {
@@ -769,7 +801,7 @@ final class ScrollingCaptureCoordinator {
 
   private func handleScrollEvent(_ event: NSEvent) {
     guard let selectedRect, let sessionModel else { return }
-    guard sessionModel.phase == .capturing else { return }
+    guard sessionModel.phase == .capturing, !isFinishRequested else { return }
     guard abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) else { return }
     guard selectedRect.insetBy(dx: -scrollHitSlop, dy: -scrollHitSlop).contains(NSEvent.mouseLocation) else {
       return
@@ -782,6 +814,16 @@ final class ScrollingCaptureCoordinator {
 
     let direction = deltaY > 0 ? 1 : -1
     if let lockedScrollDirection, direction != lockedScrollDirection {
+      // Backtracking after a gap can bring the last proven page back into
+      // view. Only a *downward* image displacement can ever be appended.
+      if hasUnalignedTail || sessionModel.runtimeState == .paused || sessionModel.guidanceKind == .keepSteadierPace {
+        lastScrollEventTime = ProcessInfo.processInfo.systemUptime
+        pendingScrollDistancePoints = 0
+        pendingScrollDirection = nil
+        pendingMixedDirections = false
+        startLiveRefreshLoopIfNeeded()
+        return
+      }
       sessionModel.setStatus(
         L10n.ScrollingCaptureStatus.directionChanged,
         guidance: .keepOneDirection
@@ -846,9 +888,7 @@ final class ScrollingCaptureCoordinator {
       if let expectedSignedDeltaPixelsOverride {
         expectedSignedDeltaPixels = expectedSignedDeltaPixelsOverride
       } else if abs(pendingScrollDistancePoints) > 2 {
-        expectedSignedDeltaPixels = normalizedExpectedDeltaPixels(
-          from: Int(round(pendingScrollDistancePoints * captureScaleFactor))
-        )
+        expectedSignedDeltaPixels = Int(round(pendingScrollDistancePoints * captureScaleFactor))
       } else {
         expectedSignedDeltaPixels = nil
       }
@@ -916,9 +956,19 @@ final class ScrollingCaptureCoordinator {
       let stitchStartedAt = CFAbsoluteTimeGetCurrent()
       let shouldRenderMergedImage = !(sessionModel.isUsingLivePreview && sessionModel.livePreviewImage != nil)
       let previewMaxWidth = Int((ScrollingCapturePreviewLayout.previewWidth * previewRenderScale).rounded())
-      let previewMaxHeight = Int((ScrollingCapturePreviewLayout.maxPreviewHeight * previewRenderScale).rounded())
-      let (update, processedStitcher, renderedPreviewImage) = await stitchCapturedImage(
+      let previewMaxHeight = Int((ScrollingCapturePreviewLayout.maxRenderHeight * previewRenderScale).rounded())
+      // Requests may coalesce, but every uninspected intermediate frame is
+      // still available to repair a leap, including on the final still.
+      let bridges = liveFrameRing.inspect(through: commitFrame.sequenceNumber)
+      let isManual = autoScrollController.activeStep == nil
+      let matchingFrames = isManual && stitcher != nil ? bridges : []
+      let (update, processedStitcher, renderedPreviewImage, acceptedIndex) = await stitchCapturedImage(
         capturedImage,
+        intermediateImages: matchingFrames.map(\.image),
+        isManual: isManual,
+        settled: isFinalizingRefresh || (lastScrollEventTime.map {
+          ProcessInfo.processInfo.systemUptime - $0 > 0.12
+        } ?? false),
         expectedSignedDeltaPixels: expectedSignedDeltaPixels,
         renderMergedImage: shouldRenderMergedImage,
         previewMaxPixelWidth: previewMaxWidth,
@@ -957,7 +1007,15 @@ final class ScrollingCaptureCoordinator {
         return nil
       }
 
-      liveFrameRing.markCommitted(sequenceNumber: commitFrame.sequenceNumber)
+      switch update.outcome {
+      case .initialized, .appended, .reachedHeightLimit:
+        let sequence = acceptedIndex.flatMap {
+          matchingFrames.indices.contains($0) ? matchingFrames[$0].sequenceNumber : nil
+        } ?? commitFrame.sequenceNumber
+        liveFrameRing.markCommitted(sequenceNumber: sequence)
+      case .ignoredNoMovement, .ignoredAlignmentFailed: break
+      }
+      hasUnalignedTail = isManual && update.hasUnalignedTail
       let previewPublishStartedAt = CFAbsoluteTimeGetCurrent()
       if let mergedImage = update.mergedImage {
         latestImage = mergedImage
@@ -1014,6 +1072,13 @@ final class ScrollingCaptureCoordinator {
         return update
       }
 
+      if hasUnalignedTail, !sessionModel.isAutoScrolling,
+         update.matchFailureCount >= 2 || acceptedIndex != nil {
+        sessionModel.runtimeState = .paused
+        sessionModel.setStatus(L10n.ScrollingCaptureStatus.alignmentPaused, guidance: .slowDown)
+        updatePreviewTruthState()
+        return update
+      }
       switch update.outcome {
       case .initialized:
         lastAcceptedDeltaPixels = nil
@@ -1046,24 +1111,11 @@ final class ScrollingCaptureCoordinator {
           )
         }
       case .ignoredAlignmentFailed:
-        // Telling someone to slow down makes no sense while Auto Scroll is
-        // driving the page: nobody is scrolling, and the paused state it puts
-        // the session into stops Auto Scroll the next time it starts a step.
-        let isAutoScrollDriving = sessionModel.isAutoScrolling
-        sessionModel.runtimeState = update.matchFailureCount >= 2 && !isAutoScrollDriving
-          ? .paused
-          : previewRuntimeState()
-        if update.matchFailureCount >= 2, !isAutoScrollDriving {
-          sessionModel.setStatus(
-            L10n.ScrollingCaptureStatus.alignmentPaused,
-            guidance: .slowDown
-          )
-        } else {
-          sessionModel.setStatus(
-            L10n.ScrollingCaptureStatus.couldntAlignFrame,
-            guidance: .keepSteadierPace
-          )
-        }
+        sessionModel.runtimeState = previewRuntimeState()
+        sessionModel.setStatus(
+          L10n.ScrollingCaptureStatus.couldntAlignFrame,
+          guidance: .keepSteadierPace
+        )
       case .reachedHeightLimit:
         sessionModel.runtimeState = .paused
         sessionModel.previewCaption = L10n.ScrollingCapture.framesStitchedHeightLimitReached(update.acceptedFrameCount)
@@ -1394,10 +1446,10 @@ final class ScrollingCaptureCoordinator {
         autoScrollController.noteRejectedStaleFrame()
         sessionMetrics.recordAutoScrollRejectedStaleFrame()
       }
-    } else if let lastCommittedSequenceNumber {
-      candidate = liveFrameRing.latestFrame(after: lastCommittedSequenceNumber)
+    } else if stitcher == nil {
+      candidate = liveFrameRing.frames.first
     } else {
-      candidate = liveFrameRing.latest
+      candidate = liveFrameRing.latestFrame(after: liveFrameRing.lastInspectedSequenceNumber ?? lastCommittedSequenceNumber)
     }
 
     if let candidate, !autoScrollController.isFrameEligible(
@@ -1447,9 +1499,18 @@ final class ScrollingCaptureCoordinator {
           && (hasEnoughSettledMotion || pendingDistance >= self.forcedRefreshScrollPoints())
           && self.canStartRefresh(at: now)
 
-        if shouldRefresh {
+        // Wheel events can precede the displayed pixels or stop before
+        // inertial scrolling does. Drain the display stream for one quiet
+        // interval, even when another request consumed all wheel distance.
+        let hasUnseenFrame = self.liveFrameRing.latestFrame(
+          after: self.liveFrameRing.lastInspectedSequenceNumber
+        ) != nil
+        let canDrain = hasUnseenFrame && self.canStartRefresh(at: now)
+          && idleDuration >= self.scrollSettleDelay()
+        if shouldRefresh || canDrain {
           self.scheduleCommitRefresh(reason: "Live stitched preview")
-          return
+          if idleDuration >= self.scrollIdleTimeout { return }
+          continue
         }
 
         if idleDuration >= self.scrollIdleTimeout {
@@ -1463,7 +1524,8 @@ final class ScrollingCaptureCoordinator {
   }
 
   private func canStartRefresh(at now: TimeInterval) -> Bool {
-    guard !isRefreshingPreview else { return false }
+    guard !isRefreshingPreview, !(commitScheduler?.hasPendingWork ?? false) else { return false }
+    if liveFrameRing.latest != nil, abs(pendingScrollDistancePoints) >= (selectedRect?.height ?? 500) * 0.22 { return true }
     guard let lastRefreshTime else { return true }
     return now - lastRefreshTime >= minimumRefreshSpacing()
   }
@@ -1544,9 +1606,10 @@ final class ScrollingCaptureCoordinator {
 
     let publishStartedAt = CFAbsoluteTimeGetCurrent()
     let observedFrame = liveFrameRing.append(frame)
+    speedGuard.observedFrame(at: frame.capturedAt)
     livePreviewFrameSequence = observedFrame.sequenceNumber
     // Once a stitched preview exists the live frame is not on screen, and
-    // publishing it would redraw the HUD and preview 30 times a second while
+    // publishing it would redraw the HUD and preview up to 60 times a second while
     // Auto Scroll posts its wheel ticks from this same thread.
     if sessionModel.previewImage == nil || sessionModel.livePreviewImage == nil {
       sessionModel.livePreviewImage = observedFrame.image
@@ -1595,30 +1658,16 @@ final class ScrollingCaptureCoordinator {
     updatePreviewTruthState()
   }
 
-  private func normalizedExpectedDeltaPixels(from rawValue: Int) -> Int {
-    guard rawValue != 0 else { return 0 }
-
-    let sign = rawValue > 0 ? 1 : -1
-    let magnitude = abs(rawValue)
-    guard let lastAcceptedDeltaPixels, lastAcceptedDeltaPixels > 0 else {
-      return sign * min(max(16, magnitude), 1_600)
-    }
-
-    let blendedMagnitude = Int(round(Double(magnitude + lastAcceptedDeltaPixels) / 2.0))
-    let lowerBound = max(16, Int(Double(lastAcceptedDeltaPixels) * 0.55))
-    let upperBound = max(lowerBound + 28, Int(Double(lastAcceptedDeltaPixels) * 1.85))
-    let clampedMagnitude = min(max(lowerBound, blendedMagnitude), upperBound)
-    return sign * clampedMagnitude
-  }
-
   private func stitchCapturedImage(
     _ capturedImage: CGImage,
+    intermediateImages: [CGImage], isManual: Bool, settled: Bool,
     expectedSignedDeltaPixels: Int?,
     renderMergedImage: Bool,
     previewMaxPixelWidth: Int,
     previewMaxPixelHeight: Int
-  ) async -> (ScrollingCaptureStitchUpdate?, ScrollingCaptureStitcher?, CGImage?) {
+  ) async -> (ScrollingCaptureStitchUpdate?, ScrollingCaptureStitcher?, CGImage?, Int?) {
     let currentStitcher = stitcher
+    let context = preparedCaptureContext
     let maxOutputHeight = maxOutputHeight
     let requiresExpectedTravel = autoScrollController.activeStep != nil && unlockedManualTravelPixels != 0
     let allowsSettledPartialStep = autoScrollController.activeStep != nil
@@ -1628,21 +1677,44 @@ final class ScrollingCaptureCoordinator {
       processingQueue.async {
         autoreleasepool {
           if let currentStitcher {
-            let update = currentStitcher.append(
-              capturedImage,
-              maxOutputHeight: maxOutputHeight,
-              expectedSignedDeltaPixels: expectedSignedDeltaPixels,
-              renderMergedImage: renderMergedImage,
-              allowsSettledPartialStep: allowsSettledPartialStep,
-              requiresExpectedTravel: requiresExpectedTravel
-            )
-            let preview = update != nil
-              ? currentStitcher.previewImage(
-                  maxPixelWidth: previewMaxPixelWidth,
-                  maxPixelHeight: previewMaxPixelHeight
-                )
-              : nil
-            continuation.resume(returning: (update, currentStitcher, preview))
+            let update: ScrollingCaptureStitchUpdate?
+            let accepted: Int?
+            if isManual {
+              // A 1x display may produce 2x final stills. Apply the same
+              // promotion to its bridge frames, off the main thread.
+              let normalized = intermediateImages.map { frame in
+                guard let context, frame.width != capturedImage.width || frame.height != capturedImage.height
+                else { return frame }
+                return ScrollingCaptureCommitFrameNormalizer.normalize(
+                  frame, logicalSize: context.logicalCropSize, sourceScaleFactor: context.scaleFactor,
+                  minimumOutputScaleFactor: context.minimumOutputScaleFactor,
+                  colorSpaceName: context.configuration.colorSpaceName
+                ) ?? frame
+              }
+              (update, accepted) = currentStitcher.appendBurst(
+                normalized + [capturedImage], maxOutputHeight: maxOutputHeight,
+                expectedSignedDeltaPixels: expectedSignedDeltaPixels,
+                renderMergedImage: renderMergedImage, settled: settled
+              )
+            } else {
+              accepted = nil
+              update = currentStitcher.append(
+                capturedImage, maxOutputHeight: maxOutputHeight,
+                expectedSignedDeltaPixels: expectedSignedDeltaPixels,
+                renderMergedImage: renderMergedImage,
+                allowsSettledPartialStep: allowsSettledPartialStep,
+                requiresExpectedTravel: requiresExpectedTravel
+              )
+            }
+            let preview: CGImage?
+            switch update?.outcome {
+            case .appended, .reachedHeightLimit:
+              preview = currentStitcher.previewImage(
+                maxPixelWidth: previewMaxPixelWidth, maxPixelHeight: previewMaxPixelHeight
+              )
+            default: preview = nil
+            }
+            continuation.resume(returning: (update, currentStitcher, preview, accepted))
           } else {
             let newStitcher = ScrollingCaptureStitcher()
             let update = newStitcher.start(with: capturedImage)
@@ -1652,7 +1724,7 @@ final class ScrollingCaptureCoordinator {
                   maxPixelHeight: previewMaxPixelHeight
                 )
               : nil
-            continuation.resume(returning: (update, newStitcher, preview))
+            continuation.resume(returning: (update, newStitcher, preview, nil))
           }
         }
       }
@@ -2035,6 +2107,7 @@ final class ScrollingCaptureCoordinator {
       "matchFailures": "\(update.matchFailureCount)",
       "mergeDirection": mergeDirectionName(update.mergeDirection),
       "likelyBoundary": String(update.likelyReachedBoundary),
+      "unresolvedTail": String(update.hasUnalignedTail),
       "captureMs": "\(captureDurationMs)",
       "stitchMs": "\(stitchDurationMs)",
       "previewPublishMs": "\(previewPublishDurationMs)",

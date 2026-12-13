@@ -24,17 +24,17 @@ final class ScrollingCaptureFrameSource: NSObject {
     label: "com.rockshot.scrolling-capture.preview-stream",
     qos: .userInteractive
   )
-  private let minimumPublishInterval: TimeInterval
+  private let previewFPS: Int
   private let ciContext: CIContext
 
   private var stream: SCStream?
-  private nonisolated(unsafe) var lastPublishedAt: TimeInterval = 0
+  private nonisolated(unsafe) var lastDisplayTime: UInt64 = 0
   private nonisolated(unsafe) var nextSequenceNumber = 0
   private var onFrame: ((ScrollingCaptureFrame) -> Void)?
   private var onFailure: ((String) -> Void)?
 
-  init(previewFPS: Int = 30) {
-    minimumPublishInterval = 1.0 / Double(max(1, previewFPS))
+  init(previewFPS: Int = 60) {
+    self.previewFPS = min(60, max(1, previewFPS))
     ciContext = CIContext(options: [.cacheIntermediates: false])
   }
 
@@ -48,12 +48,14 @@ final class ScrollingCaptureFrameSource: NSObject {
 
     onFrame = frameHandler
     onFailure = failureHandler
-    lastPublishedAt = 0
-    nextSequenceNumber = 0
+    sampleQueue.sync {
+      lastDisplayTime = 0
+      nextSequenceNumber = 0
+    }
 
     let configuration = ScreenCaptureManager.shared.makeAreaStreamConfiguration(
       from: context,
-      maximumFrameRate: 30,
+      maximumFrameRate: previewFPS,
       showsCursor: false
     )
     let stream = SCStream(filter: context.contentFilter, configuration: configuration, delegate: self)
@@ -110,11 +112,12 @@ extension ScrollingCaptureFrameSource: SCStreamOutput {
         return
       }
 
-      let now = ProcessInfo.processInfo.systemUptime
       guard let displayTime = attachments?.first?[.displayTime] as? UInt64, displayTime > 0 else { return }
       let capturedAt = CMClockMakeHostTimeFromSystemUnits(displayTime).seconds
       guard capturedAt.isFinite, capturedAt > 0 else { return }
-      guard now - lastPublishedAt >= minimumPublishInterval else { return }
+      // SCStream already rate-limits. Callback jitter is not a duplicate:
+      // throwing it away here can drop every other frame during a flick.
+      guard displayTime > lastDisplayTime else { return }
 
       let imageRect = CGRect(
         x: 0,
@@ -127,7 +130,7 @@ extension ScrollingCaptureFrameSource: SCStreamOutput {
         return
       }
 
-      lastPublishedAt = now
+      lastDisplayTime = displayTime
       nextSequenceNumber += 1
       let frame = ScrollingCaptureFrame(
         sequenceNumber: nextSequenceNumber,

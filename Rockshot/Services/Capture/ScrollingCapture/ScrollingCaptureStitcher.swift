@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ScrollingCaptureStickyEdges（识别顶底固定栏、毛玻璃栏与底角悬浮按钮及静态侧边栏）、
- *          ScrollingCaptureGlobalMatcher、ScrollingCaptureOffsetVerifier、ScrollingCaptureEdgeDimmingDetector 与 Vision。
+ *          ScrollingCaptureOverlap、ScrollingCaptureGlobalMatcher、ScrollingCaptureOffsetVerifier、ScrollingCaptureEdgeDimmingDetector 与 Vision。
  * [OUTPUT]: 提供 ScrollingCaptureStitcher、ScrollingCaptureStitchUpdate 及对齐结果类型。
  * [POS]: 滚动截图的纵向拼接核心。对每帧先剔除固定顶底栏与悬浮控件再做全局偏移匹配，
  *        并用未提交尾部缓冲保护底边渐隐与动态浮现的回到顶部按钮，最终输出无重影的长图。
@@ -40,6 +40,7 @@ nonisolated enum ScrollingCaptureStitchSafety: Equatable {
 
 nonisolated enum ScrollingCaptureAlignmentPath: String {
   case initialFrame = "initial-frame"
+  case landmarks = "landmarks"
   case globalFFT = "global-fft"
   case fastGuided = "fast-guided"
   case guidedVision = "guided-vision"
@@ -70,6 +71,9 @@ nonisolated struct ScrollingCaptureStitchUpdate {
   let likelyReachedBoundary: Bool
   let safety: ScrollingCaptureStitchSafety
   let alignmentDebug: ScrollingCaptureAlignmentDebugInfo?
+  // A batch can append an intermediate frame even though the last sample
+  // did not align. Deferred tiny steps and rebounds are already explained.
+  var hasUnalignedTail: Bool = false
 }
 
 // Instances are confined to the coordinator's serial processing queue during capture.
@@ -483,23 +487,141 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
     )
   }
 
+  /// A coalesced commit may span several viewports. Prefer a single proven
+  /// registration, then bisect the time interval until the missing links are
+  /// found. Only a successful probe may advance the raster or chrome votes.
+  /// The expensive general matcher runs at most once per batch.
+  func appendBurst(
+    _ images: [CGImage], maxOutputHeight: Int, expectedSignedDeltaPixels: Int?,
+    renderMergedImage: Bool = false, settled: Bool = false
+  ) -> (update: ScrollingCaptureStitchUpdate?, acceptedIndex: Int?) {
+    guard let newest = images.last else { return (nil, nil) }
+    let startHeight = outputHeight
+    var accepted: Int?
+    var latest: ScrollingCaptureStitchUpdate?
+    var atLimit = false
+    var newestStable = false
+    func bridge(_ range: Range<Int>) {
+      guard let end = range.last, !atLimit else { return }
+      func probe() -> Bool {
+        guard let update = append(
+          images[end], maxOutputHeight: maxOutputHeight,
+          renderMergedImage: false, landmarksOnly: true,
+          sealSmallMotion: settled && end == images.count - 1
+        ) else { return false }
+        switch update.outcome {
+        case .appended, .initialized, .reachedHeightLimit:
+          accepted = end
+          latest = update
+          atLimit = update.outputHeight >= maxOutputHeight
+          return true
+        case .ignoredNoMovement:
+          // A display refresh or disappearing scrollbar can arrive after
+          // the last wheel event. It must not turn Done into a gap warning.
+          if end == images.count - 1 {
+            newestStable = true
+            if latest == nil { latest = update }
+          }
+          return true
+        case .ignoredAlignmentFailed: return false
+        }
+      }
+      if probe() || range.count == 1 { return }
+      let middle = range.lowerBound + range.count / 2
+      let prior = accepted
+      bridge(range.lowerBound..<middle)
+      if !atLimit, accepted != prior, probe() { return }
+      if middle < end {
+        let before = accepted
+        bridge(middle..<end)
+        if !atLimit, accepted != before { _ = probe() }
+      }
+    }
+
+    // When the input spans a viewport, a short repeated sentence many
+    // screens away can look exactly like a valid join. Respect temporal
+    // order, grouping only samples within about half a viewport of travel.
+    let travel = abs(expectedSignedDeltaPixels ?? 0)
+    if travel >= newest.height * 3 / 4 || (travel == 0 && images.count > 2) {
+      let batchSize = travel == 0 ? 1 : max(1, newest.height * images.count / (2 * travel))
+      for start in stride(from: 0, to: images.count, by: batchSize) {
+        bridge(start..<min(images.count, start + batchSize))
+        if atLimit { break }
+      }
+    } else {
+      bridge(images.indices)
+    }
+    if !atLimit, !newestStable, accepted != images.count - 1 {
+      let advanced = outputHeight - startHeight
+      let remaining = expectedSignedDeltaPixels.flatMap { delta -> Int? in
+        let magnitude = abs(delta) - advanced
+        guard magnitude > 0 else { return nil }
+        return delta < 0 ? -magnitude : magnitude
+      }
+      // A wheel estimate longer than the viewport cannot justify a short
+      // repeat. Only the verified landmarks above may override that hint.
+      if abs(remaining ?? 0) < newest.height {
+        // Wheel events commonly stop before the pixels settle. Allow one
+        // verified correlation search without inventing a travel estimate.
+        let fallback = append(
+          newest, maxOutputHeight: maxOutputHeight, expectedSignedDeltaPixels: remaining,
+          renderMergedImage: false, sealSmallMotion: settled, manualRecovery: true
+        )
+        if let fallback {
+          switch fallback.outcome {
+          case .initialized, .appended, .reachedHeightLimit:
+            accepted = images.count - 1
+            latest = fallback
+          case .ignoredNoMovement:
+            newestStable = true
+            if latest == nil { latest = fallback }
+          case .ignoredAlignmentFailed:
+            if latest == nil { latest = fallback }
+          }
+        }
+      } else if latest == nil {
+        matchNotFoundCount += 1
+        latest = currentUpdate(outcome: .ignoredAlignmentFailed, includeMergedImage: false)
+      }
+    }
+    if newestStable { matchNotFoundCount = 0 }
+    if let latest, outputHeight > startHeight, startHeight > 0 {
+      let outcome: ScrollingCaptureStitchOutcome = atLimit
+        ? .reachedHeightLimit : .appended(deltaY: outputHeight - startHeight)
+      var update = currentUpdate(outcome: outcome, includeMergedImage: renderMergedImage,
+                                 alignmentDebug: latest.alignmentDebug)
+      update.hasUnalignedTail = !atLimit && !newestStable && accepted != images.count - 1
+      return (update, accepted)
+    }
+    return (latest, accepted)
+  }
+
   func append(
     _ image: CGImage,
     maxOutputHeight: Int,
     expectedSignedDeltaPixels: Int? = nil,
     renderMergedImage: Bool = true,
     allowsSettledPartialStep: Bool = false,
-    requiresExpectedTravel: Bool = false
+    requiresExpectedTravel: Bool = false,
+    landmarksOnly: Bool = false,
+    sealSmallMotion: Bool = false,
+    manualRecovery: Bool = false
   ) -> ScrollingCaptureStitchUpdate? {
     guard let lastRaster, let baseRaster else { return start(with: image) }
     guard let raster = RasterImage(cgImage: image) else { return nil }
     let expectedDeltaPixels = expectedSignedDeltaPixels.map(abs)
     guard raster.width == lastRaster.width, raster.height == lastRaster.height else {
+      if landmarksOnly { return nil }
       matchNotFoundCount += 1
       return currentUpdate(outcome: .ignoredAlignmentFailed, includeMergedImage: renderMergedImage)
     }
 
+    if raster.pixels == lastRaster.pixels, landmarksOnly || consecutiveBlankRows == 0 && expectedDeltaPixels == nil {
+      return currentUpdate(outcome: .ignoredNoMovement, includeMergedImage: renderMergedImage,
+                           likelyReachedBoundary: true)
+    }
     let previousLuma = lastLuma ?? lastRaster.makeLumaPlane()
+    self.lastLuma = previousLuma
     let currentLuma = raster.makeLumaPlane()
     // Until the votes settle, this pair's own estimate keeps chrome that has
     // not been voted in yet out of the matching region. Static side columns,
@@ -524,8 +646,13 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
         columnStart: inferredLeadingStaticWidth,
         columnEnd: raster.width - inferredTrailingStaticWidth
       )
-    let inferredHeaderHeight = max(headerHeight, pairStickyEdges.top)
-    let inferredFooterHeight = max(footerHeight, pairStickyEdges.bottom)
+    let exact = landmarksOnly ? ScrollingCaptureOverlap.exact(
+      previous: previousLuma, current: currentLuma,
+      columns: 0..<max(1, raster.width - min(14, raster.width / 12)), minimum: 1
+    ) : nil
+    // Never crop away rows proven to move by the full-width comparison.
+    let inferredHeaderHeight = min(max(headerHeight, pairStickyEdges.top), exact?.top ?? raster.height)
+    let inferredFooterHeight = min(max(footerHeight, pairStickyEdges.bottom), exact?.bottom ?? raster.height)
 
     let frameDifference = contentDifference(
       previous: lastRaster,
@@ -547,12 +674,49 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
     var match: Match?
     var visionAlignmentEstimate: VisionAlignmentEstimate?
 
-    // Primary matcher: Multi-strip FFT ZNCC global search + dense full-overlap verification.
+    if landmarksOnly, contentHeight >= 48,
+       let (start, end) = contentColumns,
+       let delta = exact?.delta ?? ScrollingCaptureOverlap.displacement(
+         previous: previousLuma, current: currentLuma,
+         rows: inferredHeaderHeight..<(raster.height - inferredFooterHeight),
+         columns: start..<end, allowRebound: mergeDirection == .appendFromBottom
+       ) {
+      if delta <= 0 {
+        return currentUpdate(outcome: .ignoredNoMovement, includeMergedImage: false,
+                             likelyReachedBoundary: true)
+      }
+      guard let metrics = overlapMetrics(
+         previous: lastRaster, current: raster, direction: .appendFromBottom, deltaY: delta,
+         headerHeight: inferredHeaderHeight, footerHeight: inferredFooterHeight,
+         leadingStaticWidth: inferredLeadingStaticWidth, trailingStaticWidth: inferredTrailingStaticWidth
+       ) else { return nil }
+      alignmentPath = .landmarks
+      match = Match(
+        direction: .appendFromBottom, deltaY: delta, pixelScore: metrics.averageDifference,
+        totalScore: metrics.averageDifference, strongBandCount: metrics.strongBandCount,
+        bandCount: metrics.bandCount, worstBandScore: metrics.worstDifference,
+        bandVariance: metrics.variance, confirmedByFrames: true
+      )
+    }
+    if landmarksOnly {
+      if let match, match.deltaY < Self.minimumConfirmedDelta, !sealSmallMotion {
+        // Accumulate sub-threshold steps without changing the anchor.
+        return currentUpdate(outcome: .ignoredNoMovement, includeMergedImage: false)
+      }
+      if match == nil {
+        guard frameDifference < 1.0 else { return nil }
+        return currentUpdate(outcome: .ignoredNoMovement, includeMergedImage: false,
+                             likelyReachedBoundary: true)
+      }
+    }
+
+    // General matcher: Multi-strip FFT ZNCC global search + dense full-overlap verification.
     // Finds the true offset across repeating card grids without relying on noisy CGEvent deltas.
-    if (mergeDirection == .unresolved || mergeDirection == .appendFromBottom),
+    if match == nil, (mergeDirection == .unresolved || mergeDirection == .appendFromBottom),
        let (colStart, colEnd) = contentColumns,
        contentHeight >= 64 {
-      let minDelta = max(12, min(Self.minimumConfirmedDelta, (expectedDeltaPixels ?? Self.minimumConfirmedDelta) / 2))
+      let minDelta = sealSmallMotion ? 1
+        : max(12, min(Self.minimumConfirmedDelta, (expectedDeltaPixels ?? Self.minimumConfirmedDelta) / 2))
       let maxDelta = max(minDelta, contentHeight - max(48, Int(Double(contentHeight) * 0.12)))
       if minDelta <= maxDelta,
          let global = ScrollingCaptureGlobalMatcher.findBestDownwardOffset(
@@ -567,8 +731,16 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
            extraCandidates: [expectedDeltaPixels, lastMatch?.deltaY].compactMap { $0 }
          ),
          global.isUniqueLock,
-         global.deltaY >= Self.minimumConfirmedDelta {
+         global.deltaY >= (sealSmallMotion ? 1 : Self.minimumConfirmedDelta) {
         let globalPassesTravel: Bool = {
+          if manualRecovery && expectedDeltaPixels == nil {
+            guard (global.runnerUpNCC ?? 0) < 0.90 else { return false }
+            return ScrollingCaptureOverlap.verified(
+              previous: previousLuma, current: currentLuma, delta: global.deltaY,
+              rows: inferredHeaderHeight..<(raster.height - inferredFooterHeight),
+              columns: colStart..<colEnd
+            )
+          }
           if requiresExpectedTravel {
             return fitsAnyExpectation(global.deltaY, expectations: [expectedDeltaPixels].compactMap { $0 })
           }
@@ -609,7 +781,7 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
       }
     }
 
-    if match == nil {
+    if match == nil, !(manualRecovery && expectedDeltaPixels == nil) {
       let verification = makeOffsetVerification(
         previousLuma: previousLuma,
         currentLuma: currentLuma,
@@ -818,7 +990,7 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
       )
     }
 
-    let votedStickyEdges = voteOnStickyEdgesIfNeeded(
+    var votedStickyEdges = voteOnStickyEdgesIfNeeded(
       previous: previousLuma,
       current: currentLuma,
       deltaY: match.deltaY,
@@ -826,6 +998,10 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
       columnEnd: raster.width - inferredTrailingStaticWidth
     )
 
+    if let exact {
+      votedStickyEdges.top = min(votedStickyEdges.top, exact.top)
+      votedStickyEdges.bottom = min(votedStickyEdges.bottom, exact.bottom)
+    }
     measureEdgeDimmingIfNeeded(
       previous: previousLuma,
       current: currentLuma,
@@ -865,7 +1041,10 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
       // Chrome only grows, and stops changing once the votes settle: any strip
       // cut with a band too short repeats that chrome down the capture.
       headerHeight = max(headerHeight, votedStickyEdges.top)
-      footerHeight = max(footerHeight, votedStickyEdges.bottom)
+      // The footer must never jump past the first uncommitted row.
+      // That would count already emitted rows a second time.
+      let availableTail = raster.height - (tailStartRow ?? 0)
+      footerHeight = min(availableTail, max(footerHeight, votedStickyEdges.bottom))
       leadingStaticWidth = max(leadingStaticWidth, votedStaticSides.leading)
       trailingStaticWidth = max(trailingStaticWidth, votedStaticSides.trailing)
     }
@@ -905,10 +1084,11 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
     advanceTail(
       from: lastRaster,
       to: raster,
+      previousLuma: previousLuma, currentLuma: currentLuma,
       deltaY: match.deltaY,
       acceptedDelta: acceptedDelta,
-      effectiveHeaderHeight: max(headerHeight, pairStickyEdges.top),
-      effectiveFooterHeight: max(footerHeight, pairStickyEdges.bottom)
+      effectiveHeaderHeight: max(headerHeight, inferredHeaderHeight),
+      effectiveFooterHeight: max(footerHeight, inferredFooterHeight)
     )
     self.lastRaster = raster
     self.lastLuma = currentLuma
@@ -986,16 +1166,17 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
 
   func previewImage(maxPixelWidth: Int, maxPixelHeight: Int) -> CGImage? {
     guard let baseRaster else { return nil }
+    let documentHeight = max(outputHeight, 1)
     let safeMaxPixelWidth = max(1, maxPixelWidth)
     let safeMaxPixelHeight = max(1, maxPixelHeight)
     let targetScale = min(
       1,
       Double(safeMaxPixelWidth) / Double(baseRaster.width),
-      Double(safeMaxPixelHeight) / Double(max(outputHeight, 1))
+      Double(safeMaxPixelHeight) / Double(documentHeight)
     )
 
     let targetWidth = max(1, Int((Double(baseRaster.width) * targetScale).rounded()))
-    let targetHeight = max(1, Int((Double(outputHeight) * targetScale).rounded()))
+    let targetHeight = max(1, Int((Double(documentHeight) * targetScale).rounded()))
     let bytesPerRow = targetWidth * 4
     let colorSpace = CGColorSpaceCreateDeviceRGB()
     let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
@@ -1046,17 +1227,17 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
         continue
       }
 
-      let sourceTop = CGFloat(destinationRow) / CGFloat(max(outputHeight, 1))
-      let sourceBottom = CGFloat(destinationRow + slice.rowCount) / CGFloat(max(outputHeight, 1))
-      let destinationTop = CGFloat(targetHeight) * (1 - sourceTop)
-      let destinationBottom = CGFloat(targetHeight) * (1 - sourceBottom)
+      let sourceTop = CGFloat(destinationRow) / CGFloat(documentHeight)
+      let sourceBottom = CGFloat(destinationRow + slice.rowCount) / CGFloat(documentHeight)
+      let destinationTop = (CGFloat(targetHeight) * (1 - sourceTop)).rounded()
+      let destinationBottom = (CGFloat(targetHeight) * (1 - sourceBottom)).rounded()
       let destinationRect = CGRect(
         x: 0,
         y: destinationBottom,
         width: CGFloat(targetWidth),
-        height: max(1, destinationTop - destinationBottom)
+        height: destinationTop - destinationBottom
       )
-      context.draw(sliceImage, in: destinationRect)
+      if !destinationRect.isEmpty { context.draw(sliceImage, in: destinationRect) }
       destinationRow += slice.rowCount
     }
 
@@ -1186,7 +1367,8 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
       mergeDirection: mergeDirection,
       likelyReachedBoundary: likelyReachedBoundary,
       safety: safety ?? defaultSafety(for: outcome),
-      alignmentDebug: alignmentDebug
+      alignmentDebug: alignmentDebug,
+      hasUnalignedTail: defaultSafety(for: outcome).isUnsafe
     )
   }
 
@@ -1364,6 +1546,7 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
   private func advanceTail(
     from previous: RasterImage,
     to current: RasterImage,
+    previousLuma: ScrollingCaptureLumaPlane, currentLuma: ScrollingCaptureLumaPlane,
     deltaY: Int,
     acceptedDelta: Int,
     effectiveHeaderHeight: Int,
@@ -1381,6 +1564,22 @@ nonisolated final class ScrollingCaptureStitcher: @unchecked Sendable {
       tailStart = hiddenEnd
     }
 
+    // A seam can move only inside the uncommitted overlap. Never copy
+    // bottom fade, a growing footer or a row past the clipped output.
+    let ceiling = min(
+      previous.height - max(footerHeight, effectiveFooterHeight) - (measuredDimmedDepth ?? 0),
+      contentBottom - edgeClearance + acceptedDelta
+    )
+    if ceiling > tailStart, let (left, right) = matchingColumnBounds(
+      width: current.width, leadingStaticWidth: leadingStaticWidth, trailingStaticWidth: trailingStaticWidth
+    ) {
+      let cut = ScrollingCaptureOverlap.seam(
+        previous: previousLuma, current: currentLuma, delta: deltaY,
+        lower: tailStart, upper: ceiling, columns: left..<right
+      )
+      commitRows(from: previous, startRow: tailStart, rowCount: cut - tailStart)
+      tailStart = cut
+    }
     var tailTop = min(tailStart - deltaY, contentBottom)
 
     // The height limit clipped this step, so nothing will follow it.

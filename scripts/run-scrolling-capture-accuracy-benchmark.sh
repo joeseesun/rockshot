@@ -26,16 +26,20 @@ STDERR_PATH="${TMP_ROOT%/}/rockshot-scroll-capture-accuracy-benchmark.stderr"
 
 cd "$REPO_ROOT"
 
-swiftc -parse-as-library \
+swiftc -O -parse-as-library \
   -module-cache-path "$MODULE_CACHE_PATH" \
   -o "$BINARY_PATH" \
+  scripts/swift-tools/scrolling-capture-accuracy/scrolling-capture-accuracy-bursts.swift \
   scripts/swift-tools/scrolling-capture-accuracy/scrolling-capture-accuracy-benchmark.swift \
   scripts/swift-tools/scrolling-capture-accuracy/scrolling-capture-accuracy-metrics.swift \
   scripts/swift-tools/scrolling-capture-accuracy/scrolling-capture-accuracy-support.swift \
+  Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureFrameRing.swift \
+  Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureSpeedGuard.swift \
   Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureStitcher.swift \
   Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureStickyEdges.swift \
   Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureEdgeDimmingDetector.swift \
   Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureOffsetVerifier.swift \
+  Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureOverlap.swift \
   Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureGlobalMatcher.swift
 
 : > "$STDERR_PATH"

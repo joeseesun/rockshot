@@ -27,7 +27,7 @@ flowchart TD
     D --> I["ScrollingCaptureFrameSource + ScrollingCaptureFrameRing"]
     D --> J["ScrollingCaptureCommitScheduler"]
 
-    I --> I1["Timestamped region frames into bounded ring (capacity 8)"]
+    I --> I1["Timestamped region frames into bounded ring (up to 18 frames)"]
     I1 --> H
 
     F --> K["Global scrollWheel monitor + settle timers"]
@@ -53,9 +53,9 @@ flowchart TD
 ## Frame Pipeline
 
 - The capture context is prewarmed at session start (and re-prewarmed after region edits) through `ScreenCaptureManager.prepareAreaCapture(rect:excludeDesktopIcons:excludeDesktopWidgets:excludeOwnApplication:prefetchedContentTask:)`, producing a reusable `PreparedAreaCaptureContext` with the session scale factor.
-- **Live lane**: `ScrollingCaptureFrameSource` starts a region-scoped `SCStream` (30 fps max, cursor hidden, `.userInteractive` sample queue). Buffers are throttled to the publish interval, converted through a shared `CIContext`, sequenced, and delivered on the main actor. Incomplete frame statuses are dropped.
-- **Shared timeline**: every published frame is appended to `ScrollingCaptureFrameRing` (capacity 8). Preview rendering and commit selection read the same ring, so the two lanes never diverge on different frame histories. `markCommitted(sequenceNumber:)` tracks progress.
-- **Commit lane**: `ScrollingCaptureCommitScheduler` serializes stitch work and coalesces requests — only the latest pending request survives (`onRequestCoalesced` feeds metrics). `refreshPreview(reason:)` picks the newest ring frame after the last committed sequence number.
+- **Live lane** — ScreenCaptureKit delivers up to 60 frames per second with the cursor hidden. The sample queue drops duplicate display timestamps and converts complete samples through a shared `CIContext`.
+- **Shared timeline** — The ring holds up to 18 frames with a 128 MiB target and room for at least two frames. Under pressure it thins the densest time interval between uninspected frames. The last inspected sequence and last successfully committed sequence advance independently.
+- **Commit lane** — The serial scheduler coalesces requests. Each manual commit takes the uninspected frames through the newest sample and normalizes them to the output scale. The first available frame anchors the screenshot. Auto Scroll retains its settled-frame policy.
 - **Still fallback**: when the ring has no usable new frame (stream not started, failed, or starved), the commit falls back to a still capture through the prewarmed context (`capturePreparedArea`). Commit frame source is logged as `stream` vs `still-fallback`.
 - `ScrollingCaptureCommitFrameNormalizer` keeps every frame submitted to the stitcher at one pixel scale: it clamps the output scale to `max(sourceScaleFactor, minimumOutputScaleFactor)` and reuses `FrozenAreaCaptureSession.imageByPromotingScaleIfNeeded`. The session output scale is the capture region's native `backingScaleFactor` (no forced 2× floor), so long screenshots from non-Retina displays save at 1× like other screenshot modes (issue #414). Mixed-DPI sessions still promote frames up to the session's higher native scale when needed.
 - Stitching runs off the main actor on a serial `processingQueue` (`com.rockshot.scrolling-capture.processing`, `.userInitiated`); the full merged image render is skipped while the live preview is the visible surface.
@@ -64,24 +64,27 @@ flowchart TD
 
 - A global `NSEvent` monitor watches `.scrollWheel` while `phase == .capturing`.
 - Events count only when the pointer is inside the region expanded by 32pt hit slop, and only when vertical dominates (`|deltaY| >= |deltaX|`). Non-precise deltas are multiplied by 18; sub-0.5pt deltas are dropped.
-- Deltas accumulate into `pendingScrollDistancePoints` with direction tracking. A direction reversal against the locked direction discards pending work and warns ("keep one direction"); mixed directions within a batch pause the commit and warn.
-- The 50ms live-refresh loop schedules a commit when thresholds pass, with two gears — default (before the first accepted delta) and fast (after):
+- When macOS Accessibility access is already granted, a session-scoped wheel event tap limits extreme vertical bursts inside the selection. The travel budget starts at 30% of the viewport and refills on fresh frames or gradually during a stall. Modified gestures, horizontal movement and Auto Scroll pass through. No delayed events are injected. Without access the frame history and matching still work.
+- The manual loop checks every 16 ms. Large displacements trigger an immediate refresh subject to minimum spacing. After a wheel event the loop drains late display samples until idle. Direction reversals normally pause capture. During gap recovery the user can scroll back to the last confirmed viewport and continue down.
 
 | Threshold | Default | Fast (locked) |
 | --- | --- | --- |
 | Min pending scroll to commit | 10 pt | 8 pt |
 | Forced refresh distance | 42 pt | 28 pt (adaptive: ~42% of last accepted delta, clamped) |
 | Scroll settle delay | 0.05 s | 0.03 s |
-| Min spacing between commits | 0.09 s | 0.06 s |
+| Min spacing between commits | 0.035 s | 0.025 s |
 | Scroll idle timeout (flush remaining) | 0.28 s | 0.28 s |
 
-- Accumulated points convert into `expectedSignedDeltaPixels` (points × scale factor), blended and clamped against the last accepted delta (55%–185% band) so the stitcher searches a realistic delta window.
+- Accumulated points × capture scale supply a travel hint. The previous delta cannot predict sudden acceleration. A large hint favors chronological processing of shorter groups within the batch.
 
 ## Stitching
 
 `ScrollingCaptureStitcher` is a nonisolated vertical stitcher confined to the coordinator's serial processing queue. It keeps the base raster, the last frame's raster, accepted `ContentSlice`s, detected static bands, the merge direction, and a cached merged image.
 
-- **Hot path**: a fast row/block-difference guided match (`bestMatch` in `.guided` mode) scores candidate deltas with strided pixel sampling, using the expected delta window from scroll accumulation.
+- **Manual scrolling** — `appendBurst` tries to match the newest frame within a group. Failed probes recursively inspect earlier frames. Only successful matches advance the output anchor. After those probes the general matcher can run once on a remaining step within one viewport.
+- **Overlap** — `ScrollingCaptureOverlap` uses a linear prefix search over sampled row signatures to find the longest old suffix equal to a new prefix. It discounts stationary edges, tests ordered runs for repeats and rejects textureless candidates. For small rendering changes, distinctive strips in eight columns vote for a shift. A dense check evaluates moving content in both frames. Settled frames can seal a final step as small as one pixel.
+- **Seams** — The stitcher evaluates five-row neighborhoods across the uncommitted overlap. Pixel differences and strong edges increase the cost. A hard cut keeps text sharp. Newly detected footers cannot reclaim rows that have already been committed.
+- **General registration** — The global matcher searches multiple vertical strips using FFT correlation. The guided matcher checks candidates against the estimated travel and pixel differences.
 - **Fixed chrome detection** (`ScrollingCaptureStickyEdges.swift`): each row near the top and bottom is judged by the share of its contrasty pixels that stayed put (at least 40%), so partial-width chrome such as a floating banner counts. Rows are voted on across frame pairs that moved at least 8 px, and the header/footer bands only grow until 8 rounds have been cast, then stay frozen. Bands can reach 30% of the frame height each. Chrome comes from votes only and starts at none: a single pair is a poor witness, and on a page with large flat areas one coincidental row deep in a contrast-free region sets the band depth to its own index, reporting bands hundreds of pixels deep that are not there. That shrank the searchable content area until a long Auto Scroll step had no overlap left to match (Gemini, issue seen in the field).
 - **Static side columns**: leading/trailing columns are voted on the same way (at least 60% of contrasty pixels stayed put, up to 45% of the width per side), so a window sidebar is excluded from matching and Vision regions. Sides are detected before rows, and rows are judged only between the side bands, because a sidebar stays put in every row and would otherwise make ordinary content look like chrome.
 - **Bottom-edge fade** (`ScrollingCaptureEdgeDimmingDetector.swift`): pages fade or dim content near the bottom of the viewport for as long as it sits there. The stitcher measures how deep that treatment reaches on the first 8 moving frame pairs (rows whose content differs once carried `deltaY` rows higher), and keeps an uncommitted tail of the newest frame. Rows are committed only after a later frame has carried them `edgeClearance` rows clear of the edge: the measured depth plus 60 px, at least 80 px, at most a third of the content height. The tail is anchored to its first row, so a footer band that grows mid-capture shortens it instead of shifting it.
@@ -131,13 +134,13 @@ flowchart TD
 | `saving` | Saving | Writing the final image |
 
 - Lag is computed from live-publish vs last-committed timestamps with a 90ms tolerance; `liveAhead` occurrences feed session metrics.
-- The rail prioritizes the stitched preview image; the raw live viewport is published to `livePreviewImage` only while no stitched preview exists, so 30fps stream frames do not republish the session model once a stitched preview is up.
+- The preview rail displays the stitched result, fixes its top edge and disables implicit resizing animations. As the document grows, a detail view follows the newest rows beside an overview. Publishing a new raw frame does not trigger a redraw after the first stitched preview.
 - The model only publishes values that changed (`setStatus`, truth state, runtime state), and the region overlay redraws on `guidanceKind` changes only rather than on every `objectWillChange`; each redundant publish re-rendered the HUD, rail and overlay on the main thread while the page was scrolling.
 
 ## Finish and Save
 
 1. `finish()` stops auto scroll, enters `.finalizing`, and waits for the commit lane to go idle (`commitScheduler.waitForIdle()` plus in-flight refresh).
-2. A final `refreshPreview` always runs to seal the visible viewport, then a still fallback runs only if no frame was ever captured.
+2. One press of Done stops new wheel input. After recent motion, allow up to 120 ms for the displayed pixels to settle. A final still uses uninspected frames to recover the last step. If the tail remains unresolved, retry once after 90 ms. A genuine gap saves the confirmed portion with a single non-blocking warning. The user can scroll back to recover a gap before pressing Done.
 3. The live stream stops, `stitcher.mergedImage()` becomes the final image, and the model enters `.saving`.
 4. `ScreenCaptureManager.saveProcessedImage(_:to:format:scaleFactor:)` writes the file at the session's native output scale and emits `captureCompletedPublisher`.
 5. `ScreenCaptureViewModel`'s single subscription routes the URL into `PostCaptureActionHandler.handleScreenshotCapture(url:)` — Quick Access, clipboard, auto-open, and history behave identically to a standard screenshot. See [`POST_CAPTURE.md`](POST_CAPTURE.md).
@@ -169,15 +172,36 @@ grep 'ScrollingCaptureDebug' "$HOME/Library/Logs/Rockshot/rockshot_$(date +%F).t
 | `Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureStickyEdges.swift` | Per-row and per-column voting for fixed header/footer chrome and static side columns |
 | `Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureEdgeDimmingDetector.swift` | Luma plane for row comparisons and per-page bottom-edge fade depth measurement |
 | `Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureFrameSource.swift` | Region-scoped `SCStream` publishing timestamped frames |
-| `Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureFrameRing.swift` | Bounded frame history (capacity 8) shared by preview and commit lanes |
+| `Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureFrameRing.swift` | Bounded frame history (up to 18 frames) shared by preview and commit lanes |
 | `Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureCommitScheduler.swift` | Serial commit lane coalescing to the latest pending request |
 | `Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureCommitFrameNormalizer.swift` | Uniform pixel scale for frames entering the stitcher |
 | `Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureHUDWindow.swift` | Floating non-activating control panel (Start/Done/Cancel/Auto Scroll) |
 | `Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureHUDView.swift` | SwiftUI HUD content and action buttons |
 | `Rockshot/Services/Capture/ScrollingCapture/ScrollingCapturePreviewWindow.swift` | Non-interactive floating preview rail window |
 | `Rockshot/Services/Capture/ScrollingCapture/ScrollingCapturePreviewView.swift` | SwiftUI rail content: truth badge, preview, caption, layout constants |
-| `Rockshot/Services/Capture/ScrollingCapture/ScrollingCapturePreviewRenderer.swift` | Layer-backed `NSViewRepresentable` image surface (`.fit` scaling) |
+| `Rockshot/Services/Capture/ScrollingCapture/ScrollingCapturePreviewRenderer.swift` | Layer-backed `NSViewRepresentable` image surface (tail and overview) |
 | `Rockshot/Services/Capture/ScrollingCapture/ScrollingCaptureMetrics.swift` | Per-session metrics counters and summary context |
+
+### Bottom of page
+
+An accepted index refers to the last frame that actually contributed pixels. A subsequent duplicate, confirmed tiny movement or short rebound does not imply an unaligned tail. Motion detection compares textured regions independently so a live badge can change while the page stays still. In the absence of wheel events, the final frame can still match through a unique correlation peak verified in both images. No motion is inferred from the wheel alone.
+
+## Reproducing alignment results
+
+Run these on macOS with the Swift toolchain. Neither script captures the desktop.
+
+```sh
+./scripts/run-scrolling-capture-accuracy-benchmark.sh --strict
+./scripts/run-scrolling-capture-text-replay.sh
+```
+
+The first command checks existing guided and settled cases, fast bursts, missing frames, seam selection, frame retention and input budgeting. The second renders CoreText documents, cards, tables and repeated rows. It compares the merged bitmap with one crop of the original document. For a focused run use `p=article s=jump`. Include a real trackpad and a wheel mouse in a release check. A replay cannot model another application's scroll acceleration or display timing.
+
+### Open-source design references
+
+- [rsnap registration](https://github.com/acg-box/rsnap/blob/69fa7b57421f2d5bc197c7ed3246a65a550d33b7/packages/rsnap-capture-core/src/scroll_stitching/registration.rs#L29-L149) informed the separation between voting for candidate offsets and checking their residual errors.
+- [ScrollSnap stitching](https://github.com/Brkgng/ScrollSnap/blob/74a613b4cbbfaa689ad3fd80043d5be79b7bc99a/ScrollSnap/Managers/StitchingManager.swift#L282-L306) informed the decision to keep a trusted anchor when a comparison fails.
+- [ScrollWeave frame graph](https://github.com/xtr-hub/scrollweave/blob/113d1730d7fc60f8b66c698460624fd93eb19fac/src/graph.rs#L87-L145) illustrates the value of nearby frames for bridging a long jump. Rockshot performs that search online with bounded history.
 
 ## Related docs
 

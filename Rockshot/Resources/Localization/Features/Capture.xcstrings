@@ -21645,67 +21645,67 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ausrichtung pausiert. Machen Sie langsamer und behalten Sie eine Richtung bei, damit Rockshot sich erholen kann."
+            "value": "Der aktuelle Bildausschnitt ließ sich nicht anfügen. Scrolle bis zum Ende der Vorschau zurück."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alignment paused. Slow down and keep one direction so Rockshot can recover."
+            "value": "Couldn’t align this screen. Scroll back up to the end of the preview to reconnect."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alineación pausada. Reduce la velocidad y mantén una dirección para que Rockshot pueda recuperarse."
+            "value": "No se pudo unir la pantalla actual. Desplázate hacia arriba hasta el final de la vista previa para continuar."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’alignement s’est arrêté. Ralentissez et gardez une direction pour que Rockshot puisse récupérer."
+            "value": "Impossible de raccorder l’écran actuel. Remontez jusqu’à la fin de l’aperçu pour reprendre."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "היישור הושהה. האט והמשך בכיוון אחד כדי ש־Rockshot תוכל להתאושש."
+            "value": "לא ניתן היה לחבר את המסך הנוכחי. גללו למעלה עד לסוף התצוגה המקדימה כדי להמשיך."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "位置合わせを一時停止しました。Rockshot が回復できるように、速度を落として一方向を維持してください。"
+            "value": "現在の画面をつなげませんでした。プレビューの末尾まで上にスクロールすると、再開できます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "정렬이 일시중지되었습니다. Rockshot가 회복할 수 있도록 속도를 줄이고 한 방향을 유지하세요."
+            "value": "현재 화면을 이어 붙이지 못했습니다. 미리보기 끝부분이 보일 때까지 위로 스크롤해 다시 연결하세요."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Выравнивание приостановлено. Снизьте скорость и держитесь одного направления, чтобы Rockshot мог восстановиться."
+            "value": "Не удалось соединить текущий экран со снимком. Прокрутите вверх до конца предпросмотра, чтобы продолжить."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đã tạm dừng căn chỉnh. Hãy cuộn chậm hơn và giữ một hướng để Rockshot khôi phục."
+            "value": "Không thể ghép màn hình hiện tại. Cuộn lên đến cuối bản xem trước để ghép tiếp."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "对齐已暂停，请放慢速度并保持单向滚动。"
+            "value": "未能接上当前画面。可向上滚回预览末尾补接。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "對齊暫停。放慢速度並保持一個方向，以便 Rockshot 能夠恢復。"
+            "value": "無法接上目前的畫面。可向上捲回預覽末端重新拼接。"
           }
         }
       }
@@ -26012,67 +26012,67 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Behalten Sie eine Richtung bei, damit Rockshot neu ausrichten kann"
+            "value": "Nach dem Abgleich weiter nach unten scrollen"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keep one direction so Rockshot can re-align"
+            "value": "Once aligned, continue scrolling down"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mantenga una dirección para que Rockshot pueda realinearse"
+            "value": "Cuando coincida, continúa hacia abajo"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gardez une direction pour que Rockshot puisse se réaligner"
+            "value": "Une fois le contenu aligné, descendez à nouveau"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "שמור על כיוון אחד כדי ש־Rockshot תוכל ליישר מחדש"
+            "value": "לאחר היישור המשיכו לגלול למטה"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rockshot が再調整できるように、一方向を維持してください"
+            "value": "位置が合ったら下にスクロールしてください"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rockshot가 다시 정렬할 수 있도록 한 방향을 유지하세요"
+            "value": "정렬되면 계속 아래로 스크롤하세요"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Сохраняйте одно направление, чтобы Rockshot мог перестроить"
+            "value": "После совмещения продолжайте прокрутку вниз"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Giữ một hướng để Rockshot căn chỉnh lại"
+            "value": "Khi khớp, tiếp tục cuộn xuống"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "保持同一方向慢速滚动以重新对齐"
+            "value": "对齐后继续向下滚动"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "保持一個方向，以便 Rockshot 可以重新對齊"
+            "value": "對齊後繼續向下捲動"
           }
         }
       }
@@ -27432,67 +27432,67 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verlangsamen"
+            "value": "Zum Ende der Vorschau zurückscrollen"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Slow down"
+            "value": "Scroll back to the preview’s end"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Desacelerar"
+            "value": "Vuelve al final de la vista previa"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ralentir"
+            "value": "Remontez à la fin de l’aperçu"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "האט"
+            "value": "גללו חזרה לסוף התצוגה המקדימה"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "減速する"
+            "value": "プレビューの末尾まで戻る"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "천천히"
+            "value": "미리보기 끝까지 위로 스크롤"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Замедлять"
+            "value": "Вернитесь к концу предпросмотра"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cuộn chậm lại"
+            "value": "Cuộn lại cuối bản xem trước"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "滚动过快，请放慢速度"
+            "value": "向上滚回预览末尾"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "請放慢捲動"
+            "value": "向上捲回預覽末端"
           }
         }
       }
@@ -28984,6 +28984,77 @@
           "stringUnit": {
             "state": "translated",
             "value": "縫合框架尚未準備好。"
+          }
+        }
+      }
+    },
+    "scrolling-capture.toast-saved-partial-stitched-image": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der zusammengefügte Teil wurde gespeichert. Der letzte Bildausschnitt ist möglicherweise unvollständig."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved the stitched portion. The last screen may be incomplete."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se guardó la parte unida. Puede que falte parte de la última pantalla."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La partie assemblée a été enregistrée. Le dernier écran peut être incomplet."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "החלק שחובר נשמר. ייתכן שהמסך האחרון לא נכלל במלואו."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結合できた部分を保存しました。最後の画面が一部欠けている可能性があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이어 붙인 부분을 저장했습니다. 마지막 화면의 일부가 누락되었을 수 있습니다."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Склеенная часть сохранена. Последний экран мог попасть на снимок не полностью."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu phần đã ghép. Màn hình cuối có thể chưa đầy đủ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存拼接部分，最后一屏可能不完整。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已儲存拼接完成的部分，最後一個畫面可能不完整。"
           }
         }
       }

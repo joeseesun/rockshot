@@ -16,7 +16,8 @@ private enum ScrollingCaptureAccuracyBenchmark {
     let results = corpus().map(run)
     printReport(results)
 
-    if strict, results.contains(where: { !$0.passed }) {
+    let burstsPassed = ScrollBurstChecks.run()
+    if strict, !burstsPassed || results.contains(where: { !$0.passed }) {
       exit(1)
     }
   }

@@ -12,6 +12,7 @@ import SwiftUI
 final class ScrollingCaptureHUDWindow: NSPanel {
   private var anchorRect: CGRect
   private var modelObservation: AnyCancellable?
+  private var layoutScheduled = false
 
   init(
     anchorRect: CGRect,
@@ -49,18 +50,25 @@ final class ScrollingCaptureHUDWindow: NSPanel {
       onToggleAutoScroll: onToggleAutoScroll
     ))
 
-    modelObservation = model.objectWillChange.sink { [weak self] _ in
-      DispatchQueue.main.async {
-        self?.refreshContentSize()
+    // Only the button set and the play/stop label affect the panel's footprint.
+    // The hosting view still observes enablement changes without a window resize.
+    modelObservation = model.$phase.combineLatest(model.$isAutoScrolling)
+      .dropFirst()
+      .sink { [weak self] _ in
+        guard let self, !self.layoutScheduled else { return }
+        self.layoutScheduled = true
+        DispatchQueue.main.async { [weak self] in
+          self?.layoutScheduled = false
+          self?.refreshContentSize()
+        }
       }
-    }
 
     refreshContentSize()
   }
 
   func updateAnchorRect(_ rect: CGRect) {
     anchorRect = rect
-    refreshContentSize()
+    position(near: rect, size: frame.size)
   }
 
   func refreshContentSize() {
@@ -68,7 +76,6 @@ final class ScrollingCaptureHUDWindow: NSPanel {
 
     contentView.layoutSubtreeIfNeeded()
     let size = Self.resolvedContentSize(for: contentView.fittingSize)
-    setContentSize(size)
     position(near: anchorRect, size: size)
   }
 
@@ -87,7 +94,10 @@ final class ScrollingCaptureHUDWindow: NSPanel {
     let visible = screen.visibleFrame
     let x = min(max(visible.minX + 12, rect.midX - size.width / 2), visible.maxX - size.width - 12)
     let y = min(visible.maxY - size.height - 12, rect.maxY + 16)
-    setFrame(CGRect(x: x, y: y, width: size.width, height: size.height), display: false)
+    let target = CGRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
+    if frame != target {
+      setFrame(target, display: false)
+    }
   }
 
   override var canBecomeKey: Bool { false }

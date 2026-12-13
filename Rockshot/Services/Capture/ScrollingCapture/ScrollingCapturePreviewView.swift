@@ -14,6 +14,9 @@ enum ScrollingCapturePreviewLayout {
   static let previewWidth: CGFloat = 220
   static let minPreviewHeight: CGFloat = 160
   static let maxPreviewHeight: CGFloat = 420
+  // Keep the tail legible after the complete document no longer fits at
+  // reading scale. This caps the backing bitmap, not the on-screen panel.
+  static let maxRenderHeight: CGFloat = maxPreviewHeight * 4
 
   static func previewHeight(for image: CGImage?) -> CGFloat {
     guard let image, image.width > 0, image.height > 0 else {
@@ -21,7 +24,7 @@ enum ScrollingCapturePreviewLayout {
     }
 
     let scaledHeight = previewWidth * CGFloat(image.height) / CGFloat(image.width)
-    return min(maxPreviewHeight, max(minPreviewHeight, scaledHeight))
+    return min(maxPreviewHeight, max(minPreviewHeight, scaledHeight.rounded(.up)))
   }
 }
 
@@ -55,7 +58,7 @@ struct ScrollingCapturePreviewView: View {
           .foregroundStyle(LiquidGlassTokens.inkPrimary)
 
         Text(model.previewTruthState.badgeLabel ?? "")
-          .contentTransition(.numericText())
+          .lineLimit(1)
           .font(.system(size: 10, weight: .semibold))
           .foregroundStyle(.white)
           .padding(.horizontal, 6)
@@ -65,23 +68,11 @@ struct ScrollingCapturePreviewView: View {
               .fill(badgeColor)
           )
           .opacity(model.previewTruthState.badgeLabel != nil ? 1 : 0)
-          .animation(.easeInOut(duration: 0.2), value: model.previewTruthState)
       }
 
       Group {
         if let previewImage = model.activePreviewImage {
-          GeometryReader { geometry in
-            ScrollingCapturePreviewRenderer(
-              image: previewImage,
-              scaling: .fit
-            )
-              .frame(
-                width: geometry.size.width,
-                height: geometry.size.height,
-                alignment: .center
-              )
-              .clipped()
-          }
+          ScrollingCapturePreviewRenderer(image: previewImage)
         } else {
           VStack(spacing: 8) {
             if model.phase == .ready {
@@ -106,7 +97,7 @@ struct ScrollingCapturePreviewView: View {
         }
       }
       .frame(width: ScrollingCapturePreviewLayout.previewWidth, height: previewHeight)
-      .animation(.easeInOut(duration: 0.25), value: previewHeight)
+      .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
       .background(
         RoundedRectangle(cornerRadius: 12, style: .continuous)
           .fill(Color.black.opacity(0.18))
@@ -122,12 +113,11 @@ struct ScrollingCapturePreviewView: View {
           .font(.system(size: 11))
           .foregroundStyle(LiquidGlassTokens.inkBody)
           .fixedSize(horizontal: false, vertical: true)
-          .transition(.opacity)
+          .frame(minHeight: 30, alignment: .topLeading)
       }
     }
     .padding(12)
     .frame(width: ScrollingCapturePreviewLayout.panelWidth)
-    .animation(.easeInOut(duration: 0.2), value: model.activePreviewImage != nil)
     .liquidGlassSurface(
       shape: Radius.rect(Radius.card),
       substrate: LiquidGlassTokens.baseDarkness,

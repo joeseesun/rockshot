@@ -107,7 +107,10 @@ nonisolated enum ScrollingCaptureStickyEdgeDetector {
         let neighbour = current.value(x: min(lastColumn - 1, column + columnStep), y: row)
         guard abs(value - neighbour) >= contrastFloor else { continue }
         contrasty += 1
-        if abs(value - previous.value(x: column, y: row)) <= sameRowTolerance {
+        // The background side of a text edge often stays white while
+        // its ink moves. Both endpoints must stay put to count as chrome.
+        if abs(value - previous.value(x: column, y: row)) <= sameRowTolerance,
+           abs(neighbour - previous.value(x: min(lastColumn - 1, column + columnStep), y: row)) <= sameRowTolerance {
           stayed += 1
         }
       }
@@ -499,7 +502,8 @@ nonisolated enum ScrollingCaptureStickyEdgeDetector {
         let neighbour = current.value(x: column, y: min(lastRow - 1, row + rowStep))
         guard abs(value - neighbour) >= contrastFloor else { continue }
         contrasty += 1
-        if abs(value - previous.value(x: column, y: row)) <= sameRowTolerance {
+        if abs(value - previous.value(x: column, y: row)) <= sameRowTolerance,
+           abs(neighbour - previous.value(x: column, y: min(lastRow - 1, row + rowStep))) <= sameRowTolerance {
           stayed += 1
         }
       }
