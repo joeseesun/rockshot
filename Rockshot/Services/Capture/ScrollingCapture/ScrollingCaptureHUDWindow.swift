@@ -79,6 +79,24 @@ final class ScrollingCaptureHUDWindow: NSPanel {
     position(near: anchorRect, size: size)
   }
 
+  func presentSmoothly() {
+    refreshContentSize()
+    if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+      alphaValue = 1
+      orderFrontRegardless()
+      invalidateShadow()
+      return
+    }
+    alphaValue = 0
+    orderFrontRegardless()
+    invalidateShadow()
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = 0.14
+      context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+      animator().alphaValue = 1
+    }
+  }
+
   nonisolated static func resolvedContentSize(for fittingSize: CGSize) -> CGSize {
     CGSize(
       width: max(180, fittingSize.width.rounded(.up)),
@@ -96,7 +114,8 @@ final class ScrollingCaptureHUDWindow: NSPanel {
     let y = min(visible.maxY - size.height - 12, rect.maxY + 16)
     let target = CGRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
     if frame != target {
-      setFrame(target, display: false)
+      setFrame(target, display: true)
+      invalidateShadow()
     }
   }
 

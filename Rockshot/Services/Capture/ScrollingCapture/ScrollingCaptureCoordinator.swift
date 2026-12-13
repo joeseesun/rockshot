@@ -150,6 +150,14 @@ final class ScrollingCaptureCoordinator {
 
     showRegionOverlay(for: rect, interactionEnabled: !autoStart)
     bindRegionOverlayGuidance(to: model)
+    installSessionKeyMonitorsIfNeeded()
+    prewarmCaptureContext(for: rect)
+    updatePreviewTruthState()
+
+    if autoStart {
+      startCapture()
+    }
+
     hudWindow = ScrollingCaptureHUDWindow(
       anchorRect: rect,
       model: model,
@@ -161,16 +169,7 @@ final class ScrollingCaptureCoordinator {
     )
     previewWindow = ScrollingCapturePreviewWindow(anchorRect: rect, model: model)
 
-    installSessionKeyMonitorsIfNeeded()
-    prewarmCaptureContext(for: rect)
-    updatePreviewTruthState()
-
-    if autoStart {
-      startCapture()
-      hudWindow?.refreshContentSize()
-    }
-
-    hudWindow?.orderFrontRegardless()
+    hudWindow?.presentSmoothly()
     previewWindow?.orderFrontRegardless()
 
     DiagnosticLogger.shared.log(

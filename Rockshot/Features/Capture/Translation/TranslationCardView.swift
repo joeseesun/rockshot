@@ -33,48 +33,58 @@ struct TranslationCardView: View {
   private static let wellShape = Radius.rect(Radius.tile)
 
   var body: some View {
-    let content = VStack(alignment: .leading, spacing: 10) {
-      if showsTopBar {
-        TranslationCardTopBar(
-          model: model,
-          onTogglePin: onTogglePin,
-          onResnip: onResnip,
-          onImageMode: onImageMode,
-          onOpenSettings: onOpenSettings,
-          onClose: onClose
-        )
-      }
-
-      if model.isRecognizingSource {
-        recognizingSkeletonSection
-      } else if let failureMessage = model.sourceRecognitionFailureMessage {
-        recognitionFailureSection(message: failureMessage)
-      } else {
-        if !model.sourceText.isEmpty {
-          originalSection
+    let content = VStack(alignment: .leading, spacing: 0) {
+      VStack(alignment: .leading, spacing: 10) {
+        if showsTopBar {
+          TranslationCardTopBar(
+            model: model,
+            onTogglePin: onTogglePin,
+            onResnip: onResnip,
+            onImageMode: onImageMode,
+            onOpenSettings: onOpenSettings,
+            onClose: onClose
+          )
         }
 
-        if !model.sourceText.isEmpty {
-          TranslationLanguagePairBar(model: model, onOpenSettings: onOpenSettings)
-          TranslationTargetGuidanceView(model: model)
-        }
+        if model.isRecognizingSource {
+          recognizingSkeletonSection
+        } else if let failureMessage = model.sourceRecognitionFailureMessage {
+          recognitionFailureSection(message: failureMessage)
+        } else {
+          if !model.sourceText.isEmpty {
+            originalSection
+          }
 
-        resultsSection
+          if !model.sourceText.isEmpty {
+            TranslationLanguagePairBar(model: model, onOpenSettings: onOpenSettings)
+            TranslationTargetGuidanceView(model: model)
+          }
+
+          resultsSection
+        }
       }
+      .padding(.horizontal, Self.margin)
+      .padding(.top, 12)
+      .padding(.bottom, embedsInSplitPane ? 10 : 10)
+      .frame(maxWidth: .infinity, maxHeight: embedsInSplitPane ? .infinity : nil, alignment: .topLeading)
 
       if embedsInSplitPane {
-        Spacer(minLength: 0)
+        Divider()
+        footerBar
+          .padding(.horizontal, Self.margin)
+          .frame(height: 52)
+      } else {
+        footerBar
+          .padding(.horizontal, Self.margin)
+          .padding(.bottom, Self.margin)
       }
-      footerBar
     }
-    .padding(.horizontal, Self.margin)
-    .padding(.top, 12)
-    .padding(.bottom, Self.margin)
 
     Group {
       if embedsInSplitPane {
         content
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+          .clipped()
       } else {
         content
           .frame(width: TranslationCardManager.cardWidth, alignment: .leading)
@@ -87,6 +97,7 @@ struct TranslationCardView: View {
             }
           )
           .frame(maxHeight: .infinity, alignment: .top)
+          .ignoresSafeArea()
       }
     }
     .onAppear {
@@ -98,7 +109,6 @@ struct TranslationCardView: View {
       }
     }
     .modifier(AppleTranslationHostModifier(model: model))
-    .ignoresSafeArea()
   }
 
   private var recognizingSkeletonSection: some View {
@@ -289,7 +299,7 @@ struct TranslationCardView: View {
   @ViewBuilder
   private var resultsSection: some View {
     let showsHeaders = model.engineStates.count > 1
-    ScrollView {
+    let scroll = ScrollView {
       VStack(alignment: .leading, spacing: 10) {
         ForEach(model.engineStates) { state in
           TranslationEngineResultCard(
@@ -302,8 +312,14 @@ struct TranslationCardView: View {
         }
       }
     }
-    .frame(maxHeight: Self.maxResultsScrollHeight)
-    .fixedSize(horizontal: false, vertical: true)
+    if embedsInSplitPane {
+      scroll
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    } else {
+      scroll
+        .frame(maxHeight: Self.maxResultsScrollHeight)
+        .fixedSize(horizontal: false, vertical: true)
+    }
   }
 
   private var footerBar: some View {

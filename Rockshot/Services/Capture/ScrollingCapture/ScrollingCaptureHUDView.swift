@@ -26,12 +26,23 @@ struct ScrollingCaptureHUDView: View {
   private var annotateButtonTitle: String {
     let raw = (L10n.overrideLocaleIdentifier ?? Locale.preferredLanguages.first ?? "en").lowercased()
     if raw.hasPrefix("zh-hant") || raw.hasPrefix("zh-tw") || raw.hasPrefix("zh-hk") || raw.hasPrefix("zh-mo") {
-      return "標註"
+      return "完成並標註"
     }
     if raw.hasPrefix("zh") {
-      return "标注"
+      return "完成并标注"
     }
-    return "Annotate"
+    return "Finish & Annotate"
+  }
+
+  private var annotateButtonTip: String {
+    let raw = (L10n.overrideLocaleIdentifier ?? Locale.preferredLanguages.first ?? "en").lowercased()
+    if raw.hasPrefix("zh-hant") || raw.hasPrefix("zh-tw") || raw.hasPrefix("zh-hk") || raw.hasPrefix("zh-mo") {
+      return "結束滾動截圖並進入標註編輯器"
+    }
+    if raw.hasPrefix("zh") {
+      return "结束滚动截图并进入标注编辑器"
+    }
+    return "Finish scrolling capture and open in Annotate"
   }
 
   private var liveStatusText: String {
@@ -50,9 +61,6 @@ struct ScrollingCaptureHUDView: View {
   var body: some View {
     HStack(spacing: 8) {
       statusBadge
-      Divider()
-        .frame(height: 16)
-        .overlay(Color.white.opacity(0.18))
       actionButtons
     }
     .padding(.horizontal, 10)
@@ -63,11 +71,10 @@ struct ScrollingCaptureHUDView: View {
     )
     .overlay(
       Capsule(style: .continuous)
-        .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75)
+        .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75)
     )
-    .shadow(color: Color.black.opacity(0.28), radius: 12, x: 0, y: 4)
+    .clipShape(Capsule(style: .continuous))
     .fixedSize(horizontal: true, vertical: false)
-    .animation(LiquidGlassTokens.settleSpring, value: model.phase)
   }
 
   private var statusBadge: some View {
@@ -82,6 +89,13 @@ struct ScrollingCaptureHUDView: View {
         .fixedSize(horizontal: true, vertical: false)
     }
     .padding(.leading, 4)
+    .padding(.trailing, 2)
+  }
+
+  private var groupDivider: some View {
+    Rectangle()
+      .fill(Color.white.opacity(0.18))
+      .frame(width: 1, height: 16)
   }
 
   // MARK: - Actions
@@ -91,6 +105,8 @@ struct ScrollingCaptureHUDView: View {
     switch model.phase {
     case .ready:
       HStack(spacing: 6) {
+        groupDivider
+
         HUDActionPillButton(
           title: L10n.Common.cancel,
           style: .secondary,
@@ -109,13 +125,6 @@ struct ScrollingCaptureHUDView: View {
     case .capturing, .finalizing, .saving:
       HStack(spacing: 6) {
         HUDActionPillButton(
-          title: L10n.Common.cancel,
-          style: .secondary,
-          isDisabled: !model.canCancelSession,
-          action: onCancel
-        )
-
-        HUDActionPillButton(
           title: model.isAutoScrolling ? L10n.ScrollingCapture.stopAutoScroll : L10n.ScrollingCapture.autoScroll,
           systemImage: model.isAutoScrolling ? "stop.fill" : "play.fill",
           style: model.isAutoScrolling ? .activeOrange : .accentBlue,
@@ -123,11 +132,22 @@ struct ScrollingCaptureHUDView: View {
           action: onToggleAutoScroll
         )
 
+        groupDivider
+          .padding(.horizontal, 2)
+
+        HUDActionPillButton(
+          title: L10n.Common.cancel,
+          style: .secondary,
+          isDisabled: !model.canCancelSession,
+          action: onCancel
+        )
+
         HUDActionPillButton(
           title: annotateButtonTitle,
           systemImage: "pencil.line",
           style: .secondary,
           isDisabled: !model.canFinishCapture,
+          tipText: annotateButtonTip,
           action: onDoneAndAnnotate
         )
 
@@ -155,6 +175,7 @@ private struct HUDActionPillButton: View {
   var systemImage: String?
   let style: Style
   var isDisabled: Bool = false
+  var tipText: String? = nil
   let action: () -> Void
 
   @State private var isHovered = false
@@ -183,7 +204,7 @@ private struct HUDActionPillButton: View {
   }
 
   var body: some View {
-    Button(action: action) {
+    let baseButton = Button(action: action) {
       HStack(spacing: 4) {
         if let systemImage {
           Image(systemName: systemImage)
@@ -214,6 +235,12 @@ private struct HUDActionPillButton: View {
       updateCursor(false)
     }
     .animation(.easeOut(duration: 0.12), value: isHovered)
+
+    if let tipText {
+      baseButton.tip(tipText)
+    } else {
+      baseButton
+    }
   }
 
   private func updateCursor(_ wantsPointingHand: Bool) {

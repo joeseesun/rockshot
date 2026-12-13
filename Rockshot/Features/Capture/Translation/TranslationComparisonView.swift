@@ -77,14 +77,17 @@ struct TranslationComparisonView: View {
           HStack(spacing: 0) {
             imagePane
               .frame(maxWidth: .infinity, maxHeight: .infinity)
+              .clipped()
             Divider()
             rightTextPane
-              .frame(width: rightWidth, height: proxy.size.height)
+              .frame(width: rightWidth, height: proxy.size.height, alignment: .topLeading)
+              .clipped()
           }
         }
       } else {
         rightTextPane
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+          .clipped()
       }
     }
     .background {
@@ -195,6 +198,7 @@ struct TranslationComparisonView: View {
       .frame(height: 40)
 
       imageCanvas
+      Divider()
       zoomBar
     }
   }
@@ -297,7 +301,7 @@ struct TranslationComparisonView: View {
       ) { zoom = 1 }
     }
     .frame(maxWidth: .infinity)
-    .frame(height: 32)
+    .frame(height: 52)
   }
 
   // MARK: - Right Translation Pane
