@@ -195,6 +195,8 @@ enum PreferencesKeys {
   nonisolated static let translateMigratedDefaultToFreeGoogleV1 = "translate.migratedDefaultToFreeGoogle.v1"
   /// Remembers whether the collapsible Original Text editor on the floating translation card is expanded.
   nonisolated static let translateCardShowsOriginal = "translate.card.showsOriginal"
+  /// Default presentation for Snip Translate (`textCard` or `inPlaceImage`; Option flips once at mouse-up).
+  nonisolated static let translateCapturePresentation = "translate.capturePresentation"
   // Per-CLI translation model override: `translate.cli.<kind>.model` (TranslationAgentCLISettings).
 
   // Floating Screenshot (Quick Access)

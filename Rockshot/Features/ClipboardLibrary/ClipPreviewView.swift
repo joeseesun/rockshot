@@ -87,7 +87,7 @@ struct ClipPreviewView: View {
       if let size = ClipVisualStyle.pixelSize(of: item) { return size }
       if let text = r.plainText { return L10n.ClipboardLibrary.charCount(text.count) }
       return ByteCountFormatter.string(fromByteCount: r.byteSize, countStyle: .file)
-    case .capture(let r, _, _):
+    case .capture(let r, _, _, _):
       return ClipVisualStyle.pixelSize(of: item) ?? r.formattedFileSize
     }
   }
@@ -100,7 +100,7 @@ struct ClipPreviewView: View {
   private var recognizedText: String? {
     switch item {
     case .clip(let r): return r.ocrText
-    case .capture(_, let text, _): return text
+    case .capture(_, let text, _, _): return text
     }
   }
 
@@ -110,7 +110,7 @@ struct ClipPreviewView: View {
       ClipInlineVideoPreview(url: videoURL)
     } else {
       switch item {
-      case .capture(let record, _, _):
+      case .capture(let record, _, _, _):
         if let image = ClipThumbnailCache.decodeImage(at: record.fileURL, maxPixelSize: 1600) {
           fittedImage(image)
         }

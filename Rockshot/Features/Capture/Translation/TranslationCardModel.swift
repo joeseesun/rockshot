@@ -58,6 +58,7 @@ final class TranslationCardModel: ObservableObject {
   @Published private(set) var engineStates: [TranslationEngineCardState] = []
   @Published private(set) var appleRequestToken = 0
   @Published private(set) var isAlreadyInTarget = false
+  @Published var canSwitchToImageMode = false
 
   let sourceAppName: String?
   let speechPlayer: TranslationSpeechPlayer

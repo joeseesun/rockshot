@@ -91,7 +91,7 @@ enum ClipMarkdownExporter {
   /// 没有可写内容时返回 nil。
   static func markdown(for item: ClipFeedItem, imageURL: URL? = nil) -> String? {
     switch item {
-    case .capture(let record, let recognizedText, _):
+    case .capture(let record, let recognizedText, _, _):
       let url = record.fileURL
       let name = escapeAlt(record.fileName)
       switch record.captureType {
@@ -169,7 +169,7 @@ extension ClipPasteService {
   static func canCopyAsAIImage(_ item: ClipFeedItem) -> Bool {
     switch item {
     case .clip(let record): return record.kind == .image
-    case .capture(let record, _, _): return record.captureType == .screenshot
+    case .capture(let record, _, _, _): return record.captureType == .screenshot
     }
   }
 
@@ -202,7 +202,7 @@ extension ClipPasteService {
   private static func aiImageCandidates(for item: ClipFeedItem) -> [URL] {
     guard canCopyAsAIImage(item) else { return [] }
     switch item {
-    case .capture(let record, _, _):
+    case .capture(let record, _, _, _):
       return record.fileExists ? [record.fileURL] : []
     case .clip(let record):
       let files = record.fileURLs.filter {

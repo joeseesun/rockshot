@@ -355,6 +355,16 @@ enum RockshotConfigurationImporter {
         }
       }
     }
+    collectEnumString(
+      &reader,
+      "capture",
+      "translate",
+      "presentation",
+      allowed: TranslateCapturePresentation.allCases.map(\.rawValue),
+      mutations: &mutations
+    ) {
+      defaults.set($0, forKey: PreferencesKeys.translateCapturePresentation)
+    }
     collectBool(&reader, "capture", "object_cutout", "auto_crop", mutations: &mutations) {
       defaults.set($0, forKey: PreferencesKeys.backgroundCutoutAutoCropEnabled)
     }

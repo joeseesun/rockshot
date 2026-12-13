@@ -63,4 +63,88 @@ final class ScreenshotTranslationTests: XCTestCase {
     XCTAssertEqual(tall.displaySize.width, 800)
     XCTAssertGreaterThan(tall.displaySize.height, tall.frame.height)
   }
+
+  func testTranslateCapturePresentationDefaultsToTextCardAndFlipsWithOption() {
+    let defaults = UserDefaultsFactory.make()
+    XCTAssertEqual(TranslateCapturePresentation.current(defaults: defaults), .textCard)
+    XCTAssertEqual(
+      TranslateCapturePolicy.resolve(presentation: .textCard, optionModifierHeld: false),
+      .textCard
+    )
+    XCTAssertEqual(
+      TranslateCapturePolicy.resolve(presentation: .textCard, optionModifierHeld: true),
+      .inPlaceImage
+    )
+    XCTAssertEqual(
+      TranslateCapturePolicy.resolve(presentation: .inPlaceImage, optionModifierHeld: false),
+      .inPlaceImage
+    )
+    XCTAssertEqual(
+      TranslateCapturePolicy.resolve(presentation: .inPlaceImage, optionModifierHeld: true),
+      .textCard
+    )
+  }
+
+  func testTranslatePresentationTOMLExportImportRoundTrip() {
+    let source = UserDefaultsFactory.make()
+    source.set(TranslateCapturePresentation.inPlaceImage.rawValue, forKey: PreferencesKeys.translateCapturePresentation)
+    let toml = RockshotConfigurationExporter.exportTOML(defaults: source)
+    XCTAssertTrue(toml.contains("presentation = \"inPlaceImage\""))
+
+    let target = UserDefaultsFactory.make()
+    let imported = RockshotConfigurationImporter.importTOML(toml, defaults: target)
+    XCTAssertFalse(imported.hasErrors, "Issues: \(imported.issues)")
+    XCTAssertEqual(TranslateCapturePresentation.current(defaults: target), .inPlaceImage)
+  }
+
+  func testAnnotateReturnCopyAndCloseGuard() {
+    XCTAssertTrue(
+      AnnotateWindow.shouldCopyAndCloseOnReturn(
+        flags: [],
+        isTextInputActive: false,
+        isEditingTextAnnotation: false,
+        isCropActive: false,
+        isCutOutActive: false,
+        isAIPromptPresented: false,
+        isInPlaceTextSelecting: false,
+        hasAttachedSheet: false
+      )
+    )
+    XCTAssertFalse(
+      AnnotateWindow.shouldCopyAndCloseOnReturn(
+        flags: [.shift],
+        isTextInputActive: false,
+        isEditingTextAnnotation: false,
+        isCropActive: false,
+        isCutOutActive: false,
+        isAIPromptPresented: false,
+        isInPlaceTextSelecting: false,
+        hasAttachedSheet: false
+      )
+    )
+    XCTAssertFalse(
+      AnnotateWindow.shouldCopyAndCloseOnReturn(
+        flags: [],
+        isTextInputActive: false,
+        isEditingTextAnnotation: true,
+        isCropActive: false,
+        isCutOutActive: false,
+        isAIPromptPresented: false,
+        isInPlaceTextSelecting: false,
+        hasAttachedSheet: false
+      )
+    )
+    XCTAssertFalse(
+      AnnotateWindow.shouldCopyAndCloseOnReturn(
+        flags: [],
+        isTextInputActive: false,
+        isEditingTextAnnotation: false,
+        isCropActive: false,
+        isCutOutActive: false,
+        isAIPromptPresented: true,
+        isInPlaceTextSelecting: false,
+        hasAttachedSheet: false
+      )
+    )
+  }
 }

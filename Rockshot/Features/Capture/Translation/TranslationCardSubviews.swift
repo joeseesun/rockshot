@@ -91,6 +91,7 @@ struct TranslationCardTopBar: View {
   @ObservedObject var model: TranslationCardModel
   let onTogglePin: () -> Void
   let onResnip: () -> Void
+  var onImageMode: (() -> Void)?
   let onOpenSettings: () -> Void
   let onClose: () -> Void
 
@@ -121,6 +122,9 @@ struct TranslationCardTopBar: View {
         .allowsHitTesting(false)
 
       Spacer(minLength: 4)
+      if model.canSwitchToImageMode, let onImageMode {
+        TranslationIconPillButton(systemName: "photo", tipText: L10n.Translate.imageOverlayModeTip, action: onImageMode)
+      }
       TranslationIconPillButton(systemName: "viewfinder", tipText: L10n.Translate.resnipTip, action: onResnip)
       servicesMenu
       TranslationIconPillButton(systemName: "gearshape", tipText: L10n.Translate.settingsTip, action: onOpenSettings)

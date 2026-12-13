@@ -1339,8 +1339,19 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
   /// If previously uploaded to cloud and output changed, gate behind overwrite confirmation.
   private func performCopyKeepOpen() {
     guard state.hasImage else { return }
-    guard let renderedImage = AnnotateExporter.renderFinalImage(state: state) else { return }
-    ClipboardHelper.copyImage(renderedImage)
+    if !protectsSourceFromImplicitCombineWrite,
+       let sourceURL = state.sourceURL,
+       AnnotateSaveClosePolicy.copyAndCloseAction(
+         hasSourceURL: true,
+         sourceFileExists: FileManager.default.fileExists(atPath: sourceURL.path),
+         requiresRenderedOutput: state.requiresRenderedOutputForSharing,
+         isCombineMode: state.isCombineMode
+       ) == .copyExistingFileAndClose {
+      ClipboardHelper.copyImage(from: sourceURL)
+    } else {
+      guard let renderedImage = AnnotateExporter.renderFinalImage(state: state) else { return }
+      ClipboardHelper.copyImage(renderedImage)
+    }
     SoundManager.playCopy()
     _ = AppToastManager.shared.show(
       message: L10n.Common.copiedToClipboard,

@@ -91,7 +91,11 @@ struct ClipRecord: Identifiable, Codable, Equatable, FetchableRecord, Persistabl
   // ------------------------------------------------------------
 
   var tags: [String] {
-    tagsStorage.split(separator: ",").map(String.init)
+    Self.decodeTags(tagsStorage)
+  }
+
+  static func decodeTags(_ storage: String) -> [String] {
+    storage.split(separator: ",").map(String.init)
   }
 
   var fileURLs: [URL] {

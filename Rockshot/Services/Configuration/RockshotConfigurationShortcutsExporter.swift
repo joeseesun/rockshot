@@ -184,6 +184,7 @@ extension GlobalShortcutKind {
     case .shortcutList: return "shortcut_list"
     case .ocr: return "ocr"
     case .translate: return "translate"
+    case .translateSelection: return "translate_selection"
     case .smartElement: return "smart_element"
     case .objectCutout: return "object_cutout"
     case .history: return "history"

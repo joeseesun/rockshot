@@ -178,6 +178,30 @@ class AnnotateWindow: NSWindow {
     }
   }
 
+  nonisolated static func shouldCopyAndCloseOnReturn(
+    flags: NSEvent.ModifierFlags,
+    isTextInputActive: Bool,
+    isEditingTextAnnotation: Bool,
+    isCropActive: Bool,
+    isCutOutActive: Bool,
+    isAIPromptPresented: Bool,
+    isInPlaceTextSelecting: Bool,
+    hasAttachedSheet: Bool
+  ) -> Bool {
+    let significantFlags = flags.intersection([.command, .option, .control, .shift])
+    guard significantFlags.isEmpty else { return false }
+    guard !isTextInputActive,
+          !isEditingTextAnnotation,
+          !isCropActive,
+          !isCutOutActive,
+          !isAIPromptPresented,
+          !isInPlaceTextSelecting,
+          !hasAttachedSheet else {
+      return false
+    }
+    return true
+  }
+
   nonisolated static func arrangeAction(
     for event: NSEvent,
     isTextInputActive: Bool
@@ -557,9 +581,23 @@ class AnnotateWindow: NSWindow {
         if state.cutOutPreviewStrip != nil { state.commitCutOut() }
         return
       }
-      guard state.isCropInteractionActive else { break }
-      state.confirmCropInteraction()
-      return
+      if state.isCropInteractionActive {
+        state.confirmCropInteraction()
+        return
+      }
+      if Self.shouldCopyAndCloseOnReturn(
+        flags: event.modifierFlags,
+        isTextInputActive: isTextInputActive,
+        isEditingTextAnnotation: state.editingTextAnnotationId != nil,
+        isCropActive: state.isCropInteractionActive,
+        isCutOutActive: state.isCutOutInteractionActive,
+        isAIPromptPresented: state.agent.isPromptPresented,
+        isInPlaceTextSelecting: state.isInPlaceTextSelecting,
+        hasAttachedSheet: attachedSheet != nil
+      ) {
+        NotificationCenter.default.post(name: .annotateCopyAndClose, object: self)
+        return
+      }
 
     case .scrollWheel where event.modifierFlags.contains(.command):
       // Cmd + scroll wheel → zoom

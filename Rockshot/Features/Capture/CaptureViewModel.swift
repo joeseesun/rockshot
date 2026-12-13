@@ -486,6 +486,8 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
       captureOCR()
     case .captureTranslate:
       captureTranslate()
+    case .translateSelection:
+      translateSelection()
     case .captureSmartElement:
       SmartElementCaptureController.shared.startCapture()
     case .captureObjectCutout:
@@ -2808,6 +2810,52 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     runTextCapture(purpose: .translate)
   }
 
+  /// Selection Translate (⌥⇧D): reads the currently highlighted text in the frontmost app
+  /// (Accessibility first, non-destructive clipboard copy fallback) and opens the Bob translation card.
+  func translateSelection() {
+    let resolver = TranslationEngineResolver()
+    let routes = resolver.enabledSelections().map(resolver.resolve(_:))
+    if !routes.isEmpty,
+       routes.allSatisfy({ if case .unavailable = $0 { return true } else { return false } }),
+       case .unavailable(let reason) = routes[0] {
+      DiagnosticLogger.shared.log(.info, .ocr, "Selection translate unavailable", context: ["reason": "\(reason)"])
+      TranslationCardManager.shared.presentUnavailable(reason)
+      return
+    }
+    let frontmostAppName: String? = {
+      guard let app = NSWorkspace.shared.frontmostApplication,
+            app.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
+        return nil
+      }
+      return app.localizedName
+    }()
+    let pointer = NSEvent.mouseLocation
+    let anchor = CGRect(x: pointer.x, y: pointer.y, width: 1, height: 1)
+
+    Task { @MainActor in
+      guard let selectedText = await SelectionTextReader.readSelectedText() else {
+        AppToastManager.shared.show(
+          message: L10n.Translate.selectionTranslateNoText,
+          style: .warning,
+          duration: 2.5,
+          variant: .compact
+        )
+        return
+      }
+      DiagnosticLogger.shared.log(
+        .info,
+        .ocr,
+        "Selection translate triggered",
+        context: ["chars": "\(selectedText.count)", "app": frontmostAppName ?? "unknown"]
+      )
+      TranslationCardManager.shared.present(
+        sourceText: selectedText,
+        anchorRect: anchor,
+        sourceAppName: frontmostAppName
+      )
+    }
+  }
+
   private enum TextCapturePurpose: String {
     case copyText
     case translate
@@ -3311,7 +3359,11 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
       self.isOCRProcessing = true
       let clipboardChangeCount = NSPasteboard.general.changeCount
 
-      let translatesInPlace = purpose == .translate && !optionModifierHeld
+      let translatesInPlace = purpose == .translate
+        && TranslateCapturePolicy.resolve(
+          presentation: TranslateCapturePresentation.current(),
+          optionModifierHeld: optionModifierHeld
+        ) == .inPlaceImage
       let recognizingTranslateCardModel: TranslationCardModel? = purpose == .translate && !translatesInPlace
         ? TranslationCardManager.shared.presentRecognizing(
           anchorRect: selectedRect,
@@ -3433,6 +3485,13 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
               atSelection: true
             )
             return
+          }
+          if let cardModel = recognizingTranslateCardModel {
+            TranslationCardManager.shared.attachSourceImage(
+              NSImage(cgImage: image, size: selectedRect.size),
+              atSelection: true,
+              to: cardModel
+            )
           }
           let captureDurationMs = Self.elapsedMilliseconds(since: captureStartTime)
 

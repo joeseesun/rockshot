@@ -98,7 +98,7 @@ enum ClipFeedCategory: String, CaseIterable, Identifiable {
     var result: Set<ClipFeedCategory> = [.all]
     if item.isFavorite { result.insert(.favorites) }
     switch item {
-    case .capture(let r, _, _):
+    case .capture(let r, _, _, _):
       result.insert(.captures)
       if r.captureType == .video {
         result.insert(.video)
@@ -138,27 +138,27 @@ enum ClipFeedCategory: String, CaseIterable, Identifiable {
 
 enum ClipFeedItem: Identifiable, Equatable {
   case clip(ClipRecord)
-  /// 截图历史记录 + 已识别的文字（可能尚未识别）+ 是否已收藏。
-  case capture(CaptureHistoryRecord, recognizedText: String?, isFavorite: Bool = false)
+  /// 截图历史记录 + 已识别的文字（可能尚未识别）+ 是否已收藏 + 标签存储串。
+  case capture(CaptureHistoryRecord, recognizedText: String?, isFavorite: Bool = false, tagsStorage: String = "")
 
   var id: UUID {
     switch self {
     case .clip(let r): return r.id
-    case .capture(let r, _, _): return r.id
+    case .capture(let r, _, _, _): return r.id
     }
   }
 
   var date: Date {
     switch self {
     case .clip(let r): return r.createdAt
-    case .capture(let r, _, _): return r.capturedAt
+    case .capture(let r, _, _, _): return r.capturedAt
     }
   }
 
   var isFavorite: Bool {
     switch self {
     case .clip(let r): return r.isFavorite
-    case .capture(_, _, let isFavorite): return isFavorite
+    case .capture(_, _, let isFavorite, _): return isFavorite
     }
   }
 
@@ -170,19 +170,21 @@ enum ClipFeedItem: Identifiable, Equatable {
   var lastUsedAt: Date {
     switch self {
     case .clip(let r): return r.lastUsedAt
-    case .capture(let r, _, _): return r.capturedAt
+    case .capture(let r, _, _, _): return r.capturedAt
     }
   }
 
   var tags: [String] {
-    if case .clip(let r) = self { return r.tags }
-    return []
+    switch self {
+    case .clip(let r): return r.tags
+    case .capture(_, _, _, let tagsStorage): return ClipRecord.decodeTags(tagsStorage)
+    }
   }
 
   var title: String {
     switch self {
     case .clip(let r): return r.title
-    case .capture(let r, _, _): return r.fileName
+    case .capture(let r, _, _, _): return r.fileName
     }
   }
 
@@ -214,7 +216,7 @@ enum ClipFeedItem: Identifiable, Equatable {
       for url in r.fileURLs { names.insert(url.pathExtension.lowercased()) }
       if let family = fileFamily { names.formUnion(family.searchAliases) }
       return names
-    case .capture(let r, _, _):
+    case .capture(let r, _, _, _):
       var names: Set<String> = ["capture", "screenshot", r.captureType.rawValue]
       names.insert(URL(fileURLWithPath: r.filePath).pathExtension.lowercased())
       return names
@@ -224,7 +226,9 @@ enum ClipFeedItem: Identifiable, Equatable {
   var searchableText: String {
     switch self {
     case .clip(let r): return [r.title, r.searchableText, r.sourceAppName ?? ""].joined(separator: "\n")
-    case .capture(let r, let text, _): return [r.fileName, text ?? ""].joined(separator: "\n")
+    case .capture(let r, let text, _, let tagsStorage):
+      let tagText = ClipRecord.decodeTags(tagsStorage).joined(separator: " ")
+      return [r.fileName, text ?? "", tagText].joined(separator: "\n")
     }
   }
 }

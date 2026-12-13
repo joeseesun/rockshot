@@ -76,7 +76,7 @@ struct ClipDisplayMeta: Equatable {
     let staticCaption = isMedia ? ClipVisualStyle.imageCaption(of: item) : ""
 
     switch item {
-    case .capture(let record, _, _):
+    case .capture(let record, _, _, _):
       let title = record.fileName.isEmpty ? typeLabel : record.fileName
       return ClipDisplayMeta(
         singleLineTitle: title,
@@ -432,7 +432,8 @@ final class ClipFeedIndexCache {
     captureRecords: [CaptureHistoryRecord],
     includeCaptures: Bool,
     texts: [UUID: String],
-    favoriteCaptureIDs: Set<UUID>
+    favoriteCaptureIDs: Set<UUID>,
+    captureTags: [UUID: String]
   ) -> Bool {
     guard !current.isEmpty else { return false }
     let expectedTotal = clips.count + (includeCaptures ? captureRecords.count : 0)
@@ -463,7 +464,12 @@ final class ClipFeedIndexCache {
       byID[clip.id] = .clip(clip)
     }
     for cap in captureRecords where !cap.isDeleted {
-      byID[cap.id] = .capture(cap, recognizedText: texts[cap.id], isFavorite: favoriteCaptureIDs.contains(cap.id))
+      byID[cap.id] = .capture(
+        cap,
+        recognizedText: texts[cap.id],
+        isFavorite: favoriteCaptureIDs.contains(cap.id),
+        tagsStorage: captureTags[cap.id] ?? ""
+      )
     }
     guard byID.count == current.count else { return false }
 
@@ -493,7 +499,8 @@ final class ClipFeedIndexCache {
     captureRecords: [CaptureHistoryRecord],
     includeCaptures: Bool,
     texts: [UUID: String],
-    favoriteCaptureIDs: Set<UUID>
+    favoriteCaptureIDs: Set<UUID>,
+    captureTags: [UUID: String]
   ) -> [ClipFeedIndexedEntry] {
     var items: [ClipFeedItem] = []
     items.reserveCapacity(clips.count + (includeCaptures ? captureRecords.count : 0))
@@ -506,7 +513,8 @@ final class ClipFeedIndexCache {
         items.append(.capture(
           record,
           recognizedText: texts[record.id],
-          isFavorite: favoriteCaptureIDs.contains(record.id)
+          isFavorite: favoriteCaptureIDs.contains(record.id),
+          tagsStorage: captureTags[record.id] ?? ""
         ))
       }
     }
@@ -562,13 +570,13 @@ final class ClipFeedIndexCache {
         appKey: r.sourceAppBundleID ?? r.sourceAppName,
         fileSignature: r.filePaths
       )
-    case .capture(let r, let text, let fav):
+    case .capture(let r, let text, let fav, let tagsStorage):
       return EntrySignature(
         date: r.capturedAt,
         isFavorite: fav,
         useCount: 0,
         title: r.fileName,
-        tagsStorage: "",
+        tagsStorage: tagsStorage,
         plainTextLength: 0,
         ocrTextHash: text?.hashValue ?? 0,
         appKey: item.sourceAppBundleID,

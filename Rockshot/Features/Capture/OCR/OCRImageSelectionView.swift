@@ -55,7 +55,7 @@ struct OCRImageSelectionView: View {
         .buttonStyle(.plain)
         .font(.system(size: 11, weight: .medium).monospacedDigit())
         .frame(width: 42)
-        .help(L10n.Automations.canvasActualSize)
+        .tip(L10n.Automations.canvasActualSize)
       TranslationIconPillButton(systemName: "plus.magnifyingglass", size: 22, tipText: L10n.VideoEditorTimeline.zoomIn) {
         zoom = .manual(viewport.scale * 1.25)
       }

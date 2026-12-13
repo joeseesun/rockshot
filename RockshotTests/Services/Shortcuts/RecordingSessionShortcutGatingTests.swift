@@ -376,6 +376,7 @@ private extension KeyboardShortcutManager {
     case .shortcutList: setShortcutListShortcut(config)
     case .ocr: setOCRShortcut(config)
     case .translate: setTranslateShortcut(config)
+    case .translateSelection: setTranslateSelectionShortcut(config)
     case .smartElement: setSmartElementShortcut(config)
     case .objectCutout: setObjectCutoutShortcut(config)
     case .history: setHistoryShortcut(config)

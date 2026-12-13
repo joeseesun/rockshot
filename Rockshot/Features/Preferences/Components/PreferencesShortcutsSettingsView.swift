@@ -31,6 +31,7 @@ struct ShortcutsSettingsView: View {
   @State private var objectCutoutShortcut: ShortcutConfig?
   @State private var ocrShortcut: ShortcutConfig?
   @State private var translateShortcut: ShortcutConfig?
+  @State private var translateSelectionShortcut: ShortcutConfig?
   @State private var smartElementShortcut: ShortcutConfig?
   @State private var recordingShortcut: ShortcutConfig?
   @State private var pauseResumeRecordingShortcut: ShortcutConfig?
@@ -102,6 +103,7 @@ struct ShortcutsSettingsView: View {
     _objectCutoutShortcut = State(initialValue: KeyboardShortcutManager.shared.shortcut(for: .objectCutout))
     _ocrShortcut = State(initialValue: KeyboardShortcutManager.shared.shortcut(for: .ocr))
     _translateShortcut = State(initialValue: KeyboardShortcutManager.shared.shortcut(for: .translate))
+    _translateSelectionShortcut = State(initialValue: KeyboardShortcutManager.shared.shortcut(for: .translateSelection))
     _smartElementShortcut = State(initialValue: KeyboardShortcutManager.shared.shortcut(for: .smartElement))
     _recordingShortcut = State(initialValue: KeyboardShortcutManager.shared.shortcut(for: .recording))
     _pauseResumeRecordingShortcut = State(
@@ -473,6 +475,7 @@ struct ShortcutsSettingsView: View {
     case .objectCutout: return objectCutoutShortcut
     case .ocr: return ocrShortcut
     case .translate: return translateShortcut
+    case .translateSelection: return translateSelectionShortcut
     case .smartElement: return smartElementShortcut
     case .recording: return recordingShortcut
     case .pauseResumeRecording: return pauseResumeRecordingShortcut
@@ -506,6 +509,7 @@ struct ShortcutsSettingsView: View {
     case .objectCutout: objectCutoutShortcut = config
     case .ocr: ocrShortcut = config
     case .translate: translateShortcut = config
+    case .translateSelection: translateSelectionShortcut = config
     case .smartElement: smartElementShortcut = config
     case .recording: recordingShortcut = config
     case .pauseResumeRecording: pauseResumeRecordingShortcut = config
@@ -644,6 +648,17 @@ struct ShortcutsSettingsView: View {
       validationIssue: globalValidationIssues[.translate],
       onSwap: swapAction(for: .global(.translate)),
       onShortcutChanged: { handleGlobalShortcutChange($0, for: .translate) }
+    )
+
+    ShortcutRecorderView(
+      label: L10n.Translate.selectionTranslateTitle,
+      description: L10n.Translate.selectionTranslateShortcutSubtitle,
+      shortcut: $translateSelectionShortcut,
+      defaultShortcut: .defaultTranslateSelection,
+      isEnabled: globalEnabledBinding(for: .translateSelection),
+      validationIssue: globalValidationIssues[.translateSelection],
+      onSwap: swapAction(for: .global(.translateSelection)),
+      onShortcutChanged: { handleGlobalShortcutChange($0, for: .translateSelection) }
     )
 
     ShortcutRecorderView(
@@ -1061,11 +1076,12 @@ struct ShortcutsSettingsView: View {
     objectCutoutShortcut = nil
     ocrShortcut = .defaultOCR
     translateShortcut = .defaultTranslate
+    translateSelectionShortcut = .defaultTranslateSelection
     smartElementShortcut = nil
 
     let captureKinds: [GlobalShortcutKind] = [
       .fullscreen, .area, .repeatArea, .delayedCapture, .delayedFullscreen, .areaAnnotate, .capturePin, .activeWindow, .scrollingCapture, .objectCutout, .ocr,
-      .translate, .smartElement,
+      .translate, .translateSelection, .smartElement,
     ]
     for kind in captureKinds {
       globalShortcutEnabled[kind] = true
@@ -1536,6 +1552,9 @@ struct ShortcutsSettingsView: View {
       case .translate:
         translateShortcut = config
         manager.setTranslateShortcut(config)
+      case .translateSelection:
+        translateSelectionShortcut = config
+        manager.setTranslateSelectionShortcut(config)
       case .smartElement:
         smartElementShortcut = config
         manager.setSmartElementShortcut(config)

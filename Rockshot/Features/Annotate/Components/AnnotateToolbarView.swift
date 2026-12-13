@@ -256,10 +256,17 @@ private struct AnnotateToolbarContent: View, Equatable {
       }
       .buttonStyle(.liquidGlass(emphasis: .secondary, capsule: true))
 
+      Button(L10n.Common.copy) {
+        copyAndClose()
+      }
+      .buttonStyle(.liquidGlass(emphasis: .secondary, capsule: true))
+      .tip("\(L10n.AnnotateUI.copyToClipboard) (↩ / ⌘↩)")
+
       Button(L10n.Common.done) {
         done()
       }
       .buttonStyle(.liquidGlass(emphasis: .primary, capsule: true))
+      .tip("\(L10n.Common.done) (⌘S)")
     }
   }
 
@@ -308,6 +315,11 @@ private struct AnnotateToolbarContent: View, Equatable {
     } else {
       AnnotateExporter.saveAs(state: state, closeWindow: true)
     }
+  }
+
+  private func copyAndClose() {
+    guard let window = NSApp.keyWindow else { return }
+    NotificationCenter.default.post(name: .annotateCopyAndClose, object: window)
   }
 
   private func done() {

@@ -44,6 +44,58 @@ nonisolated extension L10n.Translate {
     localized(zhHans: "用文字翻译窗口打开…", zhHant: "用文字翻譯視窗打開…", en: "Open in Text Translator…")
   }
 
+  static var imageOverlayModeTip: String {
+    localized(zhHans: "切换为原图覆盖翻译", zhHant: "切換為原圖覆蓋翻譯", en: "Switch to In-Place Image Translation")
+  }
+
+  static var settingsPresentationTitle: String {
+    localized(zhHans: "默认展示样式", zhHant: "預設顯示樣式", en: "Default Style")
+  }
+
+  static var settingsPresentationSubtitle: String {
+    localized(
+      zhHans: "截图松手时按住 ⌥ 可单次临时切换另一种样式，窗口内也可随时互切。",
+      zhHant: "截圖放開時按住 ⌥ 可單次臨時切換另一種樣式，視窗內也可隨時互切。",
+      en: "Hold ⌥ on mouse-up to flip modes once, or switch anytime inside the window."
+    )
+  }
+
+  static var settingsPresentationTextCard: String {
+    localized(zhHans: "文字卡片", zhHant: "文字卡片", en: "Text Card")
+  }
+
+  static var settingsPresentationInPlaceImage: String {
+    localized(zhHans: "原图覆盖", zhHant: "原圖覆蓋", en: "In-Place Image")
+  }
+
+  static var selectionTranslateTitle: String {
+    localized(zhHans: "划词翻译", zhHant: "劃詞翻譯", en: "Translate Selection")
+  }
+
+  static var selectionTranslateShortcutSubtitle: String {
+    localized(
+      zhHans: "在任意应用中选中文字后按快捷键，原地弹出翻译卡片且不污染剪贴板。",
+      zhHant: "在任意應用中選中文字後按快捷鍵，原地彈出翻譯卡片且不污染剪貼簿。",
+      en: "Translate selected text in any app via hotkey without polluting the clipboard."
+    )
+  }
+
+  static var selectionTranslateNoText: String {
+    localized(
+      zhHans: "未检测到选中的文字，请先选中文本后再按划词翻译",
+      zhHant: "未偵測到選中的文字，請先選中文本後再按劃詞翻譯",
+      en: "No selected text found. Highlight text first, then trigger Translate Selection."
+    )
+  }
+
+  static var promptLeakRetryFailed: String {
+    localized(
+      zhHans: "自定义接口返回了提示词而非译文，请检查模型名称或尝试切换翻译服务。",
+      zhHant: "自訂介面回傳了提示詞而非譯文，請檢查模型名稱或嘗試切換翻譯服務。",
+      en: "Custom API echoed the translation instruction instead of translated text. Check the model configuration or switch engines."
+    )
+  }
+
   static var imageRetryMissing: String {
     localized(zhHans: "部分区域未翻译，点击重试", zhHant: "部分區域未翻譯，點擊重試", en: "Retry untranslated regions")
   }

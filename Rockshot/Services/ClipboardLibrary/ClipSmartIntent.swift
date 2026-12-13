@@ -110,7 +110,7 @@ nonisolated enum ClipSmartIntentEngine {
     switch item {
     case .clip(let record):
       rawText = record.plainText
-    case .capture(_, let recognizedText, _):
+    case .capture(_, let recognizedText, _, _):
       rawText = recognizedText
     }
 
@@ -292,7 +292,7 @@ nonisolated enum ClipSmartIntentEngine {
     switch item {
     case .clip(let record) where record.kind == .image:
       ocr = record.ocrText
-    case .capture(_, let recognizedText, _):
+    case .capture(_, let recognizedText, _, _):
       ocr = recognizedText
     default:
       return nil

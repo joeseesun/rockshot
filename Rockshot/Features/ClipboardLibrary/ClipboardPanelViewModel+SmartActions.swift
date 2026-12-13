@@ -98,7 +98,7 @@ extension ClipboardPanelViewModel {
     switch target {
     case .clip(let record):
       existingText = record.ocrText
-    case .capture(_, let recognizedText, _):
+    case .capture(_, let recognizedText, _, _):
       existingText = recognizedText
     }
     if let existingText, !existingText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -110,7 +110,7 @@ extension ClipboardPanelViewModel {
     Task { @MainActor in
       let cgImage: CGImage? = await Task.detached(priority: .userInitiated) {
         switch target {
-        case .capture(let record, _, _):
+        case .capture(let record, _, _, _):
           guard let source = CGImageSourceCreateWithURL(record.fileURL as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
             return nil
           }
@@ -146,7 +146,7 @@ extension ClipboardPanelViewModel {
       switch target {
       case .clip(let record):
         ClipLibraryStore.shared.setOCRText(recognized, for: record.id)
-      case .capture(let record, _, _):
+      case .capture(let record, _, _, _):
         ClipLibraryStore.shared.setCaptureText(recognized, for: record.id)
       }
       self.copySmartString(recognized, toastMessage: "已提取并复制图中文字（\(recognized.count) 字）", markItem: target)
@@ -181,14 +181,14 @@ extension ClipboardPanelViewModel {
     switch target {
     case .clip(let record):
       existingText = record.ocrText
-    case .capture(_, let recognizedText, _):
+    case .capture(_, let recognizedText, _, _):
       existingText = recognizedText
     }
     let payloads = ClipLibraryStore.shared.payloads
     Task { @MainActor in
       let cgImage: CGImage? = await Task.detached(priority: .userInitiated) {
         switch target {
-        case .capture(let record, _, _):
+        case .capture(let record, _, _, _):
           guard let source = CGImageSourceCreateWithURL(record.fileURL as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
             return nil
           }
@@ -225,7 +225,7 @@ extension ClipboardPanelViewModel {
   /// 物化单条图片/截图的本地文件 URL（供 Bento 拼图对比与长图切片共用）。
   func materializedImageURL(for item: ClipFeedItem) -> URL? {
     switch item {
-    case .capture(let record, _, _) where record.captureType != .video && record.fileExists:
+    case .capture(let record, _, _, _) where record.captureType != .video && record.fileExists:
       return record.fileURL
     case .clip(let record) where record.kind == .image:
       return store.payloads.materializeShareableImageURL(

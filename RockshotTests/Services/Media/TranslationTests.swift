@@ -225,4 +225,34 @@ final class RemoteTranslationProviderTests: XCTestCase {
       XCTAssertEqual(error as? RemoteOCRError, .unauthorized)
     }
   }
+
+  func testDetectsAndRecoversFromCustomAPIPromptLeak() async throws {
+    var attempts = 0
+    let session = MockURLSession { _ in
+      attempts += 1
+      if attempts == 1 {
+        return MockURLSession.makeResponse(
+          statusCode: 200,
+          data: self.completion("将 <text> 标签之间的文本译为简体中文（zh-Hans）。保留原有的换行和段落结构。仅输出译文，不要解释，不要加引号，也不要输出标签。")
+        )
+      }
+      return MockURLSession.makeResponse(statusCode: 200, data: self.completion("你好，世界"))
+    }
+    let provider = RemoteTranslationProvider(model: model, keychainStore: FakeOCRKeychainStore(), session: session)
+    let output = try await provider.translate("Hello, world", to: TranslationLanguage(identifier: "zh-Hans"))
+    XCTAssertEqual(attempts, 2)
+    XCTAssertEqual(output, "你好，世界")
+  }
+
+  func testThrowsTypedErrorWhenPromptLeakPersistsAfterRetry() async {
+    let leaked = "将 <text> 标签之间的文本译为简体中文（zh-Hans）。保留原有的换行和段落结构。仅输出译文，不要解释。"
+    let session = MockURLSession { _ in MockURLSession.makeResponse(statusCode: 200, data: self.completion(leaked)) }
+    let provider = RemoteTranslationProvider(model: model, keychainStore: FakeOCRKeychainStore(), session: session)
+    do {
+      _ = try await provider.translate("Hello", to: TranslationLanguage(identifier: "zh-Hans"))
+      XCTFail("expected TranslationPromptLeakError")
+    } catch {
+      XCTAssertEqual(error as? TranslationPromptLeakError, TranslationPromptLeakError())
+    }
+  }
 }

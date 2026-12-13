@@ -107,7 +107,7 @@ extension ClipFeedItem {
     case .clip(let r):
       guard let w = r.imageWidth, let h = r.imageHeight else { return nil }
       return (w, h)
-    case .capture(let r, _, _):
+    case .capture(let r, _, _, _):
       guard let w = r.width, let h = r.height else { return nil }
       return (w, h)
     }

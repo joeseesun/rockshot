@@ -240,7 +240,7 @@ nonisolated struct ClipSearchQuery: Equatable, Sendable {
       if r.kind.searchAliases.contains(type) { return true }
       guard !r.fileURLs.isEmpty || r.kind == .file else { return false }
       return item.typeNames.contains(type)
-    case .capture(let r, _, _):
+    case .capture(let r, _, _, _):
       if type == "capture" || type == "screenshot" || type == r.captureType.rawValue { return true }
       return URL(fileURLWithPath: r.filePath).pathExtension.lowercased() == type
     }
@@ -265,7 +265,7 @@ nonisolated struct ClipSearchQuery: Equatable, Sendable {
       if check(r.sourceAppName) { return (true, anyFoldable) }
       if check(r.tagsStorage) { return (true, anyFoldable) }
       return (false, anyFoldable)
-    case .capture(let r, let text, _):
+    case .capture(let r, let text, _, _):
       if check(r.fileName) { return (true, anyFoldable) }
       if check(text) { return (true, anyFoldable) }
       return (false, anyFoldable)

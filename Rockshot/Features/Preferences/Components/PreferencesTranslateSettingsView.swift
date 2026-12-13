@@ -27,11 +27,14 @@ struct TranslateSettingsContentView: View {
   private var secondaryLanguage = TranslationLanguage.defaultSecondaryIdentifier
   @AppStorage(PreferencesKeys.translateTargetLanguage)
   private var targetLanguage = ""
+  @AppStorage(PreferencesKeys.translateCapturePresentation)
+  private var capturePresentationRaw = TranslateCapturePresentation.defaultValue.rawValue
 
   @ObservedObject private var store = CustomOCRModelStore.shared
   @ObservedObject private var detector = AnnotateAgentCLIDetector.shared
 
   @State private var translateShortcutDisplay: String?
+  @State private var translateSelectionShortcutDisplay: String?
   @State private var enabledSelections: [TranslationEngineSelection] = [.freeGoogle]
   @State private var isParallelModeEnabled = false
   @State private var configuringCLI: AnnotateAgentCLIKind?
@@ -124,6 +127,42 @@ struct TranslateSettingsContentView: View {
           }
           .controlSize(.small)
         }
+      }
+
+      SettingRow(
+        title: L10n.Translate.selectionTranslateTitle,
+        description: L10n.Translate.selectionTranslateShortcutSubtitle,
+        descriptionStyle: .subtitle
+      ) {
+        HStack(spacing: 8) {
+          Text(translateSelectionShortcutDisplay ?? L10n.Translate.settingsShortcutDisabledBadge)
+            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+            .foregroundStyle(translateSelectionShortcutDisplay == nil ? .secondary : .primary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color.primary.opacity(0.07), in: Capsule(style: .continuous))
+
+          Button(L10n.Translate.settingsCompactModifyButton) {
+            PreferencesNavigationState.shared.reveal(tab: .shortcuts)
+          }
+          .controlSize(.small)
+        }
+      }
+
+      SettingRow(
+        title: L10n.Translate.settingsPresentationTitle,
+        description: L10n.Translate.settingsPresentationSubtitle,
+        descriptionStyle: .subtitle
+      ) {
+        Picker("", selection: $capturePresentationRaw) {
+          Text(L10n.Translate.settingsPresentationTextCard)
+            .tag(TranslateCapturePresentation.textCard.rawValue)
+          Text(L10n.Translate.settingsPresentationInPlaceImage)
+            .tag(TranslateCapturePresentation.inPlaceImage.rawValue)
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .fixedSize()
       }
 
       SettingRow(
@@ -456,6 +495,12 @@ struct TranslateSettingsContentView: View {
       translateShortcutDisplay = config.displayString
     } else {
       translateShortcutDisplay = nil
+    }
+    if KeyboardShortcutManager.shared.isShortcutEnabled(for: .translateSelection),
+       let config = KeyboardShortcutManager.shared.shortcut(for: .translateSelection) {
+      translateSelectionShortcutDisplay = config.displayString
+    } else {
+      translateSelectionShortcutDisplay = nil
     }
   }
 

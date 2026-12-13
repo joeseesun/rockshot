@@ -91,6 +91,7 @@ enum RockshotConfigurationDefaultDocument {
     writer.value("target_language", "")
     writer.value("selected_engine", TranslationEngineSelection.freeGoogle.persistedValue)
     writer.stringArray("enabled_engines", [TranslationEngineSelection.freeGoogle.persistedValue])
+    writer.value("presentation", TranslateCapturePresentation.defaultValue.rawValue)
 
     writer.section("capture.object_cutout")
     writer.value("auto_crop", true)

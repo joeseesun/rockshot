@@ -31,6 +31,7 @@ extension GlobalShortcutKind {
     case .objectCutout: L10n.PreferencesShortcuts.captureCutoutDescription
     case .ocr: L10n.PreferencesShortcuts.captureTextDescription
     case .translate: L10n.Translate.shortcutDescription
+    case .translateSelection: L10n.Translate.selectionTranslateShortcutSubtitle
     case .smartElement: L10n.PreferencesShortcuts.smartElementCaptureDescription
     case .recording: L10n.PreferencesShortcuts.recordVideoDescription
     case .pauseResumeRecording: L10n.PreferencesShortcuts.pauseResumeRecordingDescription

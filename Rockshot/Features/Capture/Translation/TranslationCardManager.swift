@@ -27,6 +27,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   private var window: TranslationCardWindow?
   private(set) var model: TranslationCardModel?
   private var screenshot: ScreenshotTranslationModel?
+  private var sourceImageForTextCard: (image: NSImage, atSelection: Bool)?
   private var isPinned: Bool { screenshot?.isPinned ?? model?.isPinned ?? false }
   private var anchorRect: CGRect = .zero
   private var preferredTopLeft: CGPoint?
@@ -89,7 +90,11 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
       onOpenSettings: { [weak self] in self?.openSettings() },
       onTextMode: { [weak self, weak session] in
         guard let self, let session, screenshot === session, !session.sourceText.isEmpty else { return }
+        let retainedImage = session.original
         present(sourceText: session.sourceText, anchorRect: anchorRect, sourceAppName: session.sourceAppName)
+        if let activeModel = self.model {
+          attachSourceImage(retainedImage, atSelection: atSelection, to: activeModel)
+        }
       },
       onCopyImage: { [weak self] in self?.copyTranslationAndClose() }
     )
@@ -119,6 +124,19 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     )
     show(model: newModel, anchorRect: anchorRect)
     return newModel
+  }
+
+  func attachSourceImage(_ image: NSImage, atSelection: Bool, to targetModel: TranslationCardModel) {
+    guard model === targetModel else { return }
+    sourceImageForTextCard = (image, atSelection)
+    targetModel.canSwitchToImageMode = true
+  }
+
+  private func switchToImageMode() {
+    guard let source = sourceImageForTextCard else { return }
+    let appName = model?.sourceAppName
+    let anchor = anchorRect
+    presentImage(source.image, anchorRect: anchor, sourceAppName: appName, atSelection: source.atSelection)
   }
 
   func completeRecognition(for targetModel: TranslationCardModel, text: String) {
@@ -335,6 +353,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
       onClose: { [weak self] in self?.dismiss() },
       onTogglePin: { [weak self] in self?.togglePin() },
       onResnip: { [weak self] in self?.triggerResnip() },
+      onImageMode: { [weak self] in self?.switchToImageMode() },
       onCopyAndClose: { [weak self] in self?.copyTranslationAndClose() },
       onOpenSettings: { [weak self] in self?.openSettings() },
       onHeightChange: { [weak self, weak model] height in
@@ -346,6 +365,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
 
   private func closeWithoutRestoringFocus() {
     removeOutsideClickMonitors()
+    sourceImageForTextCard = nil
     guard let window else { return }
     CaptureChromeWindowRegistry.shared.unregister(window)
     window.delegate = nil

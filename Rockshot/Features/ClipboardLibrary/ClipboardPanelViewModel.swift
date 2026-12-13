@@ -177,12 +177,15 @@ final class ClipboardPanelViewModel: ObservableObject {
 
   private func bind() {
     Publishers.CombineLatest4(store.$records, captures.$records, store.$captureTexts, store.$favoriteCaptureIDs)
-      .sink { [weak self] clips, captureRecords, texts, favoriteCaptureIDs in
+      .combineLatest(store.$captureTags)
+      .sink { [weak self] combined, captureTags in
+        let (clips, captureRecords, texts, favoriteCaptureIDs) = combined
         self?.rebuildFeed(
           clips: clips,
           captureRecords: captureRecords,
           texts: texts,
-          favoriteCaptureIDs: favoriteCaptureIDs
+          favoriteCaptureIDs: favoriteCaptureIDs,
+          captureTags: captureTags
         )
       }
       .store(in: &cancellables)
@@ -198,7 +201,8 @@ final class ClipboardPanelViewModel: ObservableObject {
             clips: self.store.records,
             captureRecords: self.captures.records,
             texts: self.store.captureTexts,
-            favoriteCaptureIDs: self.store.favoriteCaptureIDs
+            favoriteCaptureIDs: self.store.favoriteCaptureIDs,
+            captureTags: self.store.captureTags
           )
         }
       }
@@ -277,7 +281,8 @@ final class ClipboardPanelViewModel: ObservableObject {
       clips: store.records,
       captureRecords: captures.records,
       texts: store.captureTexts,
-      favoriteCaptureIDs: store.favoriteCaptureIDs
+      favoriteCaptureIDs: store.favoriteCaptureIDs,
+      captureTags: store.captureTags
     )
   }
 
@@ -285,7 +290,8 @@ final class ClipboardPanelViewModel: ObservableObject {
     clips: [ClipRecord],
     captureRecords: [CaptureHistoryRecord],
     texts: [UUID: String],
-    favoriteCaptureIDs: Set<UUID>
+    favoriteCaptureIDs: Set<UUID>,
+    captureTags: [UUID: String]
   ) {
     let includeCaptures = ClipboardLibraryPreferences.includeCaptures()
     if indexCache.tryUpdateInPlaceIfOrderAndIndexUnchanged(
@@ -294,7 +300,8 @@ final class ClipboardPanelViewModel: ObservableObject {
       captureRecords: captureRecords,
       includeCaptures: includeCaptures,
       texts: texts,
-      favoriteCaptureIDs: favoriteCaptureIDs
+      favoriteCaptureIDs: favoriteCaptureIDs,
+      captureTags: captureTags
     ) {
       refreshVisibleItemsInPlace()
       return
@@ -305,7 +312,8 @@ final class ClipboardPanelViewModel: ObservableObject {
       captureRecords: captureRecords,
       includeCaptures: includeCaptures,
       texts: texts,
-      favoriteCaptureIDs: favoriteCaptureIDs
+      favoriteCaptureIDs: favoriteCaptureIDs,
+      captureTags: captureTags
     )
 
     var counts: [ClipFeedCategory: Int] = [:]
@@ -693,7 +701,7 @@ final class ClipboardPanelViewModel: ObservableObject {
       switch item {
       case .clip(let record):
         store.toggleFavorite(id: record.id)
-      case .capture(let record, _, _):
+      case .capture(let record, _, _, _):
         store.setCaptureFavorite(targetState, id: record.id)
       }
     }
@@ -747,14 +755,18 @@ final class ClipboardPanelViewModel: ObservableObject {
     switch target {
     case .clip(let record):
       store.toggleFavorite(id: record.id)
-    case .capture(let record, _, _):
+    case .capture(let record, _, _, _):
       store.toggleCaptureFavorite(id: record.id)
     }
   }
 
   func setTags(_ tags: [String], for item: ClipFeedItem) {
-    guard case .clip(let record) = item else { return }
-    store.setTags(tags, for: record.id)
+    switch item {
+    case .clip(let record):
+      store.setTags(tags, for: record.id)
+    case .capture(let record, _, _, _):
+      store.setCaptureTags(tags, for: record.id)
+    }
   }
 
   /// 删除请求。不给条目时删多选，没有多选删焦点。一条直接删，多条先确认。
@@ -793,7 +805,7 @@ final class ClipboardPanelViewModel: ObservableObject {
     for item in targets {
       switch item {
       case .clip(let record): clipIDs.append(record.id)
-      case .capture(let record, _, _): captureIDs.append(record.id)
+      case .capture(let record, _, _, _): captureIDs.append(record.id)
       }
     }
     if !clipIDs.isEmpty { store.delete(ids: clipIDs) }
@@ -817,7 +829,7 @@ final class ClipboardPanelViewModel: ObservableObject {
 
   func openInEditor(_ item: ClipFeedItem) {
     switch item {
-    case .capture(let record, _, _):
+    case .capture(let record, _, _, _):
       closeRequests.send()
       HistoryWindowController.shared.openItem(record)
     case .clip(let record) where record.kind == .image:

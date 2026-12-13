@@ -65,6 +65,8 @@ final class ClipLibraryStore: ObservableObject {
   @Published private(set) var captureTexts: [UUID: String] = [:]
   /// 已收藏的截图 id 集合。
   @Published private(set) var favoriteCaptureIDs: Set<UUID> = []
+  /// 截图 id → 规范化标签存储串（与 ClipRecord.tagsStorage 同构）。
+  @Published private(set) var captureTags: [UUID: String] = [:]
 
   let payloads: ClipPayloadStore
   private let inFlightIngests = InFlightClipIngestRegistry()
@@ -95,7 +97,7 @@ final class ClipLibraryStore: ObservableObject {
 
   private static func readFullSnapshot(
     from dbPool: DatabasePool
-  ) throws -> ([ClipRecord], [UUID: String], Set<UUID>) {
+  ) throws -> ([ClipRecord], [UUID: String], Set<UUID>, [UUID: String]) {
     try dbPool.read { db in
       let fetchedRecords = try ClipRecord.order(Column("createdAt").desc).fetchAll(db)
       var textMap: [UUID: String] = [:]
@@ -106,7 +108,15 @@ final class ClipLibraryStore: ObservableObject {
       for row in try Row.fetchAll(db, sql: "SELECT captureID FROM captureFavorite") {
         if let id: UUID = row["captureID"] { favIDs.insert(id) }
       }
-      return (fetchedRecords, textMap, favIDs)
+      var tagMap: [UUID: String] = [:]
+      if try db.tableExists("captureTag") {
+        for row in try Row.fetchAll(db, sql: "SELECT captureID, tagsStorage FROM captureTag") {
+          if let id: UUID = row["captureID"], let storage: String = row["tagsStorage"], !storage.isEmpty {
+            tagMap[id] = storage
+          }
+        }
+      }
+      return (fetchedRecords, textMap, favIDs, tagMap)
     }
   }
 
@@ -117,6 +127,7 @@ final class ClipLibraryStore: ObservableObject {
       records = snapshot.0
       captureTexts = snapshot.1
       favoriteCaptureIDs = snapshot.2
+      captureTags = snapshot.3
       syncedWriterChangesCount = currentWriterChangesCount()
       compactSemanticTextDuplicates()
     } catch {
@@ -211,6 +222,7 @@ final class ClipLibraryStore: ObservableObject {
       if snapshot.0 != records { records = snapshot.0 }
       if snapshot.1 != captureTexts { captureTexts = snapshot.1 }
       if snapshot.2 != favoriteCaptureIDs { favoriteCaptureIDs = snapshot.2 }
+      if snapshot.3 != captureTags { captureTags = snapshot.3 }
     } catch {
       logger.error("Clip state refresh failed: \(error.localizedDescription)")
     }
@@ -504,6 +516,37 @@ final class ClipLibraryStore: ObservableObject {
     update(id: id) { $0.tagsStorage = ClipRecord.encodeTags(tags) }
   }
 
+  func setCaptureTags(_ tags: [String], for id: UUID, now: Date = Date()) {
+    guard let dbPool else { return }
+    let encoded = ClipRecord.encodeTags(tags)
+    do {
+      var writerChanges = 0
+      try dbPool.write { db in
+        if encoded.isEmpty {
+          try db.execute(
+            sql: "DELETE FROM captureTag WHERE captureID = ?",
+            arguments: [id]
+          )
+        } else {
+          try db.execute(
+            sql: "INSERT OR REPLACE INTO captureTag (captureID, tagsStorage, updatedAt) VALUES (?, ?, ?)",
+            arguments: [id, encoded, now]
+          )
+        }
+        writerChanges = db.totalChangesCount
+      }
+      syncedWriterChangesCount = writerChanges
+      if encoded.isEmpty {
+        captureTags.removeValue(forKey: id)
+      } else {
+        captureTags[id] = encoded
+      }
+    } catch {
+      logger.error("Capture tags update failed: \(error.localizedDescription)")
+      DiagnosticLogger.shared.logError(.clipboard, error, "Capture tags update failed")
+    }
+  }
+
   func setOCRText(_ text: String, for id: UUID) {
     update(id: id) { $0.ocrText = text }
   }
@@ -765,15 +808,31 @@ final class ClipLibraryStore: ObservableObject {
           DELETE FROM captureFavorite
           WHERE captureID NOT IN (SELECT id FROM captureHistoryRecord)
           """)
+        if try db.tableExists("captureTag") {
+          try db.execute(sql: """
+            DELETE FROM captureTag
+            WHERE captureID NOT IN (SELECT id FROM captureHistoryRecord)
+            """)
+        }
         writerChanges = db.totalChangesCount
       }
-      favoriteCaptureIDs = try dbPool.read { db in
+      let (reloadedFavs, reloadedTags) = try dbPool.read { db -> (Set<UUID>, [UUID: String]) in
         var ids: Set<UUID> = []
         for row in try Row.fetchAll(db, sql: "SELECT captureID FROM captureFavorite") {
           if let id: UUID = row["captureID"] { ids.insert(id) }
         }
-        return ids
+        var tags: [UUID: String] = [:]
+        if try db.tableExists("captureTag") {
+          for row in try Row.fetchAll(db, sql: "SELECT captureID, tagsStorage FROM captureTag") {
+            if let id: UUID = row["captureID"], let storage: String = row["tagsStorage"], !storage.isEmpty {
+              tags[id] = storage
+            }
+          }
+        }
+        return (ids, tags)
       }
+      favoriteCaptureIDs = reloadedFavs
+      captureTags = reloadedTags
       syncedWriterChangesCount = writerChanges
       // Passive WAL checkpoint keeps rockshot.db-wal compact without blocking readers.
       _ = try? dbPool.writeWithoutTransaction { db in

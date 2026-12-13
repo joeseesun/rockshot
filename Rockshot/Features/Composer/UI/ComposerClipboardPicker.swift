@@ -71,7 +71,7 @@ enum ComposerClipboardImageSource {
       items = items.filter { item in
         if item.title.lowercased().contains(trimmedQuery) { return true }
         if let app = item.sourceAppName?.lowercased(), app.contains(trimmedQuery) { return true }
-        if case .capture(_, let text, _) = item, let text, text.lowercased().contains(trimmedQuery) {
+        if case .capture(_, let text, _, _) = item, let text, text.lowercased().contains(trimmedQuery) {
           return true
         }
         if case .clip(let record) = item, let ocr = record.ocrText, ocr.lowercased().contains(trimmedQuery) {
@@ -96,7 +96,7 @@ enum ComposerClipboardImageSource {
   /// 将剪贴板或截图条目物化为可供 Composer 加载的本地文件 URL。
   static func materializeURL(for item: ClipFeedItem) -> URL? {
     switch item {
-    case .capture(let record, _, _) where record.captureType != .video && record.fileExists:
+    case .capture(let record, _, _, _) where record.captureType != .video && record.fileExists:
       return record.fileURL
     case .clip(let record) where record.kind == .image:
       return ClipLibraryStore.shared.payloads.materializeEditorImageURL(
@@ -112,7 +112,7 @@ enum ComposerClipboardImageSource {
     let dims: (Int?, Int?)
     switch item {
     case .clip(let r): dims = (r.imageWidth, r.imageHeight)
-    case .capture(let r, _, _): dims = (r.width, r.height)
+    case .capture(let r, _, _, _): dims = (r.width, r.height)
     }
     guard let w = dims.0, let h = dims.1, w > 0, h > 0 else { return false }
     return Double(h) / Double(w) >= 1.75

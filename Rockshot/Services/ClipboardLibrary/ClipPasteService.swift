@@ -45,7 +45,7 @@ enum ClipPasteService {
         return true
       }
       return false
-    case .capture(let record, _, _):
+    case .capture(let record, _, _, _):
       guard record.fileExists else { return false }
       switch record.captureType {
       case .screenshot:
@@ -77,7 +77,7 @@ enum ClipPasteService {
     switch item {
     case .clip(let record):
       return record.plainText ?? record.ocrText ?? record.filePaths
-    case .capture(_, let text, _):
+    case .capture(_, let text, _, _):
       return text
     }
   }

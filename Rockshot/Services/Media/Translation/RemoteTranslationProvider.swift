@@ -11,6 +11,10 @@
 
 import Foundation
 
+struct TranslationPromptLeakError: LocalizedError, Equatable {
+  var errorDescription: String? { L10n.Translate.promptLeakRetryFailed }
+}
+
 struct TranslationPromptCompleter {
   let complete: @MainActor (String) async throws -> String
   private let completeWithSystem: (@MainActor (_ system: String, _ user: String, _ fallbackPrompt: String) async throws -> String)?
@@ -124,11 +128,51 @@ struct RemoteTranslationProvider {
       user: text,
       fallbackPrompt: Self.singleMessageFallbackPrompt(text: text, target: target, sourceAppName: sourceAppName)
     )
-    let translated = Self.stripWrapperTags(from: content)
+    var translated = Self.stripWrapperTags(from: content)
+    if Self.isPromptLeak(translated, sourceText: text) {
+      let retried = try await completer.complete(Self.minimalDirectPrompt(text: text, target: target))
+      translated = Self.stripWrapperTags(from: retried)
+      if Self.isPromptLeak(translated, sourceText: text) {
+        throw TranslationPromptLeakError()
+      }
+    }
     guard !translated.isEmpty else {
       throw RemoteOCRError.invalidResponse
     }
     return translated
+  }
+
+  static func minimalDirectPrompt(text: String, target: TranslationLanguage) -> String {
+    "Translate into \(target.englishName) (\(target.identifier)):\n\n\(text)"
+  }
+
+  /// Detects when a custom API endpoint echoes or translates our instruction prompt
+  /// instead of translating `sourceText` (e.g., models/proxies that concatenate or translate
+  /// the `system` message or choke on `<text>` delimiter tags).
+  static func isPromptLeak(_ output: String, sourceText: String) -> Bool {
+    let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return false }
+    let lowerOut = trimmed.lowercased()
+    let lowerSource = sourceText.lowercased()
+
+    if (lowerOut.contains("<text>") || lowerOut.contains("</text>")),
+       !lowerSource.contains("<text>"), !lowerSource.contains("</text>") {
+      return true
+    }
+
+    let fingerprints = [
+      "between <text> tags",
+      "output only the translation, with no explanation",
+      "keep the original line breaks and paragraph structure",
+      "标签之间的文本译为",
+      "保留原有的换行和段落结构",
+      "仅输出译文，不要解释",
+      "僅輸出譯文，不要解釋",
+    ]
+    for marker in fingerprints where lowerOut.contains(marker) && !lowerSource.contains(marker) {
+      return true
+    }
+    return false
   }
 
   static func systemInstruction(target: TranslationLanguage, sourceAppName: String? = nil) -> String {

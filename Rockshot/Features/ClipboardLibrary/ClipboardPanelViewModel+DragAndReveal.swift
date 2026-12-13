@@ -19,7 +19,7 @@ import UniformTypeIdentifiers
 extension ClipboardPanelViewModel {
   func resolvableFileURLs(for item: ClipFeedItem) -> [URL] {
     switch item {
-    case .capture(let record, _, _):
+    case .capture(let record, _, _, _):
       return record.fileExists ? [record.fileURL] : []
     case .clip(let record):
       switch record.kind {
@@ -78,7 +78,7 @@ extension ClipboardPanelViewModel {
 
   func canRevealInFinder(_ item: ClipFeedItem) -> Bool {
     switch item {
-    case .capture(let record, _, _):
+    case .capture(let record, _, _, _):
       return record.fileExists
     case .clip(let record):
       if record.kind == .image { return true }

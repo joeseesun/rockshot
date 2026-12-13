@@ -17,6 +17,7 @@ struct TranslationCardView: View {
   let onClose: () -> Void
   let onTogglePin: () -> Void
   let onResnip: () -> Void
+  var onImageMode: (() -> Void)?
   let onCopyAndClose: () -> Void
   let onOpenSettings: () -> Void
   let onHeightChange: (CGFloat) -> Void
@@ -35,6 +36,7 @@ struct TranslationCardView: View {
         model: model,
         onTogglePin: onTogglePin,
         onResnip: onResnip,
+        onImageMode: onImageMode,
         onOpenSettings: onOpenSettings,
         onClose: onClose
       )

@@ -26,7 +26,7 @@ enum ClipVisualStyle {
     switch item {
     case .clip(let r) where r.kind == .file: return primaryCategory(of: item).systemIconName
     case .clip(let r): return r.kind.systemIconName
-    case .capture(let r, _, _): return r.captureType == .screenshot ? "camera.viewfinder" : r.captureType.systemIconName
+    case .capture(let r, _, _, _): return r.captureType == .screenshot ? "camera.viewfinder" : r.captureType.systemIconName
     }
   }
 
@@ -133,7 +133,7 @@ enum ClipVisualStyle {
     let size: (Int?, Int?)
     switch item {
     case .clip(let r): size = (r.imageWidth, r.imageHeight)
-    case .capture(let r, _, _): size = (r.width, r.height)
+    case .capture(let r, _, _, _): size = (r.width, r.height)
     }
     guard let w = size.0, let h = size.1 else { return nil }
     return "\(w) × \(h)"
@@ -155,7 +155,7 @@ enum ClipVisualStyle {
     let bytes: Int64
     switch item {
     case .clip(let r): bytes = r.byteSize
-    case .capture(let r, _, _): bytes = r.fileSize
+    case .capture(let r, _, _, _): bytes = r.fileSize
     }
     let byteLabel = bytes > 0 ? byteFormatter.string(fromByteCount: bytes) : nil
     return [pixelSize(of: item), byteLabel].compactMap { $0 }.joined(separator: " · ")
@@ -164,13 +164,13 @@ enum ClipVisualStyle {
   static func isImage(_ item: ClipFeedItem) -> Bool {
     switch item {
     case .clip(let r): return r.kind == .image
-    case .capture(let r, _, _): return r.captureType != .video
+    case .capture(let r, _, _, _): return r.captureType != .video
     }
   }
 
   static func videoURL(of item: ClipFeedItem) -> URL? {
     switch item {
-    case .capture(let r, _, _):
+    case .capture(let r, _, _, _):
       return (r.captureType == .video && r.fileExists) ? r.fileURL : nil
     case .clip(let r):
       guard r.kind == .file, item.fileFamily == .video else { return nil }
@@ -207,7 +207,7 @@ enum ClipVisualStyle {
       case .clip(let r):
         bytes = r.byteSize
         explicitDuration = ClipThumbnailCache.shared.videoDuration(for: item)
-      case .capture(let r, _, _):
+      case .capture(let r, _, _, _):
         bytes = r.fileSize
         explicitDuration = r.duration ?? ClipThumbnailCache.shared.videoDuration(for: item)
       }
@@ -364,7 +364,7 @@ final class ClipThumbnailCache {
   }
 
   func videoDuration(for item: ClipFeedItem) -> TimeInterval? {
-    if case .capture(let r, _, _) = item, let d = r.duration, d > 0 {
+    if case .capture(let r, _, _, _) = item, let d = r.duration, d > 0 {
       return d
     }
     return videoDurations[item.id]
@@ -391,7 +391,7 @@ final class ClipThumbnailCache {
     switch item {
     case .clip(let r):
       url = ClipLibraryStore.shared.payloads.thumbnailURL(for: r.id)
-    case .capture(let r, _, _):
+    case .capture(let r, _, _, _):
       // 仅同步读取已生成的轻量缩略图；未生成时走异步 HistoryThumbnailGenerator，绝不在主线程同步解码 5K 原图。
       url = r.thumbnailURL
     }
@@ -439,7 +439,7 @@ final class ClipThumbnailCache {
         resolvedImage = pair.0
         prebuiltBackdrop = pair.1
       }
-    case .capture(let record, _, _):
+    case .capture(let record, _, _, _):
       if record.captureType == .video, record.duration == nil, record.fileExists {
         let meta = await Self.extractVideoPosterAndMeta(url: record.fileURL, generatePoster: false)
         if let dur = meta.duration, dur > 0 { videoDurations[item.id] = dur }

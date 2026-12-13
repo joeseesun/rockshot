@@ -133,7 +133,7 @@ struct ClipItemContextMenu: View {
             }
           }
         }
-        if case .capture(let record, _, _) = item, record.fileExists {
+        if case .capture(let record, _, _, _) = item, record.fileExists {
           sub.addItem(.separator())
           addSubItem(to: sub, "复制 Agent 读图路径 (@path)") {
             AISendService.copyAgentCLIReference(for: record.fileURL)
@@ -177,9 +177,9 @@ struct ClipItemContextMenu: View {
     addItem(item.isFavorite ? L10n.ClipboardLibrary.unfavorite : L10n.ClipboardLibrary.favorite) {
       viewModel.toggleFavorite(item)
     }
+    addItem(L10n.ClipboardLibrary.editTags, symbol: "tag") { viewModel.tagEditorItem = item }
 
     if case .clip(let record) = item {
-      addItem(L10n.ClipboardLibrary.editTags) { viewModel.tagEditorItem = item }
       if record.kind == .image || ClipVisualStyle.isVideo(item) {
         addItem(L10n.ClipboardLibrary.openInEditor) { viewModel.openInEditor(item) }
       }
@@ -297,7 +297,7 @@ struct ClipItemContextMenu: View {
             }
           }
         }
-        if case .capture(let record, _, _) = item, record.fileExists {
+        if case .capture(let record, _, _, _) = item, record.fileExists {
           Divider()
           Button("复制 Agent 读图路径 (@path)") {
             AISendService.copyAgentCLIReference(for: record.fileURL)
@@ -338,8 +338,8 @@ struct ClipItemContextMenu: View {
     Button(item.isFavorite ? L10n.ClipboardLibrary.unfavorite : L10n.ClipboardLibrary.favorite) {
       viewModel.toggleFavorite(item)
     }
+    Button(L10n.ClipboardLibrary.editTags) { viewModel.tagEditorItem = item }
     if case .clip(let record) = item {
-      Button(L10n.ClipboardLibrary.editTags) { viewModel.tagEditorItem = item }
       if record.kind == .image || ClipVisualStyle.isVideo(item) {
         Button(L10n.ClipboardLibrary.openInEditor) { viewModel.openInEditor(item) }
       }

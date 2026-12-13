@@ -66,7 +66,7 @@ private final class ClipInspectorEnrichmentLoader: ObservableObject {
     let insight = ClipSmartIntentEngine.analyze(item)
     let rawOCR: String? = switch item {
     case .clip(let r): r.ocrText
-    case .capture(_, let text, _): text
+    case .capture(_, let text, _, _): text
     }
     let trimmed = rawOCR?.trimmingCharacters(in: .whitespacesAndNewlines)
     let snippet = (trimmed?.isEmpty == false) ? String(trimmed!.prefix(240)) : nil
@@ -75,7 +75,7 @@ private final class ClipInspectorEnrichmentLoader: ObservableObject {
   }
   private static func decodeHiResImage(for item: ClipFeedItem, payloads: ClipPayloadStore) async -> NSImage? {
     switch item {
-    case .capture(let record, _, _):
+    case .capture(let record, _, _, _):
       let url = record.fileURL
       return await Task.detached(priority: .utility) { ClipThumbnailCache.decodeImage(at: url, maxPixelSize: 960) }.value
     case .clip(let record) where record.kind == .image:
@@ -363,10 +363,33 @@ struct ClipInspectorPaneView: View {
         }
       }
       .frame(height: CGFloat(rows.count) * 25)
-      if !item.tags.isEmpty {
-        hairline(0.06)
-        HStack { Text("标签").font(.system(size: 11.5)).foregroundStyle(.secondary); Spacer(minLength: 6); ClipTagChips(tags: item.tags, limit: 4) }.frame(minHeight: 24)
+      hairline(0.06)
+      HStack(spacing: 6) {
+        Text("标签").font(.system(size: 11.5)).foregroundStyle(.secondary)
+        Spacer(minLength: 6)
+        if !item.tags.isEmpty {
+          ClipTagChips(tags: item.tags, limit: 4)
+        }
+        Button {
+          viewModel.tagEditorItem = item
+        } label: {
+          HStack(spacing: 3) {
+            Image(systemName: "tag")
+              .font(.system(size: 9.5, weight: .semibold))
+            if item.tags.isEmpty {
+              Text(L10n.ClipboardLibrary.editTags)
+                .font(.system(size: 10.5, weight: .medium))
+            }
+          }
+          .foregroundStyle(.secondary)
+          .padding(.horizontal, 6)
+          .frame(height: 20)
+          .background(Capsule(style: .continuous).fill(Color.primary.opacity(0.06)))
+        }
+        .buttonStyle(.plain)
+        .tip(L10n.ClipboardLibrary.editTags)
       }
+      .frame(minHeight: 24)
     }
   }
 
@@ -380,7 +403,7 @@ struct ClipInspectorPaneView: View {
   private var specSummaryText: String {
     if meta.isVisualMedia { return !meta.staticMediaCaption.isEmpty ? meta.staticMediaCaption : meta.typeTitle }
     switch item {
-    case .capture(let record, _, _): return record.formattedFileSize
+    case .capture(let record, _, _, _): return record.formattedFileSize
     case .clip(let record):
       if record.kind == .file { return "\(max(1, record.fileURLs.count)) 个文件" }
       if let text = record.plainText, text.utf8.count <= 16_384 { return L10n.ClipboardLibrary.charCount(text.count) }

@@ -102,6 +102,12 @@ struct ShortcutConfig: Equatable, Codable {
     modifiers: UInt32(cmdKey | shiftKey)
   )
 
+  /// Option + Shift + D (Selection Translate): translates highlighted text in any app without clipboard pollution.
+  static let defaultTranslateSelection = ShortcutConfig(
+    keyCode: UInt32(kVK_ANSI_D),
+    modifiers: UInt32(optionKey | shiftKey)
+  )
+
   /// Legacy ⌥⇧2 default used before Snip to Translate claimed ⇧⌘1.
   static let legacyDefaultTranslate = ShortcutConfig(
     keyCode: UInt32(kVK_ANSI_2),
@@ -542,6 +548,7 @@ enum GlobalShortcutKind: String, CaseIterable, Codable {
   case clipboard
   case pickColor
   case measureScreen
+  case translateSelection
 
   var isSystemConflictRelevant: Bool {
     switch self {
@@ -612,6 +619,8 @@ extension GlobalShortcutKind {
       return L10n.Actions.measureScreen
     case .translate:
       return L10n.Translate.actionTitle
+    case .translateSelection:
+      return L10n.Translate.selectionTranslateTitle
     }
   }
 }
@@ -648,6 +657,7 @@ enum ShortcutAction: Equatable {
   case pickColor
   case measureScreen
   case captureTranslate
+  case translateSelection
   /// A user automation's keyboard trigger.
   case runAutomation(UUID)
 }
@@ -699,6 +709,8 @@ extension GlobalShortcutKind {
       self = .ocr
     case .captureTranslate:
       self = .translate
+    case .translateSelection:
+      self = .translateSelection
     case .captureSmartElement:
       self = .smartElement
     case .captureObjectCutout:
@@ -759,6 +771,7 @@ final class KeyboardShortcutManager {
   private(set) var pickColorShortcut: ShortcutConfig
   private(set) var measureScreenShortcut: ShortcutConfig
   private(set) var translateShortcut: ShortcutConfig
+  private(set) var translateSelectionShortcut: ShortcutConfig
   private(set) var capturePinShortcut: ShortcutConfig
   private(set) var pinClipboardShortcut: ShortcutConfig
   private(set) var composeBentoShortcut: ShortcutConfig
@@ -828,6 +841,7 @@ final class KeyboardShortcutManager {
   private var pickColorHotkeyRef: EventHotKeyRef?
   private var measureScreenHotkeyRef: EventHotKeyRef?
   private var translateHotkeyRef: EventHotKeyRef?
+  private var translateSelectionHotkeyRef: EventHotKeyRef?
   private var capturePinHotkeyRef: EventHotKeyRef?
   private var pinClipboardHotkeyRef: EventHotKeyRef?
   private var composeBentoHotkeyRef: EventHotKeyRef?
@@ -922,6 +936,7 @@ final class KeyboardShortcutManager {
     case .pickColor: return ShortcutConfig(keyCode: 0, modifiers: 0)
     case .measureScreen: return .defaultMeasureScreen
     case .translate: return .defaultTranslate
+    case .translateSelection: return .defaultTranslateSelection
     case .capturePin: return .defaultCapturePin
     case .pinClipboard: return .defaultPinClipboard
     case .composeBento: return .defaultComposeBento
@@ -955,6 +970,7 @@ final class KeyboardShortcutManager {
     case .pickColor: return pickColorShortcutKey
     case .measureScreen: return measureScreenShortcutKey
     case .translate: return translateShortcutKey
+    case .translateSelection: return translateSelectionShortcutKey
     case .capturePin: return capturePinShortcutKey
     case .pinClipboard: return pinClipboardShortcutKey
     case .composeBento: return composeBentoShortcutKey
@@ -988,6 +1004,7 @@ final class KeyboardShortcutManager {
     case .pickColor: setPickColorShortcut(config)
     case .measureScreen: setMeasureScreenShortcut(config)
     case .translate: setTranslateShortcut(config)
+    case .translateSelection: setTranslateSelectionShortcut(config)
     case .capturePin: setCapturePinShortcut(config)
     case .pinClipboard: setPinClipboardShortcut(config)
     case .composeBento: setComposeBentoShortcut(config)
@@ -1028,6 +1045,7 @@ final class KeyboardShortcutManager {
         case .pickColor: pickColorShortcut = defaultValue
         case .measureScreen: measureScreenShortcut = defaultValue
         case .translate: translateShortcut = defaultValue
+        case .translateSelection: translateSelectionShortcut = defaultValue
         case .capturePin: capturePinShortcut = defaultValue
         case .pinClipboard: pinClipboardShortcut = defaultValue
         case .composeBento: composeBentoShortcut = defaultValue
@@ -1068,6 +1086,7 @@ final class KeyboardShortcutManager {
   private let capturePinHotkeyID = EventHotKeyID(signature: OSType(0x5A53_4653), id: 28)        // "ZSFS"
   private let pinClipboardHotkeyID = EventHotKeyID(signature: OSType(0x5A53_4654), id: 29)      // "ZSFT"
   private let composeBentoHotkeyID = EventHotKeyID(signature: OSType(0x5A53_4655), id: 30)      // "ZSFU"
+  private let translateSelectionHotkeyID = EventHotKeyID(signature: OSType(0x5A53_4656), id: 31) // "ZSFV"
 
   private var eventHandler: EventHandlerRef?
 
@@ -1097,6 +1116,7 @@ final class KeyboardShortcutManager {
   private let pickColorShortcutKey = "pickColorShortcut"
   private let measureScreenShortcutKey = "measureScreenShortcut"
   private let translateShortcutKey = "translateShortcut"
+  private let translateSelectionShortcutKey = "translateSelectionShortcut"
   private let capturePinShortcutKey = "capturePinShortcut"
   private let pinClipboardShortcutKey = "pinClipboardShortcut"
   private let composeBentoShortcutKey = "composeBentoShortcut"
@@ -1130,6 +1150,7 @@ final class KeyboardShortcutManager {
     pickColorShortcut = ShortcutConfig(keyCode: 0, modifiers: 0)
     measureScreenShortcut = .defaultMeasureScreen
     translateShortcut = .defaultTranslate
+    translateSelectionShortcut = .defaultTranslateSelection
     capturePinShortcut = .defaultCapturePin
     pinClipboardShortcut = .defaultPinClipboard
     composeBentoShortcut = .defaultComposeBento
@@ -1144,6 +1165,11 @@ final class KeyboardShortcutManager {
       kind: .translate,
       storageKey: translateShortcutKey,
       defaultConfig: .defaultTranslate
+    )
+    unbindNewDefaultIfTaken(
+      kind: .translateSelection,
+      storageKey: translateSelectionShortcutKey,
+      defaultConfig: .defaultTranslateSelection
     )
     unbindNewDefaultIfTaken(
       kind: .capturePin,
@@ -1333,6 +1359,7 @@ final class KeyboardShortcutManager {
     case .pickColor: return pickColorShortcut
     case .measureScreen: return measureScreenShortcut
     case .translate: return translateShortcut
+    case .translateSelection: return translateSelectionShortcut
     case .capturePin: return capturePinShortcut
     case .pinClipboard: return pinClipboardShortcut
     case .composeBento: return composeBentoShortcut
@@ -1498,11 +1525,22 @@ final class KeyboardShortcutManager {
     }
   }
 
-  /// Update Snip to Translate shortcut (default ⌥⇧2)
+  /// Update Snip to Translate shortcut (default ⇧⌘1)
   func setTranslateShortcut(_ config: ShortcutConfig?) {
     mutateShortcutRegistration {
       setShortcut(config, for: .translate) {
         translateShortcut = $0
+      }
+      saveShortcuts()
+      saveClearedShortcuts()
+    }
+  }
+
+  /// Update Selection Translate shortcut (default ⌥⇧D)
+  func setTranslateSelectionShortcut(_ config: ShortcutConfig?) {
+    mutateShortcutRegistration {
+      setShortcut(config, for: .translateSelection) {
+        translateSelectionShortcut = $0
       }
       saveShortcuts()
       saveClearedShortcuts()
@@ -1758,6 +1796,11 @@ final class KeyboardShortcutManager {
     } else if let data = try? encoder.encode(translateShortcut) {
       UserDefaults.standard.set(data, forKey: translateShortcutKey)
     }
+    if clearedShortcuts.contains(.translateSelection) {
+      UserDefaults.standard.removeObject(forKey: translateSelectionShortcutKey)
+    } else if let data = try? encoder.encode(translateSelectionShortcut) {
+      UserDefaults.standard.set(data, forKey: translateSelectionShortcutKey)
+    }
     if let annotateData = try? encoder.encode(annotateShortcut) {
       UserDefaults.standard.set(annotateData, forKey: annotateShortcutKey)
     }
@@ -1881,6 +1924,11 @@ final class KeyboardShortcutManager {
       let config = try? decoder.decode(ShortcutConfig.self, from: translateData)
     {
       translateShortcut = config
+    }
+    if let translateSelectionData = UserDefaults.standard.data(forKey: translateSelectionShortcutKey),
+      let config = try? decoder.decode(ShortcutConfig.self, from: translateSelectionData)
+    {
+      translateSelectionShortcut = config
     }
     if let annotateData = UserDefaults.standard.data(forKey: annotateShortcutKey),
       let config = try? decoder.decode(ShortcutConfig.self, from: annotateData)
@@ -2017,6 +2065,7 @@ final class KeyboardShortcutManager {
     guard !isTaken else { return }
     clearedShortcuts.remove(.translate)
     translateShortcut = .defaultTranslate
+    translateSelectionShortcut = .defaultTranslateSelection
     saveClearedShortcuts()
     saveShortcuts()
   }
@@ -2055,6 +2104,7 @@ final class KeyboardShortcutManager {
           didMutateCleared = true
         }
         translateShortcut = .defaultTranslate
+    translateSelectionShortcut = .defaultTranslateSelection
         didMutateShortcuts = true
       }
     }
@@ -2221,6 +2271,9 @@ final class KeyboardShortcutManager {
     case translateHotkeyID.id:
       actionName = "translate"
       action = .captureTranslate
+    case translateSelectionHotkeyID.id:
+      actionName = "translate-selection"
+      action = .translateSelection
     case capturePinHotkeyID.id:
       actionName = "capture-pin"
       action = .capturePin
@@ -2418,6 +2471,12 @@ final class KeyboardShortcutManager {
       config: shortcut(for: .translate),
       hotkeyID: translateHotkeyID,
       ref: &translateHotkeyRef
+    )
+    registerShortcutIfNeeded(
+      kind: .translateSelection,
+      config: shortcut(for: .translateSelection),
+      hotkeyID: translateSelectionHotkeyID,
+      ref: &translateSelectionHotkeyRef
     )
     registerShortcutIfNeeded(
       kind: .capturePin,
@@ -2782,6 +2841,10 @@ final class KeyboardShortcutManager {
     if let ref = translateHotkeyRef {
       UnregisterEventHotKey(ref)
       translateHotkeyRef = nil
+    }
+    if let ref = translateSelectionHotkeyRef {
+      UnregisterEventHotKey(ref)
+      translateSelectionHotkeyRef = nil
     }
   }
 

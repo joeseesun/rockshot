@@ -313,6 +313,15 @@ final class DatabaseManager: @unchecked Sendable {
         """)
     }
 
+    // 截图标签：与 captureFavorite 同构，不破坏 captureHistoryRecord 表结构。
+    migrator.registerMigration("v8_createCaptureTags") { db in
+      try db.create(table: "captureTag") { t in
+        t.column("captureID", .text).primaryKey()
+        t.column("tagsStorage", .text).notNull()
+        t.column("updatedAt", .datetime).notNull()
+      }
+    }
+
     return migrator
   }
 

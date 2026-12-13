@@ -10,6 +10,38 @@ import AppKit
 import Combine
 import Translation
 
+/// Default presentation mode for Snip Translate (`⇧⌘1`).
+nonisolated enum TranslateCapturePresentation: String, CaseIterable, Identifiable, Sendable {
+  case textCard
+  case inPlaceImage
+
+  var id: String { rawValue }
+  static let defaultValue: TranslateCapturePresentation = .textCard
+
+  static func current(defaults: UserDefaults = .standard) -> TranslateCapturePresentation {
+    guard let raw = defaults.string(forKey: PreferencesKeys.translateCapturePresentation),
+          let value = TranslateCapturePresentation(rawValue: raw) else {
+      return defaultValue
+    }
+    return value
+  }
+}
+
+/// Pure routing decision for one Snip Translate capture.
+/// Holding Option at mouse-up temporarily flips between Text Card and In-Place Image.
+nonisolated enum TranslateCapturePolicy {
+  static func resolve(
+    presentation: TranslateCapturePresentation,
+    optionModifierHeld: Bool
+  ) -> TranslateCapturePresentation {
+    guard optionModifierHeld else { return presentation }
+    switch presentation {
+    case .textCard: return .inPlaceImage
+    case .inPlaceImage: return .textCard
+    }
+  }
+}
+
 /// Duplicate labels share a request. A missing result must leave a hole,
 /// never shift the next translation into the wrong part of the image.
 struct ScreenshotTranslationBatch {

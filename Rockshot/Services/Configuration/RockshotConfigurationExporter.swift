@@ -119,6 +119,7 @@ enum RockshotConfigurationExporter {
     writer.value("target_language", defaults.string(forKey: PreferencesKeys.translateTargetLanguage) ?? "")
     writer.value("selected_engine", translateResolver.storedSelection().persistedValue)
     writer.stringArray("enabled_engines", translateResolver.enabledSelections().map(\.persistedValue))
+    writer.value("presentation", TranslateCapturePresentation.current(defaults: defaults).rawValue)
 
     writer.section("capture.object_cutout")
     writer.value("auto_crop", defaults.boolValue(PreferencesKeys.backgroundCutoutAutoCropEnabled, default: true))

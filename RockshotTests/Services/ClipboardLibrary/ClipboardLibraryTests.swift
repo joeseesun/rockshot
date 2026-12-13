@@ -787,4 +787,39 @@ final class ClipboardLibraryTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: payloads.directory(for: idOldest).path))
     XCTAssertEqual(try compactedStore.fetchRecords().count, 1)
   }
+
+  func testCaptureTagsPersistNormalizeClearAndExposeOnFeedItem() throws {
+    let dbURL = directory.appendingPathComponent("capture-tags.db")
+    let db = try DatabaseManager.openDatabase(at: dbURL)
+    let payloads = ClipPayloadStore(rootURL: directory.appendingPathComponent("capture-tags-payloads", isDirectory: true))
+    let tagStore = ClipLibraryStore(dbPool: db.dbPool, payloads: payloads, defaults: testDefaults)
+    Self.retainedStores.append(tagStore)
+
+    let captureID = UUID()
+    tagStore.setCaptureTags(["#UI设计", "Bug", "bug", "  "], for: captureID)
+    let stored = try XCTUnwrap(tagStore.captureTags[captureID])
+    XCTAssertEqual(ClipRecord.decodeTags(stored), ["ui设计", "bug"])
+
+    let reloaded = ClipLibraryStore(dbPool: db.dbPool, payloads: payloads, defaults: testDefaults)
+    Self.retainedStores.append(reloaded)
+    XCTAssertEqual(reloaded.captureTags[captureID], stored)
+
+    let record = CaptureHistoryRecord(
+      id: captureID,
+      filePath: "/tmp/shot.png",
+      fileName: "shot.png",
+      captureType: .screenshot,
+      fileSize: 1024,
+      capturedAt: Date(),
+      width: 400,
+      height: 300,
+      isDeleted: false
+    )
+    let item = ClipFeedItem.capture(record, recognizedText: "hello", isFavorite: false, tagsStorage: stored)
+    XCTAssertEqual(item.tags, ["ui设计", "bug"])
+    XCTAssertTrue(item.searchableText.contains("ui设计"))
+
+    tagStore.setCaptureTags([], for: captureID)
+    XCTAssertNil(tagStore.captureTags[captureID])
+  }
 }

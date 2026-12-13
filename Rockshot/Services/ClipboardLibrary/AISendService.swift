@@ -210,7 +210,7 @@ enum AISendService {
   @MainActor
   static func candidateImageURLs(for item: ClipFeedItem) -> [URL] {
     switch item {
-    case .capture(let record, _, _):
+    case .capture(let record, _, _, _):
       return record.captureType == .screenshot && record.fileExists ? [record.fileURL] : []
     case .clip(let record):
       guard record.kind == .image else { return [] }

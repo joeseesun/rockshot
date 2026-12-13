@@ -83,6 +83,9 @@ struct ScreenshotTranslationView: View {
       targetMenu
       engineMenu
       Spacer(minLength: 0)
+      TranslationIconPillButton(systemName: "doc.text", tipText: L10n.Translate.imageTextMode, action: onTextMode)
+        .disabled(model.sourceText.isEmpty)
+        .opacity(model.sourceText.isEmpty ? 0.4 : 1)
       TranslationIconPillButton(systemName: "viewfinder", tipText: L10n.Translate.resnipTip, action: onResnip)
       TranslationIconPillButton(systemName: "gearshape", tipText: L10n.Translate.settingsTip, action: onOpenSettings)
       TranslationIconPillButton(systemName: "xmark", tipText: L10n.Translate.closeTip, action: onClose)

@@ -156,7 +156,7 @@ struct ClipLightboxView: View {
   private static func loadFullImage(for item: ClipFeedItem, actualSize: Bool) async -> NSImage? {
     let maxEdge: Int? = actualSize ? nil : 2880
     switch item {
-    case .capture(let record, _, _):
+    case .capture(let record, _, _, _):
       let url = record.fileURL
       return await Task.detached(priority: .userInitiated) {
         ClipThumbnailCache.decodeImage(at: url, maxPixelSize: maxEdge)
