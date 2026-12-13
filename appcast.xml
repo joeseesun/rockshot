@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.9.10</title>
+      <sparkle:version>273</sparkle:version>
+      <sparkle:shortVersionString>2.9.10</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Sun, 13 Dec 2026 03:01:34 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>OCR 识字与截屏翻译默认冻结屏幕 · 修复应用内更新链路（v2.9.10）</h3><ul><li><strong>OCR 识字与截屏翻译默认冻结屏幕</strong>：按下快捷键瞬间 17–25ms 定格当前画面，视频字幕、直播画面、滚动日志、hover 浮层与右键菜单不再消失或切走；框选期间支持按 <code>F</code> 随时切换冻结/实时，松手直接从冻帧裁图并对齐 Windows / Linux 体验。</li><li><strong>所见即所识 &amp; 重截防残影</strong>：冻结模式下严格识别冻帧像素，跳过实时无障碍读屏杜绝底层画面变化导致的文字错位；OCR/翻译浮窗接入窗口排除登记，点「重截」不再把刚关闭的卡片冻进画面。</li><li><strong>应用内更新链路加固</strong>：每次发版随 Release 同步附带校验通过的 <code>appcast.xml</code>，并内置发版实测门禁确保在线 200 可达。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.9.10/Rockshot-v2.9.10.dmg"
+        sparkle:edSignature="Sp2pZIJ+xqcQgVnI0JxQekWHBsV2YRIBsQpjUZE79I6m+fXkf+aJt0ONXzpVj/D/+/53aWR8mn1DzO+pOujQDg=="
+        length="93116752"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.9.10/Rockshot-272-to-273.delta"
+          sparkle:deltaFrom="272"
+          length="3772658"
+          type="application/octet-stream"
+          sparkle:edSignature="6KG55BZUrkreak4HRWAsOUKdDKZtp0MlOKUTsAC9Geth44X9ExtgGXxxGXoYLUwkwCxKB3B/WfWFiA9gQQ3ACg=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.9.9</title>
       <sparkle:version>272</sparkle:version>
       <sparkle:shortVersionString>2.9.9</sparkle:shortVersionString>
