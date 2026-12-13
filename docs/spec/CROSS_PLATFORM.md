@@ -119,6 +119,9 @@ open_annotate = false
 after_action = "copy"        # "copy"（直接复制） | "window"（打开可编辑结果窗）
 window_auto_copy = false     # after_action = "window" 时是否同步自动写入剪贴板
 
+[capture.comparison_window]
+shows_image_pane = true      # OCR 与截图翻译统一双栏对照窗默认展开左图栏（顶栏一键折叠持久化）
+
 [capture.translate]
 selected_engine = "free:google"     # 主引擎，默认免费 Google；可选 "free:bilibili" | "builtin" | "global" | "endpoint" | "custom:<uuid>" | "cli:<kind>"
 enabled_engines = ["free:google"]   # Bob 式多服务并列列表：可同时勾选 Google 免费、Index-Translate 35B 与自定义大模型同屏对比

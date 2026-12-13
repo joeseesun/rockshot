@@ -14,8 +14,8 @@
   <a href="https://rockshot.qiaomu.ai"><img alt="官方网站" src="https://img.shields.io/badge/%E5%AE%98%E7%BD%91-rockshot.qiaomu.ai-111827?style=flat-square" /></a>
   <img alt="平台支持" src="https://img.shields.io/badge/macOS-13%2B%20(Apple%20Silicon%20%2B%20Intel)-111827?style=flat-square" />
   <img alt="Apple 公证" src="https://img.shields.io/badge/Apple-Developer%20ID%20%2B%20Notarized-0F766E?style=flat-square" />
-  <a href="https://github.com/joeseesun/rockshot-windows/releases"><img alt="Windows 版" src="https://img.shields.io/badge/Windows-10%2F11%20v0.6.7-334155?style=flat-square" /></a>
-  <a href="https://github.com/joeseesun/rockshot-linux/releases/latest"><img alt="Linux 版" src="https://img.shields.io/badge/Linux-X11%2FWayland%20v0.6.8-1E293B?style=flat-square" /></a>
+  <a href="https://github.com/joeseesun/rockshot-windows/releases"><img alt="Windows 版" src="https://img.shields.io/badge/Windows-10%2F11%20v0.6.8-334155?style=flat-square" /></a>
+  <a href="https://github.com/joeseesun/rockshot-linux/releases/latest"><img alt="Linux 版" src="https://img.shields.io/badge/Linux-X11%2FWayland%20v0.6.9-1E293B?style=flat-square" /></a>
   <a href="LICENSE"><img alt="开源协议" src="https://img.shields.io/badge/License-BSD--3--Clause-475569?style=flat-square" /></a>
 </p>
 
@@ -53,10 +53,10 @@
 
 | 模块 | 你能直接得到什么 |
 | :--- | :--- |
-| **全场景截图、超级钉图与统一临时中转浮岛** | 默认开启**冻结屏幕所见即所截**（菜单栏弹层、通知中心与播放中视频帧瞬间定格），底部磨砂模式胶囊一键或按 `A` / 拖拽前 `Space` 切窗口、`F` 切冻结/实况；覆盖全屏、区域、窗口、UI 智能元素与丝滑去重滚动长截图（拼完直达标注）；`⇧⌘8` 直钉桌面，滚轮缩放低至 `5%`，支持 **Hover 顶部移动控制条**、按住 `Space` 抓手拖窗、**三档响应式精简控件**、Live Text 划词取字、边框美化开关与**统一便携临时中转浮岛（Drop Shelf）** |
-| **结构化 OCR 与图文分析窗口 / 取色 / 标尺** | 默认冻结画面，按 `F` 切换实况。可选「自动复制」或「打开分析窗口」。按住 `⌥` 松手可切换本次操作。左侧在截图上拖选文字，右侧可改字、合并换行（`⌘⇧J`）、还原原文、选区优先复制或 `⌘T` 一键原地切换翻译窗；框选表格直接还原行列粘进飞书/Excel/Markdown，框选代码自动去行号保缩进；Snipaste 式实时放大镜取色（`X` 切格式 / `C` 即拷即退）、主体抠图、像素级标尺 |
-| **剪贴板融合面板与防膨胀护栏** | 文本/链接/代码/颜色/图片/音视频/文件自动分类（截图历史合一、双层中性卡片与列表分栏检查器）；原生 AppKit 文件拖出与微信 PNG 物化；`1/7/30天/永久` 四档保留与跨应用语义去重；斜杠秒筛、即敲即算/净链/脱敏灵动动作、连续粘贴栈与三档防膨胀护栏 |
-| **标注美化与多图同画布拼接** | 25 款丝绸流体渐变与默认四边等宽自动平衡留白、macOS/Arc 窗口顶栏外框、一键隐私脱敏与聊天头像昵称打码、原位擦字重写、焦点放大卡，支持多图拖入与「从剪贴板添加拼接图片」同画布自由排布 |
+| **全场景截图、超级钉图与统一临时中转浮岛** | 默认开启**冻结屏幕所见即所截**（菜单栏弹层、通知中心与播放中视频帧瞬间定格），底部磨砂模式胶囊一键或按 `A` / 拖拽前 `Space` 切窗口、`F` 切冻结/实况；覆盖全屏、区域、窗口、UI 智能元素与**框选即拍滚动长截图**（高对比度暗色胶囊 HUD、一键自动滚动自动吸附光标激活目标窗、620ms 惯性尾帧跟踪与「完成并标注」直达编辑）；`⇧⌘8` 直钉桌面，滚轮缩放低至 `5%`，支持 **Hover 顶部移动控制条**、按住 `Space` 抓手拖窗、**三档响应式精简控件**、Live Text 划词取字、边框美化开关与**统一便携临时中转浮岛（Drop Shelf）** |
+| **统一可折叠双栏 OCR 与截图翻译 / 划词翻译** | `⇧⌘2` 识字与 `⇧⌘1` 截图翻译保持独立入口并共享**可折叠双栏对照窗**（顶栏一键收起左栏变 440pt 紧凑卡片）：OCR 左栏支持原图直接划词联动、右栏改字/合并换行（`⌘⇧J`）/`⌘T` 携图原地切翻译；翻译左栏支持**原图 / 原图译文**原位切换与复制译图、右栏多引擎对照与朗读；另支持全局划词翻译（`⌥⇧D`）、表格/代码结构化 OCR、放大镜取色（`X`/`C`）与像素标尺 |
+| **剪贴板融合面板与防膨胀护栏** | 文本/链接/代码/颜色/图片/音视频/文件自动分类（截图与文本同样支持**标签编辑与 `#tag` 筛选**、双层中性卡片与列表分栏检查器）；原生 AppKit 文件拖出与微信 PNG 物化；`1/7/30天/永久` 四档保留与跨应用语义去重；斜杠秒筛、即敲即算/净链/脱敏灵动动作、连续粘贴栈与三档防膨胀护栏 |
+| **标注美化与多图同画布拼接** | 25 款丝绸流体渐变与默认四边等宽自动平衡留白、macOS/Arc 窗口顶栏外框、一键隐私脱敏与聊天头像昵称打码、原位擦字重写、焦点放大卡，未选中对象按 `⌘C` 直接拷整图、非编辑态按 `Enter`/`⌘Enter` 复制并关闭，支持多图拖入与「从剪贴板添加拼接图片」同画布自由排布 |
 | **AI 标注、一键发送 AI 与 38 套模型预设** | 编辑器内 `⌘K` 一句话调用本机 Apple Intelligence / 38 套云端与本机免 Key 模型（DeepSeek、词元跳动、硅基流动、OpenRouter、OpenCode Go、Claude Anthropic、Ollama、Magpie、LM Studio、MLX 等）/ Claude Code / Codex 动手标注；卡片右键一键发给桌面 AI 应用 |
 | **截图原位翻译（`⇧⌘1`）** | 框选后在原图上显示译文，支持对照原图、切换语言和引擎、复制译图。按住 `⌥` 松开鼠标可用原来的文字翻译窗口。 |
 | **长图语义切片与 Bento 拼图（`⌥⇧B`）** | 原生浅/深色自适应工作室，内置最近剪贴板快选胶片条与画廊选择器；长截图按小红书 `3:4`、`4:5`、`1:1`、`16:9` 零断行切片（左侧切线图点击跳页）；6 种矢量示意 Bento / 前后对比版式 |
@@ -82,9 +82,9 @@ brew install --cask joeseesun/tap/rockshot
    - **逐项开启权限**：点击按钮自动跳转到对应系统设置页，并浮出可直接拖入列表的 Rockshot 图标；
    - **默认即用**：开机自启、`~/.local/bin/rockshot` 命令行符号链接与 Sparkle 后台增量自动更新开箱即配好。
 
-> **Windows 10/11（64 位）同步版本（v0.6.7）**：可前往 [joeseesun/rockshot-windows/releases](https://github.com/joeseesun/rockshot-windows/releases) 下载独立安装包，已同步支持区域/全屏/窗口/滚动长截图（默认冻结屏幕所见即所截、底部居中磨砂模式切换胶囊 `区域 / 窗口 A / 重冻 F`、`A` 或拖拽前 `Space` 切窗口、`F` 就地重新冻结、无闪烁全屏双对比光学引导线、手术刀级双描边镂空靶环准星、无色相 8× 放大镜与左下角上下文快捷键轻提示）、防翻车录屏（MP4/GIF）、标注与 3D 样机、长图切片与 Bento 拼图工作室（含 `Ctrl+Alt+Shift+B` 快捷键与剪贴板选图）、超级钉图（含边框美化、最小 5% 缩放、Hover 顶部移动控制条与三档响应式精简控件、右侧堆叠暂存架、一键 OCR 划词与 `T` 翻译）、**可配置 OCR 可编辑结果窗（局部改字、合并换行、`Alt` 松手单次反转、内置表格/代码/链接胶囊与 `Ctrl+T` 原地接力翻译窗）**、**Bob 式悬浮截图翻译（`Ctrl+Shift+1` 0ms 即时识别卡片、自动双向互译、自然神经语音朗读、多服务对照与 38 套云端/本机免 Key 模型预设）**、快捷键一键清空置空、连续粘贴栈与剪贴板防膨胀护栏，且与 Mac 版共享同一套 `config.toml` 配置契约。
+> **Windows 10/11（64 位）同步版本（v0.6.8）**：可前往 [joeseesun/rockshot-windows/releases](https://github.com/joeseesun/rockshot-windows/releases) 下载独立安装包，已同步支持区域/全屏/窗口/滚动长截图（默认冻结屏幕所见即所截、底部居中磨砂模式切换胶囊 `区域 / 窗口 A / 重冻 F`、`A` 或拖拽前 `Space` 切窗口、`F` 就地重新冻结、高对比度暗色胶囊滚动 HUD）、防翻车录屏（MP4/GIF）、标注与 3D 样机（含 `Ctrl+C` 直拷成品图与 `Enter`/`Ctrl+Enter` 复制退出）、长图切片与 Bento 拼图工作室、超级钉图、**统一可折叠双栏 OCR 与截图翻译对照窗（左栏原图一键折叠、`Alt` 单次反转、`Ctrl+T` 携图原地接力翻译与防提示词泄露加固）**、剪贴板截图标签编辑、快捷键一键清空置空、连续粘贴栈与防膨胀护栏，且与 Mac 版共享同一套 `config.toml` 配置契约。
 >
-> **Linux（X11 / Wayland，amd64 & arm64）完整版（v0.6.8）**：可前往 [joeseesun/rockshot-linux/releases/latest](https://github.com/joeseesun/rockshot-linux/releases/latest) 直接下载 `.deb`（Ubuntu/Debian）或便携 `.tar.gz`，基于 `.NET 10 + Avalonia + SkiaSharp` 构建，覆盖区域/全屏/窗口/滚动截图（默认冻结屏幕、底部居中磨砂模式胶囊 `区域 / 窗口 A / 重冻 F`、`A` 或拖拽前 `Space` 切窗口、`F` 就地重新冻结、8× 放大镜及选区快捷键轻提示）、全套 SkiaSharp 标注（内置霞鹜文楷/思源字体、自动打码、原位改字、3D 样机）、拼图与长图切片工作室、**可配置 OCR 可编辑结果窗（`Alt` 单次反转、局部改字/合并换行与 `Ctrl+T` 原地接力翻译）**、Bob 式截图翻译（`Ctrl+Shift+1` 0ms 即时识别卡片 + 全量 AI/本机模型/PKCE OAuth）、快捷键一键清空置空、融合剪贴板资料库与连续粘贴栈、超级钉图与暂存架、FFmpeg/PipeWire 录屏与 GIF、S3/R2/WebDAV/Imgbb 云分享及 `rockshot` CLI，并与 Mac/Windows 共享 `config.toml` 配置契约。
+> **Linux（X11 / Wayland，amd64 & arm64）完整版（v0.6.9）**：可前往 [joeseesun/rockshot-linux/releases/latest](https://github.com/joeseesun/rockshot-linux/releases/latest) 直接下载 `.deb`（Ubuntu/Debian）或便携 `.tar.gz`，基于 `.NET 10 + Avalonia + SkiaSharp` 构建，覆盖区域/全屏/窗口/滚动截图（默认冻结屏幕、底部居中磨砂模式胶囊 `区域 / 窗口 A / 重冻 F`、`A` 或拖拽前 `Space` 切窗口、`F` 就地重新冻结）、全套 SkiaSharp 标注（内置霞鹜文楷/思源字体、自动打码、原位改字、3D 样机、`Ctrl+C` / `Enter` 复制退出）、拼图与长图切片工作室、**统一可折叠双栏 OCR 与截图翻译对照窗（左栏原图一键折叠、`Alt` 单次反转、`Ctrl+T` 携图原地接力翻译与防提示词泄露加固）**、融合剪贴板资料库（支持截图标签编辑）与连续粘贴栈、超级钉图与暂存架、FFmpeg/PipeWire 录屏与 GIF、S3/R2/WebDAV/Imgbb 云分享及 `rockshot` CLI，并与 Mac/Windows 共享 `config.toml` 配置契约。
 
 <details>
 <summary><strong>从源码构建 / 卸载与权限重置命令</strong></summary>
@@ -348,7 +348,7 @@ Or install manually:
 
 ### 1. Capture
 - **WYSIWYG Freeze & Full-spectrum capture**: Screen freezing is enabled by default so transient menu bar popovers, Notification Center, and live playing video frames lock on the exact frame you hit capture. A bottom-center frosted mode pill (`Region` / `Window A` / `Frozen F`) lets you click or press `A` / pre-drag `Space` to toggle Region ⇄ Window mode (mid-drag `Space` still moves the selection) and `F` to toggle Frozen ⇄ Live in place. Supports fullscreen (`⇧⌘3`), area (`⇧⌘4`), window (`⇧⌘9`), Smart Element snapping, and software cursor filtering.
-- **De-duplicated Scrolling Capture (`⇧⌘6`)**: Stitches long pages with a live preview while automatically detecting sticky headers and floating corner buttons so they only appear once.
+- **De-duplicated Scrolling Capture (`⇧⌘6`)**: Starts capturing immediately on selection with a high-contrast dark capsule HUD (`Auto Scroll` | `Cancel` · `Finish & Annotate` · `Done`), one-click Auto Scroll that warps the pointer into the safe interior and activates the target app, 620ms inertia tail tracking, and automatic sticky-header / floating-button removal.
 - **Series-friendly workflow**: Repeat the last region with `⌃⌘⇧4`, and optionally hide desktop icons & widgets during captures.
 
 ### 2. Text (Structured OCR), Color Picker, Subject Cutout & Screen Ruler
@@ -388,11 +388,11 @@ Or install manually:
 ### 8. Video Editor (Spring Camera & Bilingual Captions)
 - Trim segments, add zoom and speed ramps, enable **Follow Mouse** spring camera tracking with smooth cursor paths and motion blur, and generate on-device speech-to-text **bilingual captions** in 4 customizable styles.
 
-### 9. In-place screenshot translation (`⇧⌘1`)
+### 9. Unified Collapsible OCR & Screenshot Translation (`⇧⌘1` / `⇧⌘2` / `⌥⇧D`)
 
-- Select a region to see translations in the image. On-device Vision locates text blocks. An online engine receives only the text selected for translation. The same view opens for images in Annotate, Quick Access, Super Pins and the Clipboard.
-- Compare the original, switch languages or engines, and scroll through tall images. Missing translations keep the original pixels and can be retried together.
-- Use `⌘C` to copy the translated image, `⌘↩` to copy and close, `⌘P` to pin and `⌘R` to capture again. For parallel text translations, PDF line merging or speech, hold `⌥` when releasing the mouse or choose text mode in the window.
+- OCR (`⇧⌘2`) and Screenshot Translation (`⇧⌘1`) stay distinct entries sharing one resizable collapsible dual-pane comparison shell: collapse the left image pane anytime into a sleek 440pt card (preference persisted).
+- In Translation mode, toggle the left pane between **Original** and **Translated Image** (in-place Vision-anchored overlay + one-click copy translated image) while the right pane shows parallel multi-engine text translations, PDF line-break merging, and neural TTS. In OCR mode, drag-select text directly on the screenshot or edit on the right, and hit `⌘T` to hand off text + image in place to Translation.
+- Also supports global **Selection Translate (`⌥⇧D`)** and hardened custom-API prompt boundaries to prevent prompt leakage on smaller models.
 
 ### 10. Quick Access Cards, Super Pins & Unified Drop Shelf
 - Act immediately after capture (`⌘C` copy, `⌘S` save, `⌘E` edit, `⌘U` upload, `⌘P` pin, or drag-and-drop).
