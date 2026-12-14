@@ -15,9 +15,10 @@ import SwiftUI
 
 // MARK: - Background Source
 
-/// 背景来源。三个来源互斥，所以侧栏一次只展开一个网格，面板高度减半。
+/// 背景来源。四个来源互斥，侧栏一次只展开一个网格，保持版面克制紧凑。
 enum AnnotateBackgroundSource: String, CaseIterable, Identifiable {
   case gradient
+  case pattern
   case wallpaper
   case solid
 
@@ -25,15 +26,17 @@ enum AnnotateBackgroundSource: String, CaseIterable, Identifiable {
 
   init(_ style: BackgroundStyle) {
     switch style {
+    case .pattern: self = .pattern
     case .wallpaper, .blurred: self = .wallpaper
     case .solidColor: self = .solid
-    case .none, .gradient: self = .gradient
+    case .none, .gradient, .customGradient: self = .gradient
     }
   }
 
   var title: String {
     switch self {
     case .gradient: L10n.AnnotateBackdrop.sourceGradient
+    case .pattern: L10n.AnnotateBackdrop.sourcePattern
     case .wallpaper: L10n.AnnotateBackdrop.sourceWallpaper
     case .solid: L10n.AnnotateBackdrop.sourceSolid
     }
@@ -72,6 +75,7 @@ extension AnnotateSidebarView {
       Group {
         switch visibleBackgroundSource {
         case .gradient: gradientGrid
+        case .pattern: patternGrid
         case .wallpaper: wallpaperGrid
         case .solid: solidColorGrid
         }
@@ -107,20 +111,150 @@ extension AnnotateSidebarView {
         }
       }
 
-      Button {
-        animate(AnnotateSidebarMotion.disclose) { isBackdropGridExpanded.toggle() }
-      } label: {
-        HStack(spacing: 3) {
-          Text(isBackdropGridExpanded ? L10n.AnnotateBackdrop.showLess : L10n.AnnotateBackdrop.showMore)
-          Image(systemName: "chevron.down")
-            .font(.system(size: 8, weight: .semibold))
-            .rotationEffect(.degrees(isBackdropGridExpanded ? 180 : 0))
+      HStack(spacing: Spacing.sm) {
+        let isCustomActive: Bool = {
+          if case .customGradient = snapshot.backgroundStyle { return true }
+          return false
+        }()
+
+        Button {
+          if case .customGradient = state.backgroundStyle {
+            // already custom
+          } else if case .gradient(let preset) = state.backgroundStyle {
+            state.selectBackground(.customGradient(CustomBackdropRecipe.from(preset: preset)))
+          } else {
+            state.selectBackground(.customGradient(.defaultRecipe))
+          }
+          isCustomGradientPopoverPresented = true
+        } label: {
+          HStack(spacing: 4) {
+            Image(systemName: "slider.horizontal.3")
+              .font(.system(size: 10, weight: .medium))
+            Text(L10n.AnnotateBackdrop.customizeGradient)
+          }
+          .font(Typography.labelSmall)
+          .foregroundColor(isCustomActive ? Color.accentColor : SidebarColors.labelSecondary)
+          .padding(.horizontal, 6)
+          .padding(.vertical, 3)
+          .background(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+              .fill(isCustomActive ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
+          )
         }
-        .font(Typography.labelSmall)
-        .foregroundColor(SidebarColors.labelSecondary)
-        .contentShape(Rectangle())
+        .buttonStyle(.plain)
+        .popover(isPresented: $isCustomGradientPopoverPresented, arrowEdge: .trailing) {
+          CustomGradientStudioPopover(state: state)
+        }
+
+        Button {
+          let base: CustomBackdropRecipe
+          if case .customGradient(let recipe) = state.backgroundStyle {
+            base = recipe
+          } else if case .gradient(let preset) = state.backgroundStyle {
+            base = CustomBackdropRecipe.from(preset: preset)
+          } else {
+            base = .defaultRecipe
+          }
+          state.selectBackground(.customGradient(base.randomized()))
+        } label: {
+          Image(systemName: "die.face.5")
+            .font(.system(size: 11, weight: .medium))
+            .foregroundColor(SidebarColors.labelSecondary)
+            .frame(width: 22, height: 20)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.primary.opacity(0.05)))
+        }
+        .buttonStyle(.plain)
+        .tip(L10n.AnnotateBackdrop.randomizeBackdrop)
+
+        Spacer()
+
+        Button {
+          animate(AnnotateSidebarMotion.disclose) { isBackdropGridExpanded.toggle() }
+        } label: {
+          HStack(spacing: 3) {
+            Text(isBackdropGridExpanded ? L10n.AnnotateBackdrop.showLess : L10n.AnnotateBackdrop.showMore)
+            Image(systemName: "chevron.down")
+              .font(.system(size: 8, weight: .semibold))
+              .rotationEffect(.degrees(isBackdropGridExpanded ? 180 : 0))
+          }
+          .font(Typography.labelSmall)
+          .foregroundColor(SidebarColors.labelSecondary)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
       }
-      .buttonStyle(.plain)
+    }
+  }
+
+  private var patternGrid: some View {
+    let activePattern: BackdropPatternSpec? = {
+      if case .pattern(let spec) = snapshot.backgroundStyle { return spec }
+      return nil
+    }()
+
+    return VStack(alignment: .leading, spacing: Spacing.xs) {
+      LazyVGrid(
+        columns: Array(repeating: GridItem(.flexible(), spacing: GridConfig.gap), count: 4),
+        spacing: GridConfig.gap
+      ) {
+        ForEach(BackdropPatternSpec.presets, id: \.kind) { preset in
+          let isSelected = activePattern?.kind == preset.kind
+          let displaySpec = (isSelected ? activePattern : nil) ?? preset
+          Button {
+            state.selectBackground(.pattern(preset))
+          } label: {
+            AnnotateBackdropView(
+              spec: displaySpec.backdropSpec,
+              renderMode: .asynchronous(priority: .background)
+            )
+            .sidebarItemStyle(isSelected: isSelected)
+          }
+          .buttonStyle(.plain)
+          .tip(preset.kind.displayName)
+          .accessibilityLabel(preset.kind.displayName)
+        }
+      }
+
+      if let activePattern {
+        HStack(spacing: Spacing.sm) {
+          Button {
+            state.selectBackground(.pattern(activePattern.toggledTone()))
+          } label: {
+            HStack(spacing: 4) {
+              Image(systemName: "circle.lefthalf.filled")
+                .font(.system(size: 10, weight: .medium))
+              Text(L10n.AnnotateBackdrop.patternInvertTone)
+            }
+            .font(Typography.labelSmall)
+            .foregroundColor(SidebarColors.labelSecondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.primary.opacity(0.05)))
+          }
+          .buttonStyle(.plain)
+
+          Spacer()
+
+          Button {
+            isPatternTunePopoverPresented = true
+          } label: {
+            HStack(spacing: 4) {
+              Image(systemName: "slider.horizontal.3")
+                .font(.system(size: 10, weight: .medium))
+              Text(L10n.AnnotateBackdrop.patternTune)
+            }
+            .font(Typography.labelSmall)
+            .foregroundColor(SidebarColors.labelSecondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.primary.opacity(0.05)))
+          }
+          .buttonStyle(.plain)
+          .popover(isPresented: $isPatternTunePopoverPresented, arrowEdge: .trailing) {
+            PatternTunePopover(state: state)
+          }
+        }
+      }
     }
   }
 
@@ -216,22 +350,47 @@ extension AnnotateSidebarView {
   /// Inset：沿截图边缘色向外补边，内容与外框之间留出均匀空白。
   /// 四边不是纯色时取四边最多的颜色补边，所以任何截图都看得到效果。
   private var insetSlider: some View {
-    CompactSliderRow(
-      label: L10n.Common.inset,
-      value: Binding(
-        get: { state.inset },
-        set: { newValue in
-          state.inset = newValue
-          if newValue > 0, state.backgroundStyle == .none {
-            state.selectBackground(.solidColor(.white))
+    HStack(alignment: .bottom, spacing: 6) {
+      CompactSliderRow(
+        label: L10n.Common.inset,
+        value: Binding(
+          get: { state.inset },
+          set: { newValue in
+            state.inset = newValue
+            if newValue > 0, state.backgroundStyle == .none {
+              state.selectBackground(.solidColor(.white))
+            }
           }
+        ),
+        range: 0 ... 200,
+        onDragging: { isDragging, value in
+          state.previewInset = isDragging ? value : nil
         }
-      ),
-      range: 0 ... 200,
-      onDragging: { isDragging, value in
-        state.previewInset = isDragging ? value : nil
+      )
+
+      if snapshot.inset > 0 {
+        let dotColor = (snapshot.insetColor ?? state.canvasFillColor ?? RGBAColor(hex: 0xFFFFFF)).color
+        Button {
+          isInsetColorPopoverPresented = true
+        } label: {
+          Circle()
+            .fill(dotColor)
+            .frame(width: 15, height: 15)
+            .overlay(
+              Circle().strokeBorder(
+                snapshot.insetColor != nil ? Color.accentColor : Color.primary.opacity(0.25),
+                lineWidth: snapshot.insetColor != nil ? 1.5 : 0.75
+              )
+            )
+            .padding(.bottom, 2)
+        }
+        .buttonStyle(.plain)
+        .tip(L10n.AnnotateBackdrop.insetColorHelp)
+        .popover(isPresented: $isInsetColorPopoverPresented, arrowEdge: .trailing) {
+          InsetColorPopover(state: state)
+        }
       }
-    )
+    }
   }
 
   // MARK: More Options
@@ -278,6 +437,11 @@ extension AnnotateSidebarView {
     var parts: [String] = []
     if let outer = snapshot.outerCornerRadius { parts.append("\(L10n.AnnotateBackdrop.outerCorners) \(Int(outer))") }
     if snapshot.frameStyle != .none { parts.append(snapshot.frameStyle.displayName) }
+    if snapshot.lightingStyle != .none { parts.append(snapshot.lightingStyle.displayName) }
+    if snapshot.usesAmbientShadow { parts.append(L10n.AnnotateBackdrop.ambientShadow) }
+    if !snapshot.canvasWatermark.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      parts.append(L10n.AnnotateBackdrop.canvasWatermarkLabel)
+    }
     if snapshot.imageAlignment != .center { parts.append(L10n.AnnotateUI.alignment) }
     if snapshot.aspectRatio != .auto, snapshot.aspectRatio != .free {
       parts.append(snapshot.aspectRatio.annotateEffectiveDisplayName(orientation: snapshot.aspectRatioOrientation))
@@ -291,11 +455,107 @@ extension AnnotateSidebarView {
 
       frameSection
 
+      if snapshot.frameStyle.hasWindowChrome {
+        TextField(
+          L10n.AnnotateBackdrop.frameTitlePlaceholder,
+          text: Binding(
+            get: { state.frameTitle },
+            set: { state.frameTitle = $0 }
+          )
+        )
+        .textFieldStyle(.roundedBorder)
+        .controlSize(.small)
+        .font(Typography.labelSmall)
+      }
+
+      lightingSection
+
+      Toggle(L10n.AnnotateBackdrop.ambientShadow, isOn: Binding(
+        get: { snapshot.usesAmbientShadow },
+        set: { state.usesAmbientShadow = $0 }
+      ))
+      .toggleStyle(.checkbox)
+      .font(Typography.labelSmall)
+      .foregroundColor(SidebarColors.labelSecondary)
+
+      VStack(alignment: .leading, spacing: Spacing.xs) {
+        Text(L10n.AnnotateBackdrop.canvasWatermarkLabel)
+          .font(Typography.labelSmall)
+          .foregroundColor(SidebarColors.labelSecondary)
+        TextField(
+          L10n.AnnotateBackdrop.canvasWatermarkPlaceholder,
+          text: Binding(
+            get: { state.canvasWatermark },
+            set: { newValue in
+              if !newValue.isEmpty, state.backgroundStyle == .none {
+                state.selectBackground(.gradient(.auto))
+              }
+              state.canvasWatermark = newValue
+            }
+          )
+        )
+        .textFieldStyle(.roundedBorder)
+        .controlSize(.small)
+        .font(Typography.labelSmall)
+      }
+
       HStack(alignment: .top, spacing: Spacing.md) {
         alignmentSection
           .frame(maxWidth: .infinity, alignment: .leading)
         ratioSection
           .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+  }
+
+  private var lightingSection: some View {
+    let columns = Array(repeating: GridItem(.flexible(), spacing: 5), count: 3)
+    return VStack(alignment: .leading, spacing: Spacing.xs) {
+      Text(L10n.AnnotateBackdrop.lightingSection)
+        .font(Typography.labelSmall)
+        .foregroundColor(SidebarColors.labelSecondary)
+      LazyVGrid(columns: columns, spacing: 5) {
+        ForEach(BackdropLightingStyle.allCases) { style in
+          let isSelected = snapshot.lightingStyle == style
+          Button {
+            if style != .none, state.backgroundStyle == .none {
+              state.selectBackground(.gradient(.auto))
+            }
+            state.lightingStyle = style
+          } label: {
+            Text(style.displayName)
+              .font(Typography.labelSmall)
+              .foregroundColor(isSelected ? SidebarColors.labelPrimary : SidebarColors.labelSecondary)
+              .lineLimit(1)
+              .minimumScaleFactor(0.82)
+              .frame(maxWidth: .infinity)
+              .frame(height: 24)
+              .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                  .fill(isSelected ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05))
+              )
+              .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                  .strokeBorder(
+                    isSelected ? Color.accentColor.opacity(0.55) : Color.primary.opacity(0.08),
+                    lineWidth: 0.75
+                  )
+              )
+          }
+          .buttonStyle(.plain)
+          .tip(style.displayName)
+        }
+      }
+
+      if snapshot.lightingStyle != .none {
+        CompactSliderRow(
+          label: L10n.AnnotateBackdrop.lightingIntensity,
+          value: Binding(
+            get: { state.lightingIntensity },
+            set: { state.lightingIntensity = $0 }
+          ),
+          range: 0.1 ... 1.0
+        )
       }
     }
   }
@@ -401,7 +661,9 @@ extension AnnotateSidebarView {
         }
       )) {
         ForEach(AspectRatioOption.annotateCases) { option in
-          Text(option.annotateEffectiveDisplayName(orientation: state.aspectRatioOrientation)).tag(option)
+          let label = option.annotateEffectiveDisplayName(orientation: state.aspectRatioOrientation)
+          let title = option.socialUsageHint(orientation: state.aspectRatioOrientation).map { "\(label) · \($0)" } ?? label
+          Text(title).tag(option)
         }
       }
       .pickerStyle(.menu)

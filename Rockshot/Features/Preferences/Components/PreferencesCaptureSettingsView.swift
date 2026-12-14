@@ -443,6 +443,14 @@ struct CaptureSettingsView: View {
             }
 
             SettingRow(
+              title: L10n.PreferencesCapture.includeInScreenshotsTitle,
+              description: L10n.PreferencesCapture.includeInScreenshotsDescription
+            ) {
+              Toggle("", isOn: $includeOwnAppInScreenshots)
+                .labelsHidden()
+            }
+
+            SettingRow(
               title: L10n.PreferencesCapture.freezeAreaTitle,
               description: L10n.PreferencesCapture.freezeAreaDescription
             ) {
@@ -1094,6 +1102,12 @@ struct CaptureSettingsView: View {
             }
           }
         }
+      }
+      .onChange(of: includeOwnAppInScreenshots) { _ in
+        CaptureChromeWindowRegistry.shared.refreshAppWindowSharingTypes()
+      }
+      .onChange(of: includeOwnAppInRecordings) { _ in
+        CaptureChromeWindowRegistry.shared.refreshAppWindowSharingTypes()
       }
       .onAppear {
         if let pane = PreferencesNavigationState.shared.revealRequest?.pane.flatMap(CaptureSettingsPane.init(rawValue:)) {

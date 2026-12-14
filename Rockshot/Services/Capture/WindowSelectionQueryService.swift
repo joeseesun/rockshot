@@ -105,6 +105,11 @@ enum WindowSelectionQueryService {
   ) -> WindowSelectionSnapshot {
     let ownBundleIdentifier = Bundle.main.bundleIdentifier
     let excludedChromeWindowIDs = CaptureChromeWindowRegistry.shared.screenshotExcludedWindowIDs()
+    let screensByDisplayID = Dictionary(
+      NSScreen.screens.compactMap { screen in screen.displayID.map { ($0, screen) } },
+      uniquingKeysWith: { first, _ in first }
+    )
+    var runningAppsByPID: [pid_t: NSRunningApplication?] = [:]
     var seenWindowIDs = Set<CGWindowID>()
     var orderedCandidates: [WindowSelectionCandidate] = []
 
@@ -121,7 +126,18 @@ enum WindowSelectionQueryService {
       guard let displayID = displayID(for: frame) else { continue }
       guard info.alpha > 0 else { continue }
 
-      let runningApp = info.ownerPID.flatMap { NSRunningApplication(processIdentifier: $0) }
+      let runningApp: NSRunningApplication?
+      if let pid = info.ownerPID {
+        if let cached = runningAppsByPID[pid] {
+          runningApp = cached
+        } else {
+          let resolved = NSRunningApplication(processIdentifier: pid)
+          runningAppsByPID[pid] = resolved
+          runningApp = resolved
+        }
+      } else {
+        runningApp = nil
+      }
       let bundleIdentifier = shareableWindow?.owningApplication?.bundleIdentifier
         ?? runningApp?.bundleIdentifier
 
@@ -142,7 +158,7 @@ enum WindowSelectionQueryService {
       let targetKind = WindowCaptureSelectionPolicy.targetKind(
         windowLayer: windowLayer,
         frame: frame,
-        visibleFrame: NSScreen.screens.first(where: { $0.displayID == displayID })?.visibleFrame,
+        visibleFrame: screensByDisplayID[displayID]?.visibleFrame,
         alpha: info.alpha,
         isOwnApplication: isOwnApplication,
         isSystemOwned: WindowCaptureSelectionPolicy.isSystemOwned(
@@ -180,11 +196,17 @@ enum WindowSelectionQueryService {
   /// Menu extras may close as a side effect of global-hotkey handling, so a later async query
   /// cannot reliably discover or capture them.
   static func captureImmediateMenuBarPopoverCaptures(
-    excludeOwnApplication: Bool
+    excludeOwnApplication: Bool,
+    existingDisplaySnapshots: [CGDirectDisplayID: CGImage] = [:]
   ) -> [ImmediateMenuBarPopoverCapture] {
     let ownBundleIdentifier = Bundle.main.bundleIdentifier
+    let screensByDisplayID = Dictionary(
+      NSScreen.screens.compactMap { screen in screen.displayID.map { ($0, screen) } },
+      uniquingKeysWith: { first, _ in first }
+    )
+    var runningAppsByPID: [pid_t: NSRunningApplication?] = [:]
     var captures: [ImmediateMenuBarPopoverCapture] = []
-    var displaySnapshots: [CGDirectDisplayID: CGImage] = [:]
+    var displaySnapshots = existingDisplaySnapshots
 
     for info in rawWindowInfoList() {
       let windowLayer = info.layer ?? 0
@@ -193,10 +215,19 @@ enum WindowSelectionQueryService {
       let frame = appKitGlobalRect(fromQuartzGlobalRect: quartzBounds).integral
       guard frame.width > 32, frame.height > 32, info.alpha > 0 else { continue }
       guard let displayID = displayID(for: frame) else { continue }
-      guard let display = NSScreen.screens.first(where: { $0.displayID == displayID }) else { continue }
+      guard let display = screensByDisplayID[displayID] else { continue }
 
-      let bundleIdentifier = info.ownerPID.flatMap {
-        NSRunningApplication(processIdentifier: $0)?.bundleIdentifier
+      let bundleIdentifier: String?
+      if let pid = info.ownerPID {
+        if let cached = runningAppsByPID[pid] {
+          bundleIdentifier = cached?.bundleIdentifier
+        } else {
+          let resolved = NSRunningApplication(processIdentifier: pid)
+          runningAppsByPID[pid] = resolved
+          bundleIdentifier = resolved?.bundleIdentifier
+        }
+      } else {
+        bundleIdentifier = nil
       }
       let isOwnApplication = bundleIdentifier == ownBundleIdentifier
       if excludeOwnApplication, isOwnApplication { continue }

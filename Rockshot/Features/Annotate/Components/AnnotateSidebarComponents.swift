@@ -250,7 +250,7 @@ struct BlurredBackgroundEffectButton: View {
       } else {
         placeholderLayer
       }
-    case .none, .gradient:
+    case .none, .gradient, .customGradient, .pattern:
       placeholderLayer
     }
   }

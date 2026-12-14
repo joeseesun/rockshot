@@ -42,6 +42,32 @@ final class CaptureChromeWindowRegistry {
   // back-deployed swift_task_deinitOnExecutor, which aborts on macOS 13-15 (#668).
   deinit {}
 
+  /// Refreshes capture exclusion observers after the user toggles
+  /// "Include Rockshot in Screenshots / Recordings".
+  func refreshAppWindowSharingTypes(
+    includeInScreenshots: Bool,
+    includeInRecordings: Bool
+  ) {
+    let targetType = Self.appWindowSharingType(
+      includeInScreenshots: includeInScreenshots,
+      includeInRecordings: includeInRecordings
+    )
+    entries = entries.filter { $0.value.window != nil }
+    for entry in entries.values where entry.role == .appWindow {
+      if let window = entry.window, window.sharingType != targetType {
+        window.sharingType = targetType
+      }
+    }
+    onChange?()
+  }
+
+  func refreshAppWindowSharingTypes(defaults: UserDefaults = .standard) {
+    refreshAppWindowSharingTypes(
+      includeInScreenshots: defaults.bool(forKey: PreferencesKeys.screenshotIncludeOwnApp),
+      includeInRecordings: defaults.bool(forKey: PreferencesKeys.recordingIncludeOwnApp)
+    )
+  }
+
   /// Marks `window` as capture chrome: visible to screen recorders, excluded from
   /// Rockshot's screenshots by window ID.
   static func configure(_ window: NSWindow, role: Role) {
@@ -49,9 +75,11 @@ final class CaptureChromeWindowRegistry {
     shared.register(window, role: role)
   }
 
-  /// Marks `window` as a Rockshot app window (Quick Access, toasts). Recorders see it only
-  /// when "Include Rockshot in screenshots" or "Include Rockshot in recordings" is on; Rockshot's
-  /// screenshots exclude it by window ID unless the screenshot pref is on.
+  /// Marks `window` as a Rockshot app window (Quick Access, DropShelf, toasts).
+  /// Always stays `.readOnly` because macOS WindowServer permanently latches `.none`
+  /// on an `NSWindow` instance (preventing live toggle of "Include Rockshot in Screenshots").
+  /// Rockshot's own captures exclude `.appWindow` by window ID / `excludeOwnApplication`
+  /// whenever the user preference is off.
   static func configureAppWindow(_ window: NSWindow) {
     let defaults = UserDefaults.standard
     window.sharingType = appWindowSharingType(
@@ -65,7 +93,10 @@ final class CaptureChromeWindowRegistry {
     includeInScreenshots: Bool,
     includeInRecordings: Bool
   ) -> NSWindow.SharingType {
-    includeInScreenshots || includeInRecordings ? .readOnly : .none
+    // `.none` is irreversible per-window on macOS 26 WindowServer; keep `.readOnly` and let
+    // `screenshotExcludedWindowIDs` / `SCContentFilter` control own-app visibility dynamically.
+    _ = (includeInScreenshots, includeInRecordings)
+    return .readOnly
   }
 
   func register(_ window: NSWindow, role: Role) {

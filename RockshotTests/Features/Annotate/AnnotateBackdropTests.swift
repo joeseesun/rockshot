@@ -374,6 +374,165 @@ final class AnnotateBackdropTests: XCTestCase {
     }
   }
 
+  func testInsetClipsDarkWindowCornerArtifactOnNonSolidEdges() throws {
+    let size = CGSize(width: 400, height: 300)
+    let ctx = CGContext(
+      data: nil,
+      width: Int(size.width),
+      height: Int(size.height),
+      bitsPerComponent: 8,
+      bytesPerRow: 0,
+      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    )!
+    // Light window body with a different-colored bottom strip (non-solid edges)
+    ctx.setFillColor(NSColor(srgbRed: 0.96, green: 0.96, blue: 0.96, alpha: 1).cgColor)
+    ctx.fill(CGRect(origin: .zero, size: size))
+    ctx.setFillColor(NSColor(srgbRed: 0.78, green: 0.95, blue: 0.87, alpha: 1).cgColor)
+    ctx.fill(CGRect(x: 150, y: 0, width: 250, height: 60))
+    // Black 6x6 top-left corner artifact (CG y-up: near maxY)
+    ctx.setFillColor(NSColor(srgbRed: 0.06, green: 0.06, blue: 0.06, alpha: 1).cgColor)
+    ctx.fill(CGRect(x: 0, y: size.height - 6, width: 6, height: 6))
+    let sourceCG = try XCTUnwrap(ctx.makeImage())
+
+    var effects = AnnotationCanvasEffects()
+    effects.backgroundStyle = .gradient(.midnight)
+    effects.padding = 20
+    effects.inset = 12
+    effects.cornerRadius = 14
+    effects.shadowIntensity = 0
+    effects.autoBalance = true
+
+    let rendered = try XCTUnwrap(AnnotateExporter.renderCanvasEffectsCGImage(
+      sourceCGImage: sourceCG,
+      logicalSize: size,
+      scale: 1,
+      effects: effects
+    ))
+    let rep = NSBitmapImageRep(cgImage: rendered.image)
+    // Inner top-left corner sits at x = 20 + 12 = 32, y = 20 + 12 = 32 (NSBitmapImageRep y-down).
+    // With concentric inner corner clipping, the black 6x6 artifact must be clipped to the light inset fill.
+    let cornerPixel = try XCTUnwrap(rep.colorAt(x: 33, y: 33)?.usingColorSpace(.sRGB))
+    XCTAssertGreaterThan(cornerPixel.redComponent, 0.8, "Expected black corner artifact to be clipped by inner rounded corner")
+  }
+
+  func testBackdropOuterStripsHaveNoFractionalAlphaSeam() throws {
+    let size = CGSize(width: 600, height: 400)
+    let sourceCG = screenshot(size: size, edge: .white, card: CGRect(x: 40, y: 40, width: 520, height: 320))
+    var effects = AnnotationCanvasEffects()
+    effects.backgroundStyle = .gradient(.aurora)
+    effects.padding = 17.263569
+    effects.inset = 11.838942
+    effects.cornerRadius = 14
+    effects.outerCornerRadius = 10.935855
+    effects.shadowIntensity = 0
+    effects.autoBalance = true
+
+    let rendered = try XCTUnwrap(AnnotateExporter.renderCanvasEffectsCGImage(
+      sourceCGImage: sourceCG,
+      logicalSize: size,
+      scale: 2,
+      effects: effects
+    ))
+    let rep = NSBitmapImageRep(cgImage: rendered.image)
+    // Sample vertical line at x = 10 inside left backdrop strip, well clear of outer corner radius (y = 30 ..< height - 30).
+    for y in 30 ..< (rep.pixelsHigh - 30) {
+      let color = try XCTUnwrap(rep.colorAt(x: 10, y: y))
+      XCTAssertGreaterThanOrEqual(color.alphaComponent, 0.99, "Found transparent strip seam at y=\(y), alpha=\(color.alphaComponent)")
+    }
+  }
+
+  func testEveryPatternPresetRendersDistinctPixels() throws {
+    var seen = Set<Data>()
+    for preset in BackdropPatternSpec.presets {
+      let image = try XCTUnwrap(AnnotateBackdropRenderer.image(preset.backdropSpec, pixelSize: CGSize(width: 64, height: 64)))
+      let data = try XCTUnwrap(image.dataProvider?.data as Data?)
+      seen.insert(data)
+    }
+    XCTAssertEqual(seen.count, BackdropPatternSpec.presets.count)
+  }
+
+  func testCustomGradientKindsRenderAndRoundTripCodable() throws {
+    var seen = Set<Data>()
+    for kind in CustomGradientKind.allCases {
+      let recipe = CustomBackdropRecipe(
+        kind: kind,
+        colors: [RGBAColor(hex: 0x0F172A), RGBAColor(hex: 0x6366F1), RGBAColor(hex: 0x38BDF8)],
+        angle: 120,
+        seed: 77,
+        grain: 0.02,
+        vignette: 0.15
+      )
+      let img = try XCTUnwrap(AnnotateBackdropRenderer.image(recipe.backdropSpec, pixelSize: CGSize(width: 64, height: 64)))
+      let data = try XCTUnwrap(img.dataProvider?.data as Data?)
+      seen.insert(data)
+
+      let codableStyle = try XCTUnwrap(CodableBackgroundStyle(from: .customGradient(recipe)))
+      let payload = AnnotateCanvasPresetPayload(
+        backgroundStyle: codableStyle,
+        padding: 36,
+        shadowIntensity: 0.35,
+        cornerRadius: 14,
+        inset: 10,
+        insetColor: RGBAColor(hex: 0xFFFFFF),
+        frameStyle: .macosLight,
+        frameTitle: "rockshot.qiaomu.ai",
+        canvasWatermark: "@vista8",
+        lightingStyle: .windowFrame,
+        lightingIntensity: 0.5,
+        usesAmbientShadow: true,
+        wallpaperAdjustments: WallpaperAdjustments(customBlurRadius: 12, dimOpacity: 0.25, contentMode: .fit),
+        aspectRatio: .ratio235x1
+      )
+      let encoded = try JSONEncoder().encode(payload)
+      let decoded = try JSONDecoder().decode(AnnotateCanvasPresetPayload.self, from: encoded)
+      XCTAssertTrue(payload.approximatelyEquals(decoded))
+      XCTAssertEqual(decoded.frameTitle, "rockshot.qiaomu.ai")
+      XCTAssertEqual(decoded.canvasWatermark, "@vista8")
+      XCTAssertEqual(decoded.lightingStyle, .windowFrame)
+      XCTAssertTrue(decoded.usesAmbientShadow)
+      XCTAssertEqual(decoded.aspectRatio, .ratio235x1)
+    }
+    XCTAssertEqual(seen.count, CustomGradientKind.allCases.count)
+  }
+
+  func testLightingOverlaysRenderDistinctly() throws {
+    var seen = Set<Data>()
+    for style in BackdropLightingStyle.allCases where style != .none {
+      let overlay = try XCTUnwrap(AnnotateLightingOverlayRenderer.previewImage(style, aspectRatio: 1.5))
+      let data = try XCTUnwrap(overlay.dataProvider?.data as Data?)
+      seen.insert(data)
+    }
+    XCTAssertEqual(seen.count, BackdropLightingStyle.allCases.count - 1)
+  }
+
+  func testBeautify2EffectsRenderFullExportCleanly() throws {
+    let size = CGSize(width: 480, height: 320)
+    let source = NSImage(
+      cgImage: screenshot(size: size, edge: .white, card: CGRect(x: 20, y: 20, width: 440, height: 280)),
+      size: size
+    )
+    var effects = AnnotationCanvasEffects()
+    effects.backgroundStyle = .pattern(BackdropPatternSpec.presets[0])
+    effects.padding = 48
+    effects.inset = 12
+    effects.insetColor = RGBAColor(hex: 0xFFFFFF)
+    effects.cornerRadius = 14
+    effects.frameStyle = .macosDark
+    effects.frameTitle = "rockshot.qiaomu.ai"
+    effects.canvasWatermark = "@vista8 · Rockshot"
+    effects.lightingStyle = .foliage
+    effects.lightingIntensity = 0.5
+    effects.usesAmbientShadow = true
+    effects.shadowIntensity = 0.45
+    effects.aspectRatio = .ratio191x1
+
+    let output = try XCTUnwrap(AnnotateExporter.renderCanvasEffects(sourceImage: source, effects: effects))
+    XCTAssertGreaterThan(output.size.width, size.width)
+    XCTAssertGreaterThan(output.size.height, size.height)
+    XCTAssertEqual(output.size.width / output.size.height, 1.91, accuracy: 0.03)
+  }
+
   private func write(_ image: CGImage, to url: URL) throws {
     let rep = NSBitmapImageRep(cgImage: image)
     let data = try XCTUnwrap(rep.representation(using: .png, properties: [:]))

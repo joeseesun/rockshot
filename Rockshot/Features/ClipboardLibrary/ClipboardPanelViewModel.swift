@@ -414,18 +414,59 @@ final class ClipboardPanelViewModel: ObservableObject {
 
   private func applyFilter(resetFocus: Bool) {
     let query = ClipSmartQuery(queryText)
+    let wordStrings = query.base.highlightWords
+    let hasTruncatedLongClips = !wordStrings.isEmpty && entries.contains { entry in
+      if case .clip(let record) = entry.item,
+         let plain = record.plainText,
+         plain.unicodeScalars.count >= ClipRecord.inMemoryPlainTextMaxScalars {
+        return true
+      }
+      return false
+    }
+    let longClipTextMatches = hasTruncatedLongClips
+      ? store.matchingLongClipIDs(containingAllWords: wordStrings)
+      : []
+
     let now = Date()
     var filteredEntries = entries.filter { [category, tagFilter, appFilter] entry in
-      entry.categories.contains(category)
-        && (tagFilter.map { entry.item.tags.contains($0) } ?? true)
-        && (appFilter.map { $0 == entry.appKey } ?? true)
-        && (query.isEmpty || query.matches(
+      guard entry.categories.contains(category),
+            (tagFilter.map { entry.item.tags.contains($0) } ?? true),
+            (appFilter.map { $0 == entry.appKey } ?? true) else {
+        return false
+      }
+      if query.isEmpty {
+        return true
+      }
+      if query.matches(
+        entry.item,
+        foldedText: nil,
+        categories: entry.categories,
+        typeNames: entry.typeNames,
+        now: now
+      ) {
+        return true
+      }
+      // 内存仅保留长文本前 4096 标量；若关键词落在尾部，命中 SQLite 全文索引即可补回。
+      if hasTruncatedLongClips,
+         case .clip(let record) = entry.item,
+         (record.plainText?.unicodeScalars.count ?? 0) >= ClipRecord.inMemoryPlainTextMaxScalars,
+         longClipTextMatches.contains(record.id) {
+        let nonWordQuery = ClipSmartQuery(
+          base: ClipSearchQuery(tokens: query.base.tokens.filter {
+            if case .word = $0 { return false }
+            return true
+          }),
+          filters: query.filters
+        )
+        return nonWordQuery.matches(
           entry.item,
-          foldedText: entry.foldedText,
+          foldedText: nil,
           categories: entry.categories,
           typeNames: entry.typeNames,
           now: now
-        ))
+        )
+      }
+      return false
     }
     if category == .frequent {
       filteredEntries.sort { lhs, rhs in
@@ -849,7 +890,7 @@ final class ClipboardPanelViewModel: ObservableObject {
 
   func openLink(_ item: ClipFeedItem) {
     guard case .clip(let record) = item, record.kind == .link,
-          let text = record.plainText?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+          let text = ClipPasteService.plainText(of: item)?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
     let normalized = text.lowercased().hasPrefix("www.") ? "https://" + text : text
     if let url = URL(string: normalized) {
       closeRequests.send()

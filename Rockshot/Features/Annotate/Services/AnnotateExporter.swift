@@ -3,14 +3,15 @@
 //  Rockshot
 //
 /**
- * [INPUT]: 依赖 AppKit、CoreImage、ImageIO、SwiftUI、UniformTypeIdentifiers，以及 AnnotateState、AnnotateBackdropRenderer、AnnotateContentBalancer、AnnotateCanvasFrameRenderer、ClipboardHelper 与 SoundManager。
- * [OUTPUT]: 提供 AnnotateExporter（最终图像渲染、画布背景合成、保存、复制到剪贴板与系统分享）。
+ * [INPUT]: 依赖 Accelerate (vImage)、AppKit、ImageIO、SwiftUI、UniformTypeIdentifiers，以及 AnnotateState、AnnotateBackdropRenderer、AnnotateContentBalancer、AnnotateCanvasFrameRenderer、ClipboardHelper 与 SoundManager。
+ * [OUTPUT]: 提供 AnnotateExporter（最终图像渲染、画布背景合成、无 Metal vImage 壁纸模糊缓存、保存、复制到剪贴板与系统分享）。
  * [POS]: Annotate/Services 的唯一导出渲染管线，预览与导出共用同一套 CoreGraphics 绘制顺序。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
+import Accelerate
 import AppKit
-import CoreImage
+import CoreText
 import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
@@ -375,14 +376,16 @@ final class AnnotateExporter {
       width: effectiveBounds.width + frameOutsets.horizontal,
       height: effectiveBounds.height + frameOutsets.vertical
     )
-    let backdropSpec: BackdropSpec?
-    if case .gradient(let preset) = effects.backgroundStyle {
-      backdropSpec = preset == .auto
-        ? AnnotateBackdropPalette.adaptiveSpec(for: sourceCGImage)
-        : preset.spec
-    } else {
-      backdropSpec = nil
-    }
+    let backdropSpec = resolvedBackdropSpec(
+      for: effects.backgroundStyle,
+      sourceCGImage: sourceCGImage
+    )
+    let resolvedFill = effects.insetColor ?? balance?.fill
+    let shadowColor = resolvedShadowColor(
+      for: effects.backgroundStyle,
+      backdropSpec: backdropSpec,
+      usesAmbientShadow: effects.usesAmbientShadow
+    )
 
     let totalSize: NSSize = effects.aspectRatio.canvasSize(
       for: framedSize,
@@ -445,11 +448,43 @@ final class AnnotateExporter {
         sourceLogicalSize: logicalSize,
         sourceCGImage: sourceCGImage,
         cornerRadius: effects.cornerRadius,
-        fill: balance?.fill,
+        fill: resolvedFill,
         isCombineMode: false
       )
       AnnotateBackdropRenderer.draw(
         backdropSpec ?? preset.spec,
+        in: context,
+        rect: fullRect,
+        opaqueExclusionRect: exclusion
+      )
+    case .customGradient(let recipe):
+      let exclusion = backdropOpaqueExclusionRect(
+        imageRect: imageRect,
+        effectiveBounds: effectiveBounds,
+        sourceLogicalSize: logicalSize,
+        sourceCGImage: sourceCGImage,
+        cornerRadius: effects.cornerRadius,
+        fill: resolvedFill,
+        isCombineMode: false
+      )
+      AnnotateBackdropRenderer.draw(
+        backdropSpec ?? recipe.backdropSpec,
+        in: context,
+        rect: fullRect,
+        opaqueExclusionRect: exclusion
+      )
+    case .pattern(let pattern):
+      let exclusion = backdropOpaqueExclusionRect(
+        imageRect: imageRect,
+        effectiveBounds: effectiveBounds,
+        sourceLogicalSize: logicalSize,
+        sourceCGImage: sourceCGImage,
+        cornerRadius: effects.cornerRadius,
+        fill: resolvedFill,
+        isCombineMode: false
+      )
+      AnnotateBackdropRenderer.draw(
+        backdropSpec ?? pattern.backdropSpec,
         in: context,
         rect: fullRect,
         opaqueExclusionRect: exclusion
@@ -466,16 +501,39 @@ final class AnnotateExporter {
          let preset = WallpaperPreset(rawValue: presetName) {
         drawLinearGradient(colors: preset.colors, in: context, size: totalSize)
       } else if let resolvedWallpaper {
-        context.draw(resolvedWallpaper, in: fullRect)
-        if effects.isBlurredBackgroundEnabled {
+        drawWallpaperCGImage(
+          resolvedWallpaper,
+          in: context,
+          rect: fullRect,
+          contentMode: effects.wallpaperAdjustments.contentMode,
+          dimOpacity: effects.wallpaperAdjustments.dimOpacity
+        )
+        if effects.isBlurredBackgroundEnabled && effects.wallpaperAdjustments.customBlurRadius == nil {
           drawBlurredBackgroundTint(effect: effects.blurredBackgroundEffect, in: context, rect: fullRect)
         }
       }
     case .blurred:
       if let resolvedWallpaper {
-        context.draw(resolvedWallpaper, in: fullRect)
-        drawBlurredBackgroundTint(effect: effects.blurredBackgroundEffect, in: context, rect: fullRect)
+        drawWallpaperCGImage(
+          resolvedWallpaper,
+          in: context,
+          rect: fullRect,
+          contentMode: effects.wallpaperAdjustments.contentMode,
+          dimOpacity: effects.wallpaperAdjustments.dimOpacity
+        )
+        if effects.wallpaperAdjustments.customBlurRadius == nil {
+          drawBlurredBackgroundTint(effect: effects.blurredBackgroundEffect, in: context, rect: fullRect)
+        }
       }
+    }
+
+    if hasBackdrop, effects.lightingStyle != .none {
+      AnnotateLightingOverlayRenderer.draw(
+        effects.lightingStyle,
+        intensity: effects.lightingIntensity,
+        in: context,
+        rect: fullRect
+      )
     }
 
     drawScreenshotPlate(
@@ -483,8 +541,10 @@ final class AnnotateExporter {
       canvasRect: fullRect,
       cornerRadius: effects.cornerRadius,
       shadowIntensity: hasBackdrop ? effects.shadowIntensity : 0,
-      fill: balance?.fill,
+      shadowColor: shadowColor,
+      fill: resolvedFill,
       frameStyle: frameStyle,
+      frameTitle: effects.frameTitle,
       in: context
     ) {
       let sourceImageBounds = CGRect(origin: .zero, size: logicalSize)
@@ -496,6 +556,19 @@ final class AnnotateExporter {
         width: visibleSourceBounds.width,
         height: visibleSourceBounds.height
       )
+      let innerRadius = balance.map {
+        AnnotateContentBalancer.innerCornerRadius(
+          outerCornerRadius: effects.cornerRadius,
+          inset: effects.inset,
+          hasSolidEdges: $0.hasSolidEdges,
+          imageSize: drawRect.size
+        )
+      } ?? 0
+      context.saveGState()
+      if innerRadius > 0 {
+        context.addPath(CGPath(roundedRect: drawRect, cornerWidth: innerRadius, cornerHeight: innerRadius, transform: nil))
+        context.clip()
+      }
       if let pixelRect = sourcePixelCropRect(
         for: visibleSourceBounds,
         imageSize: logicalSize,
@@ -505,6 +578,26 @@ final class AnnotateExporter {
       } else {
         context.draw(sourceCGImage, in: drawRect)
       }
+      context.restoreGState()
+    }
+
+    if hasBackdrop, effects.lightingStyle != .none {
+      AnnotateLightingOverlayRenderer.draw(
+        effects.lightingStyle,
+        intensity: effects.lightingIntensity * 0.24,
+        in: context,
+        rect: fullRect
+      )
+    }
+
+    if hasBackdrop, !effects.canvasWatermark.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      drawCanvasWatermark(
+        effects.canvasWatermark,
+        in: context,
+        canvasRect: fullRect,
+        plateRect: frameStyle.windowRect(for: imageRect),
+        isDarkBackdrop: isDarkBackdrop(effects.backgroundStyle, backdropSpec: backdropSpec)
+      )
     }
 
     guard let outputCGImage = context.makeImage() else { return nil }
@@ -549,14 +642,16 @@ final class AnnotateExporter {
       width: effectiveBounds.width + frameOutsets.horizontal,
       height: effectiveBounds.height + frameOutsets.vertical
     )
-    let backdropSpec: BackdropSpec?
-    if case .gradient(let preset) = effects.backgroundStyle {
-      backdropSpec = preset == .auto
-        ? sourceCGImage.map(AnnotateBackdropPalette.adaptiveSpec(for:)) ?? preset.spec
-        : preset.spec
-    } else {
-      backdropSpec = nil
-    }
+    let backdropSpec = resolvedBackdropSpec(
+      for: effects.backgroundStyle,
+      sourceCGImage: sourceCGImage
+    )
+    let resolvedFill = effects.insetColor ?? balance?.fill
+    let shadowColor = resolvedShadowColor(
+      for: effects.backgroundStyle,
+      backdropSpec: backdropSpec,
+      usesAmbientShadow: effects.usesAmbientShadow
+    )
 
     let totalSize: NSSize = effects.aspectRatio.canvasSize(
       for: framedSize,
@@ -612,14 +707,14 @@ final class AnnotateExporter {
     )
     let imageRect = CGRect(origin: destinationOrigin, size: effectiveBounds.size)
     let opaqueExclusion: CGRect?
-    if case .gradient = effects.backgroundStyle {
+    if effects.backgroundStyle.usesProceduralBackdropRenderer {
       opaqueExclusion = backdropOpaqueExclusionRect(
         imageRect: imageRect,
         effectiveBounds: effectiveBounds,
         sourceLogicalSize: sourceImage.size,
         sourceCGImage: sourceCGImage,
         cornerRadius: effects.cornerRadius,
-        fill: balance?.fill,
+        fill: resolvedFill,
         isCombineMode: false
       )
     } else {
@@ -633,20 +728,60 @@ final class AnnotateExporter {
       opaqueExclusionRect: opaqueExclusion
     )
 
+    let fullCanvasRect = CGRect(origin: .zero, size: totalSize)
+    if hasBackdrop, effects.lightingStyle != .none {
+      AnnotateLightingOverlayRenderer.draw(
+        effects.lightingStyle,
+        intensity: effects.lightingIntensity,
+        in: context,
+        rect: fullCanvasRect
+      )
+    }
+
     drawScreenshotPlate(
       imageRect: imageRect,
-      canvasRect: CGRect(origin: .zero, size: totalSize),
+      canvasRect: fullCanvasRect,
       cornerRadius: effects.cornerRadius,
       shadowIntensity: hasBackdrop ? effects.shadowIntensity : 0,
-      fill: balance?.fill,
+      shadowColor: shadowColor,
+      fill: resolvedFill,
       frameStyle: frameStyle,
+      frameTitle: effects.frameTitle,
       in: context
     ) {
+      let innerRadius = balance.map {
+        AnnotateContentBalancer.innerCornerRadius(
+          outerCornerRadius: effects.cornerRadius,
+          inset: effects.inset,
+          hasSolidEdges: $0.hasSolidEdges,
+          imageSize: sourceImage.size
+        )
+      } ?? 0
       drawSourceImage(
         sourceImage,
         effectiveBounds: effectiveBounds,
         destinationOrigin: destinationOrigin,
+        innerCornerRadius: innerRadius,
         in: context
+      )
+    }
+
+    if hasBackdrop, effects.lightingStyle != .none {
+      AnnotateLightingOverlayRenderer.draw(
+        effects.lightingStyle,
+        intensity: effects.lightingIntensity * 0.24,
+        in: context,
+        rect: fullCanvasRect
+      )
+    }
+
+    if hasBackdrop, !effects.canvasWatermark.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      drawCanvasWatermark(
+        effects.canvasWatermark,
+        in: context,
+        canvasRect: fullCanvasRect,
+        plateRect: frameStyle.windowRect(for: imageRect),
+        isDarkBackdrop: isDarkBackdrop(effects.backgroundStyle, backdropSpec: backdropSpec)
       )
     }
 
@@ -818,9 +953,9 @@ final class AnnotateExporter {
       height: effectiveBounds.height
     )
 
-    // Draw background (skipping proven-opaque screenshot interior for gradient backdrops)
+    // Draw background (skipping proven-opaque screenshot interior for procedural backdrops)
     let opaqueExclusion: CGRect?
-    if case .gradient = snapshot.backgroundStyle {
+    if snapshot.backgroundStyle.usesProceduralBackdropRenderer {
       opaqueExclusion = backdropOpaqueExclusionRect(
         imageRect: imageRect,
         effectiveBounds: effectiveBounds,
@@ -839,15 +974,31 @@ final class AnnotateExporter {
       size: totalSize,
       opaqueExclusionRect: opaqueExclusion
     )
+    let flatCanvasRect = CGRect(origin: .zero, size: totalSize)
+    if hasBackdrop, snapshot.lightingStyle != .none {
+      AnnotateLightingOverlayRenderer.draw(
+        snapshot.lightingStyle,
+        intensity: snapshot.lightingIntensity,
+        in: context,
+        rect: flatCanvasRect
+      )
+    }
+    let flatShadowColor = resolvedShadowColor(
+      for: snapshot.backgroundStyle,
+      backdropSpec: snapshot.backdropSpec,
+      usesAmbientShadow: snapshot.usesAmbientShadow
+    )
     // Combine mode keeps the rounded clip through the annotation pass (stitched layers
     // are annotations), so it clips here and resets after annotations.
     drawScreenshotPlate(
       imageRect: imageRect,
-      canvasRect: CGRect(origin: .zero, size: totalSize),
+      canvasRect: flatCanvasRect,
       cornerRadius: snapshot.cornerRadius,
       shadowIntensity: hasBackdrop ? snapshot.shadowIntensity : 0,
+      shadowColor: flatShadowColor,
       fill: snapshot.canvasFill,
       frameStyle: activeFrameStyle,
+      frameTitle: snapshot.frameTitle,
       keepsClip: snapshot.isCombineMode,
       in: context
     ) {
@@ -855,6 +1006,7 @@ final class AnnotateExporter {
         sourceImage,
         effectiveBounds: effectiveBounds,
         destinationOrigin: CGPoint(x: destX, y: destY),
+        innerCornerRadius: snapshot.innerScreenshotCornerRadius,
         in: context
       )
     }
@@ -940,6 +1092,25 @@ final class AnnotateExporter {
       context.restoreGState()
     }
 
+    if hasBackdrop, snapshot.lightingStyle != .none {
+      AnnotateLightingOverlayRenderer.draw(
+        snapshot.lightingStyle,
+        intensity: snapshot.lightingIntensity * 0.24,
+        in: context,
+        rect: flatCanvasRect
+      )
+    }
+
+    if hasBackdrop, !snapshot.canvasWatermark.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      drawCanvasWatermark(
+        snapshot.canvasWatermark,
+        in: context,
+        canvasRect: flatCanvasRect,
+        plateRect: activeFrameStyle.windowRect(for: imageRect),
+        isDarkBackdrop: isDarkBackdrop(snapshot.backgroundStyle, backdropSpec: snapshot.backdropSpec)
+      )
+    }
+
     NSGraphicsContext.restoreGraphicsState()
 
     let image = NSImage(size: totalSize)
@@ -954,8 +1125,10 @@ final class AnnotateExporter {
     canvasRect: CGRect,
     cornerRadius: CGFloat,
     shadowIntensity: CGFloat,
+    shadowColor: CGColor = CGColor(gray: 0, alpha: 1),
     fill: RGBAColor?,
     frameStyle: CanvasFrameStyle,
+    frameTitle: String = "",
     keepsClip: Bool = false,
     in context: CGContext,
     drawPixels: () -> Void
@@ -970,9 +1143,16 @@ final class AnnotateExporter {
       canvasRect: canvasRect,
       cornerRadius: shadowCornerRadius,
       intensity: shadowIntensity,
+      shadowColor: shadowColor,
       in: context
     )
-    AnnotateCanvasFrameRenderer.drawUnderlay(frameStyle, imageRect: imageRect, cornerRadius: cornerRadius, in: context)
+    AnnotateCanvasFrameRenderer.drawUnderlay(
+      frameStyle,
+      imageRect: imageRect,
+      cornerRadius: cornerRadius,
+      title: frameTitle,
+      in: context
+    )
 
     context.saveGState()
     if cornerRadius > 0 || frameStyle.hasWindowChrome {
@@ -1001,6 +1181,7 @@ final class AnnotateExporter {
     canvasRect: CGRect,
     cornerRadius: CGFloat,
     intensity: CGFloat,
+    shadowColor: CGColor = CGColor(gray: 0, alpha: 1),
     in context: CGContext
   ) {
     let opacity = min(max(intensity, 0), 1)
@@ -1035,6 +1216,7 @@ final class AnnotateExporter {
          canvasRect: canvasRect,
          cornerRadius: radius,
          opacity: opacity,
+         shadowColor: shadowColor,
          deviceScale: max(deviceScaleX, deviceScaleY)
        ) {
       context.interpolationQuality = .high
@@ -1043,16 +1225,17 @@ final class AnnotateExporter {
       return
     }
 
+    let resolvedShadow = shadowColor.copy(alpha: opacity) ?? CGColor(gray: 0, alpha: opacity)
     context.setShadow(
       offset: CGSize(
         width: AnnotateCanvasDefaults.shadowOffsetX,
         height: -AnnotateCanvasDefaults.shadowOffsetY
       ),
       blur: AnnotateCanvasDefaults.shadowRadius,
-      color: NSColor.black.withAlphaComponent(opacity).cgColor
+      color: resolvedShadow
     )
     context.addPath(silhouette)
-    context.setFillColor(NSColor.black.cgColor)
+    context.setFillColor(shadowColor)
     context.fillPath()
     context.restoreGState()
   }
@@ -1062,6 +1245,7 @@ final class AnnotateExporter {
     canvasRect: CGRect,
     cornerRadius: CGFloat,
     opacity: CGFloat,
+    shadowColor: CGColor = CGColor(gray: 0, alpha: 1),
     deviceScale: CGFloat
   ) -> CGImage? {
     let quarterScale = max(0.25 * deviceScale, 0.25)
@@ -1111,6 +1295,7 @@ final class AnnotateExporter {
     // vector even-odd clip, producing a sharp dark border even at tiny shadowIntensity.
     let offCanvasShift = CGFloat(bufWidth) + ceil(scaledBlur * 4) + 64
 
+    let resolvedShadow = shadowColor.copy(alpha: opacity) ?? CGColor(gray: 0, alpha: opacity)
     shadowContext.saveGState()
     shadowContext.setShadow(
       offset: CGSize(
@@ -1118,11 +1303,11 @@ final class AnnotateExporter {
         height: -AnnotateCanvasDefaults.shadowOffsetY * sy
       ),
       blur: scaledBlur,
-      color: CGColor(gray: 0, alpha: opacity)
+      color: resolvedShadow
     )
     shadowContext.translateBy(x: -offCanvasShift, y: 0)
     shadowContext.addPath(scaledSilhouette)
-    shadowContext.setFillColor(CGColor(gray: 0, alpha: 1))
+    shadowContext.setFillColor(shadowColor)
     shadowContext.fillPath()
     shadowContext.restoreGState()
     return shadowContext.makeImage()
@@ -1134,6 +1319,7 @@ final class AnnotateExporter {
     _ sourceImage: NSImage,
     effectiveBounds: CGRect,
     destinationOrigin: CGPoint,
+    innerCornerRadius: CGFloat = 0,
     in context: CGContext
   ) {
     let sourceImageBounds = CGRect(origin: .zero, size: sourceImage.size)
@@ -1146,6 +1332,7 @@ final class AnnotateExporter {
       width: visibleSourceBounds.width,
       height: visibleSourceBounds.height
     )
+    let clampedInnerRadius = min(max(innerCornerRadius, 0), min(destinationRect.width, destinationRect.height) / 2)
     guard
       let sourceCGImage = bestCGImage(from: sourceImage),
       let sourcePixelRect = sourcePixelCropRect(
@@ -1161,7 +1348,13 @@ final class AnnotateExporter {
         width: visibleSourceBounds.width,
         height: visibleSourceBounds.height
       )
+      context.saveGState()
+      if clampedInnerRadius > 0 {
+        context.addPath(CGPath(roundedRect: destinationRect, cornerWidth: clampedInnerRadius, cornerHeight: clampedInnerRadius, transform: nil))
+        context.clip()
+      }
       sourceImage.draw(in: destinationRect, from: sourceRect, operation: .sourceOver, fraction: 1.0)
+      context.restoreGState()
       return
     }
 
@@ -1174,6 +1367,10 @@ final class AnnotateExporter {
       && abs(destinationPixelSize.height - CGFloat(croppedImage.height)) < 0.5
 
     context.saveGState()
+    if clampedInnerRadius > 0 {
+      context.addPath(CGPath(roundedRect: destinationRect, cornerWidth: clampedInnerRadius, cornerHeight: clampedInnerRadius, transform: nil))
+      context.clip()
+    }
     context.interpolationQuality = drawsOneToOne ? .none : .high
     context.draw(croppedImage, in: destinationRect)
     context.restoreGState()
@@ -1306,6 +1503,22 @@ final class AnnotateExporter {
         opaqueExclusionRect: opaqueExclusionRect
       )
 
+    case .customGradient(let recipe):
+      AnnotateBackdropRenderer.draw(
+        snapshot.backdropSpec ?? recipe.backdropSpec,
+        in: context,
+        rect: rect,
+        opaqueExclusionRect: opaqueExclusionRect
+      )
+
+    case .pattern(let pattern):
+      AnnotateBackdropRenderer.draw(
+        snapshot.backdropSpec ?? pattern.backdropSpec,
+        in: context,
+        rect: rect,
+        opaqueExclusionRect: opaqueExclusionRect
+      )
+
     case .solidColor(let color):
       context.setFillColor(NSColor(color).cgColor)
       context.fill(rect)
@@ -1321,16 +1534,30 @@ final class AnnotateExporter {
         return
       }
       if let wallpaper = snapshot.resolvedBackgroundImage {
-        wallpaper.draw(in: rect)
-        if snapshot.isBlurredBackgroundEffectActive {
+        drawWallpaperNSImage(
+          wallpaper,
+          in: context,
+          rect: rect,
+          contentMode: snapshot.wallpaperAdjustments.contentMode,
+          dimOpacity: snapshot.wallpaperAdjustments.dimOpacity
+        )
+        if snapshot.isBlurredBackgroundEffectActive && snapshot.wallpaperAdjustments.customBlurRadius == nil {
           drawBlurredBackgroundTint(effect: snapshot.blurredBackgroundEffect, in: context, rect: rect)
         }
       }
 
     case .blurred:
       if let wallpaper = snapshot.resolvedBackgroundImage {
-        wallpaper.draw(in: rect)
-        drawBlurredBackgroundTint(effect: snapshot.blurredBackgroundEffect, in: context, rect: rect)
+        drawWallpaperNSImage(
+          wallpaper,
+          in: context,
+          rect: rect,
+          contentMode: snapshot.wallpaperAdjustments.contentMode,
+          dimOpacity: snapshot.wallpaperAdjustments.dimOpacity
+        )
+        if snapshot.wallpaperAdjustments.customBlurRadius == nil {
+          drawBlurredBackgroundTint(effect: snapshot.blurredBackgroundEffect, in: context, rect: rect)
+        }
       }
     }
   }
@@ -1356,6 +1583,22 @@ final class AnnotateExporter {
         opaqueExclusionRect: opaqueExclusionRect
       )
 
+    case .customGradient(let recipe):
+      AnnotateBackdropRenderer.draw(
+        backdropSpec ?? recipe.backdropSpec,
+        in: context,
+        rect: rect,
+        opaqueExclusionRect: opaqueExclusionRect
+      )
+
+    case .pattern(let pattern):
+      AnnotateBackdropRenderer.draw(
+        backdropSpec ?? pattern.backdropSpec,
+        in: context,
+        rect: rect,
+        opaqueExclusionRect: opaqueExclusionRect
+      )
+
     case .solidColor(let color):
       context.setFillColor(NSColor(color).cgColor)
       context.fill(rect)
@@ -1374,10 +1617,17 @@ final class AnnotateExporter {
       if let wallpaper = resolveWallpaperImage(
         for: url,
         blurredEffect: effects.blurredBackgroundEffect,
-        preferBlurred: preferBlurred
+        preferBlurred: preferBlurred,
+        customBlurRadius: effects.wallpaperAdjustments.customBlurRadius
       ) {
-        wallpaper.draw(in: rect)
-        if preferBlurred {
+        drawWallpaperNSImage(
+          wallpaper,
+          in: context,
+          rect: rect,
+          contentMode: effects.wallpaperAdjustments.contentMode,
+          dimOpacity: effects.wallpaperAdjustments.dimOpacity
+        )
+        if preferBlurred && effects.wallpaperAdjustments.customBlurRadius == nil {
           drawBlurredBackgroundTint(effect: effects.blurredBackgroundEffect, in: context, rect: rect)
         }
       }
@@ -1386,10 +1636,19 @@ final class AnnotateExporter {
       if let wallpaper = resolveWallpaperImage(
         for: url,
         blurredEffect: effects.blurredBackgroundEffect,
-        preferBlurred: true
+        preferBlurred: true,
+        customBlurRadius: effects.wallpaperAdjustments.customBlurRadius
       ) {
-        wallpaper.draw(in: rect)
-        drawBlurredBackgroundTint(effect: effects.blurredBackgroundEffect, in: context, rect: rect)
+        drawWallpaperNSImage(
+          wallpaper,
+          in: context,
+          rect: rect,
+          contentMode: effects.wallpaperAdjustments.contentMode,
+          dimOpacity: effects.wallpaperAdjustments.dimOpacity
+        )
+        if effects.wallpaperAdjustments.customBlurRadius == nil {
+          drawBlurredBackgroundTint(effect: effects.blurredBackgroundEffect, in: context, rect: rect)
+        }
       }
     }
   }
@@ -1422,13 +1681,495 @@ final class AnnotateExporter {
   private static func resolveWallpaperImage(
     for url: URL,
     blurredEffect: BlurredBackgroundEffect,
-    preferBlurred: Bool
+    preferBlurred: Bool,
+    customBlurRadius: CGFloat? = nil
   ) -> NSImage? {
-    let image = SandboxFileAccessManager.shared.withScopedAccess(to: url) {
-      NSImage(contentsOf: url)
+    let resolvedURL = SystemWallpaperManager.shared.resolveDisplayURL(for: url) ?? url
+    let image = SandboxFileAccessManager.shared.withScopedAccess(to: resolvedURL) {
+      NSImage(contentsOf: resolvedURL)
+    }
+    if let customBlurRadius, customBlurRadius > 0.1 {
+      return makeCustomBlurredBackgroundImage(from: image, blurRadius: customBlurRadius)
     }
     guard preferBlurred else { return image }
     return makeBlurredBackgroundImage(from: image, effect: blurredEffect)
+  }
+
+  nonisolated static func resolvedBackdropSpec(
+    for style: BackgroundStyle,
+    sourceCGImage: CGImage?
+  ) -> BackdropSpec? {
+    switch style {
+    case .gradient(let preset):
+      if preset == .auto, let sourceCGImage {
+        return AnnotateBackdropPalette.adaptiveSpec(for: sourceCGImage)
+      }
+      return preset.spec
+    case .customGradient(let recipe):
+      return recipe.backdropSpec
+    case .pattern(let pattern):
+      return pattern.backdropSpec
+    case .none, .wallpaper, .blurred, .solidColor:
+      return nil
+    }
+  }
+
+  /// 环境色阴影：从背景代表色中抽取低明度、保色相的深色调，使卡片悬浮感更通透自然。
+  nonisolated static func resolvedShadowColor(
+    for style: BackgroundStyle,
+    backdropSpec: BackdropSpec?,
+    usesAmbientShadow: Bool
+  ) -> CGColor {
+    guard usesAmbientShadow else { return CGColor(gray: 0, alpha: 1) }
+    let base: BackdropColor?
+    if let spec = backdropSpec {
+      let reps = spec.representativeColors
+      base = reps.first
+    } else if case .solidColor(let color) = style, let rgba = RGBAColor(color: color) {
+      base = rgba.backdropColor
+    } else {
+      base = nil
+    }
+    guard let base else { return CGColor(gray: 0, alpha: 1) }
+    // 将背景主色大幅压暗但保留色相倾向，避免浅色阴影发灰发脏。
+    let tinted = base.mixed(with: .black, 0.72)
+    return CGColor(srgbRed: tinted.red, green: tinted.green, blue: tinted.blue, alpha: 1)
+  }
+
+  nonisolated static func isDarkBackdrop(_ style: BackgroundStyle, backdropSpec: BackdropSpec?) -> Bool {
+    if let spec = backdropSpec {
+      return spec.isDark
+    }
+    switch style {
+    case .solidColor(let color):
+      if let rgba = RGBAColor(color: color) {
+        return rgba.backdropColor.luminance < 0.45
+      }
+      return true
+    case .pattern(let pattern):
+      return pattern.isDark
+    default:
+      return true
+    }
+  }
+
+  nonisolated private static func drawWallpaperCGImage(
+    _ image: CGImage,
+    in context: CGContext,
+    rect: CGRect,
+    contentMode: WallpaperContentMode,
+    dimOpacity: CGFloat
+  ) {
+    let imgW = CGFloat(image.width)
+    let imgH = CGFloat(image.height)
+    guard imgW > 0, imgH > 0, rect.width > 0, rect.height > 0 else { return }
+
+    context.saveGState()
+    context.clip(to: rect)
+    context.interpolationQuality = .high
+
+    switch contentMode {
+    case .fill:
+      let scale = max(rect.width / imgW, rect.height / imgH)
+      let drawW = imgW * scale
+      let drawH = imgH * scale
+      let drawRect = CGRect(
+        x: rect.midX - drawW / 2,
+        y: rect.midY - drawH / 2,
+        width: drawW,
+        height: drawH
+      )
+      context.draw(image, in: drawRect)
+
+    case .fit:
+      context.setFillColor(CGColor(srgbRed: 0.08, green: 0.09, blue: 0.11, alpha: 1))
+      context.fill(rect)
+      let scale = min(rect.width / imgW, rect.height / imgH)
+      let drawW = imgW * scale
+      let drawH = imgH * scale
+      let drawRect = CGRect(
+        x: rect.midX - drawW / 2,
+        y: rect.midY - drawH / 2,
+        width: drawW,
+        height: drawH
+      )
+      context.draw(image, in: drawRect)
+
+    case .tile:
+      let tileW = min(max(imgW * 0.5, 160), rect.width)
+      let tileH = tileW * (imgH / imgW)
+      context.draw(image, in: CGRect(x: rect.minX, y: rect.minY, width: tileW, height: tileH), byTiling: true)
+    }
+
+    if dimOpacity > 0.001 {
+      context.setFillColor(CGColor(gray: 0, alpha: min(max(dimOpacity, 0), 0.65)))
+      context.fill(rect)
+    }
+    context.restoreGState()
+  }
+
+  nonisolated private static func drawWallpaperNSImage(
+    _ image: NSImage,
+    in context: CGContext,
+    rect: CGRect,
+    contentMode: WallpaperContentMode,
+    dimOpacity: CGFloat
+  ) {
+    if let cg = bestCGImage(from: image) {
+      drawWallpaperCGImage(cg, in: context, rect: rect, contentMode: contentMode, dimOpacity: dimOpacity)
+      return
+    }
+    context.saveGState()
+    context.clip(to: rect)
+    image.draw(in: rect)
+    if dimOpacity > 0.001 {
+      context.setFillColor(CGColor(gray: 0, alpha: min(max(dimOpacity, 0), 0.65)))
+      context.fill(rect)
+    }
+    context.restoreGState()
+  }
+
+  /// 在背景底部留白区居中绘制克制的底部署名/水印，自动随背景明暗反色。
+  nonisolated private static func drawCanvasWatermark(
+    _ rawText: String,
+    in context: CGContext,
+    canvasRect: CGRect,
+    plateRect: CGRect,
+    isDarkBackdrop: Bool
+  ) {
+    let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+    let bottomStripHeight = plateRect.minY - canvasRect.minY
+    guard !text.isEmpty, bottomStripHeight >= 14 else { return }
+
+    let fontSize = min(max(bottomStripHeight * 0.42, 9.5), 14)
+    let font = CTFontCreateUIFontForLanguage(.system, fontSize, nil)
+      ?? CTFontCreateWithName("HelveticaNeue-Medium" as CFString, fontSize, nil)
+    let ink = isDarkBackdrop
+      ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.72)
+      : CGColor(srgbRed: 0.10, green: 0.12, blue: 0.16, alpha: 0.68)
+
+    let attrs: [NSAttributedString.Key: Any] = [
+      .font: font,
+      .foregroundColor: ink,
+    ]
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+    var ascent: CGFloat = 0
+    var descent: CGFloat = 0
+    var leading: CGFloat = 0
+    let textWidth = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+    let maxWidth = max(40, canvasRect.width - 32)
+    let finalLine: CTLine
+    if textWidth > maxWidth {
+      let token = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: attrs))
+      finalLine = CTLineCreateTruncatedLine(line, Double(maxWidth), .end, token) ?? line
+    } else {
+      finalLine = line
+    }
+    let finalWidth = CGFloat(CTLineGetTypographicBounds(finalLine, &ascent, &descent, &leading))
+
+    context.saveGState()
+    context.textMatrix = .identity
+    let x = canvasRect.midX - finalWidth / 2
+    let y = canvasRect.minY + (bottomStripHeight - (ascent - descent)) / 2
+    context.textPosition = CGPoint(x: x, y: y)
+    CTLineDraw(finalLine, context)
+    context.restoreGState()
+  }
+
+  nonisolated enum WallpaperBlurSpec: Equatable {
+    case none
+    case preset(BlurredBackgroundEffect)
+    case custom(CGFloat)
+
+    var cacheKeyComponent: String {
+      switch self {
+      case .none:
+        return "none"
+      case .preset(let effect):
+        return "preset:\(effect.rawValue)"
+      case .custom(let radius):
+        let clamped = min(max(radius, 0), 40)
+        return "custom:\(Int((clamped * 10).rounded()))"
+      }
+    }
+  }
+
+  private final class CachedWallpaperEntry: NSObject, @unchecked Sendable {
+    let cgImage: CGImage
+    let pointSize: CGSize
+
+    init(cgImage: CGImage, pointSize: CGSize) {
+      self.cgImage = cgImage
+      self.pointSize = pointSize
+    }
+  }
+
+  nonisolated private static let wallpaperCGImageCache: NSCache<NSString, CachedWallpaperEntry> = {
+    let cache = NSCache<NSString, CachedWallpaperEntry>()
+    cache.countLimit = 6
+    return cache
+  }()
+
+  nonisolated static func clearWallpaperBlurCache() {
+    wallpaperCGImageCache.removeAllObjects()
+  }
+
+  nonisolated private static func wallpaperCacheKey(for url: URL, blurSpec: WallpaperBlurSpec) -> NSString {
+    let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+    let fileSize = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+    let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+    return "\(url.standardizedFileURL.path)|\(fileSize)|\(Int64(mtime))|\(blurSpec.cacheKeyComponent)" as NSString
+  }
+
+  /// Fast 0ms cache lookup used by `AnnotateState` when opening an editor whose wallpaper was
+  /// already blurred by `ScreenshotPresetAutoApplier` or an earlier session.
+  nonisolated static func peekCachedWallpaperImage(
+    at url: URL,
+    blurSpec: WallpaperBlurSpec
+  ) -> NSImage? {
+    let key = wallpaperCacheKey(for: url, blurSpec: blurSpec)
+    guard let entry = wallpaperCGImageCache.object(forKey: key) else { return nil }
+    return NSImage(cgImage: entry.cgImage, size: entry.pointSize)
+  }
+
+  /// Loads, optionally blurs (using Accelerate vImage on CPU without CoreImage/Metal or TIFF round-trip),
+  /// and caches a wallpaper `CGImage`. Safe to call off `@MainActor`.
+  nonisolated static func cachedWallpaperCGImage(
+    at url: URL,
+    blurSpec: WallpaperBlurSpec
+  ) -> CGImage? {
+    let key = wallpaperCacheKey(for: url, blurSpec: blurSpec)
+    if let cached = wallpaperCGImageCache.object(forKey: key) {
+      return cached.cgImage
+    }
+
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+      return nil
+    }
+
+    let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+    let fullWidth = (props?[kCGImagePropertyPixelWidth] as? CGFloat) ?? 0
+    let fullHeight = (props?[kCGImagePropertyPixelHeight] as? CGFloat) ?? 0
+
+    let isBlurred: Bool
+    switch blurSpec {
+    case .none:
+      isBlurred = false
+    case .preset:
+      isBlurred = true
+    case .custom(let radius):
+      isBlurred = radius > 0.1
+    }
+
+    // Blurred backgrounds carry no high-frequency detail; downsampling to 768px max edge before
+    // CPU vImage tent convolution cuts memory to ~1.5 MB and cold blur time to ~1.5 ms with 0 Metal overhead.
+    let loadedCGImage: CGImage?
+    if isBlurred {
+      let maxThumbDimension = 768
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: maxThumbDimension,
+        kCGImageSourceShouldCacheImmediately: false,
+      ]
+      loadedCGImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        ?? CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary)
+    } else {
+      loadedCGImage = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary)
+    }
+
+    guard let baseCGImage = loadedCGImage else { return nil }
+
+    let radiusScale: Double
+    if isBlurred, fullWidth > 0, fullHeight > 0 {
+      let fullMax = max(fullWidth, fullHeight)
+      let loadedMax = max(CGFloat(baseCGImage.width), CGFloat(baseCGImage.height))
+      radiusScale = max(0.2, min(1.0, Double(loadedMax / fullMax)))
+    } else {
+      radiusScale = 1.0
+    }
+
+    let finalCGImage: CGImage
+    switch blurSpec {
+    case .none:
+      finalCGImage = baseCGImage
+    case .preset(let effect):
+      finalCGImage = makeBlurredCGImage(
+        from: baseCGImage,
+        blurRadius: effect.blurRadius * radiusScale,
+        saturation: effect.saturation,
+        brightness: effect.brightness
+      ) ?? baseCGImage
+    case .custom(let radius):
+      let clamped = min(max(radius, 0), 40)
+      if clamped > 0.1 {
+        finalCGImage = makeBlurredCGImage(
+          from: baseCGImage,
+          blurRadius: Double(clamped) * radiusScale,
+          saturation: nil,
+          brightness: nil
+        ) ?? baseCGImage
+      } else {
+        finalCGImage = baseCGImage
+      }
+    }
+
+    let pointSize = CGSize(
+      width: fullWidth > 0 ? fullWidth : CGFloat(finalCGImage.width),
+      height: fullHeight > 0 ? fullHeight : CGFloat(finalCGImage.height)
+    )
+    wallpaperCGImageCache.setObject(
+      CachedWallpaperEntry(cgImage: finalCGImage, pointSize: pointSize),
+      forKey: key
+    )
+    return finalCGImage
+  }
+
+  nonisolated static func makeBlurredBackgroundCGImage(
+    from sourceCGImage: CGImage,
+    effect: BlurredBackgroundEffect
+  ) -> CGImage? {
+    makeBlurredCGImage(
+      from: sourceCGImage,
+      blurRadius: effect.blurRadius,
+      saturation: effect.saturation,
+      brightness: effect.brightness
+    )
+  }
+
+  nonisolated private static func makeBlurredCGImage(
+    from sourceCGImage: CGImage,
+    blurRadius: Double,
+    saturation: Double?,
+    brightness: Double?
+  ) -> CGImage? {
+    let width = sourceCGImage.width
+    let height = sourceCGImage.height
+    guard width > 0, height > 0 else { return nil }
+
+    let bytesPerRow = width * 4
+    let byteCount = bytesPerRow * height
+    let colorSpace = (sourceCGImage.colorSpace?.model == .rgb ? sourceCGImage.colorSpace : nil)
+      ?? CGColorSpace(name: CGColorSpace.sRGB)
+      ?? CGColorSpaceCreateDeviceRGB()
+    let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+
+    var bufA = [UInt8](repeating: 0, count: byteCount)
+    let drew: Bool = bufA.withUnsafeMutableBytes { raw in
+      guard let base = raw.baseAddress,
+            let ctx = CGContext(
+              data: base,
+              width: width,
+              height: height,
+              bitsPerComponent: 8,
+              bytesPerRow: bytesPerRow,
+              space: colorSpace,
+              bitmapInfo: bitmapInfo
+            ) else { return false }
+      ctx.draw(sourceCGImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+      return true
+    }
+    guard drew else { return nil }
+
+    var finalBuffer = [UInt8](repeating: 0, count: byteCount)
+    if blurRadius > 0.1 {
+      let radiusPx = max(1, Int((blurRadius * 1.41).rounded()))
+      let kernelSize = UInt32(radiusPx * 2 + 1)
+      let convolvedOK: Bool = bufA.withUnsafeMutableBytes { rawA in
+        finalBuffer.withUnsafeMutableBytes { rawB in
+          guard let ptrA = rawA.baseAddress, let ptrB = rawB.baseAddress else { return false }
+          var vA = vImage_Buffer(
+            data: ptrA,
+            height: vImagePixelCount(height),
+            width: vImagePixelCount(width),
+            rowBytes: bytesPerRow
+          )
+          var vB = vImage_Buffer(
+            data: ptrB,
+            height: vImagePixelCount(height),
+            width: vImagePixelCount(width),
+            rowBytes: bytesPerRow
+          )
+          let flags = vImage_Flags(kvImageEdgeExtend)
+          // Three box/tent passes converge closely to a true Gaussian response without CoreImage/Metal heap overhead.
+          guard vImageTentConvolve_ARGB8888(&vA, &vB, nil, 0, 0, kernelSize, kernelSize, nil, flags) == kvImageNoError,
+                vImageTentConvolve_ARGB8888(&vB, &vA, nil, 0, 0, kernelSize, kernelSize, nil, flags) == kvImageNoError,
+                vImageTentConvolve_ARGB8888(&vA, &vB, nil, 0, 0, kernelSize, kernelSize, nil, flags) == kvImageNoError else {
+            return false
+          }
+          return true
+        }
+      }
+      if !convolvedOK {
+        finalBuffer = bufA
+      }
+    } else {
+      finalBuffer = bufA
+    }
+
+    if let saturation, let brightness,
+       (abs(saturation - 1.0) > 0.001 || abs(brightness) > 0.001) {
+      let sat = Float(saturation)
+      let invSat = 1.0 - sat
+      let bri = Float(brightness * 255.0)
+      let rw: Float = 0.2126 * invSat
+      let gw: Float = 0.7152 * invSat
+      let bw: Float = 0.0722 * invSat
+      let m00 = rw + sat, m01 = gw,       m02 = bw
+      let m10 = rw,       m11 = gw + sat, m12 = bw
+      let m20 = rw,       m21 = gw,       m22 = bw + sat
+      let pixelCount = width * height
+      finalBuffer.withUnsafeMutableBufferPointer { buf in
+        guard let p = buf.baseAddress else { return }
+        for i in 0..<pixelCount {
+          let o = i * 4
+          let r = Float(p[o])
+          let g = Float(p[o + 1])
+          let b = Float(p[o + 2])
+          let a = Float(p[o + 3])
+          let briScaled = bri * (a * (1.0 / 255.0))
+          p[o]     = UInt8(min(max((m00 * r + m01 * g + m02 * b + briScaled).rounded(), 0), 255))
+          p[o + 1] = UInt8(min(max((m10 * r + m11 * g + m12 * b + briScaled).rounded(), 0), 255))
+          p[o + 2] = UInt8(min(max((m20 * r + m21 * g + m22 * b + briScaled).rounded(), 0), 255))
+        }
+      }
+    }
+
+    let outputData = Data(finalBuffer) as CFData
+    guard let provider = CGDataProvider(data: outputData) else { return nil }
+    return CGImage(
+      width: width,
+      height: height,
+      bitsPerComponent: 8,
+      bitsPerPixel: 32,
+      bytesPerRow: bytesPerRow,
+      space: colorSpace,
+      bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo),
+      provider: provider,
+      decode: nil,
+      shouldInterpolate: true,
+      intent: .defaultIntent
+    )
+  }
+
+  nonisolated static func makeCustomBlurredBackgroundImage(
+    from image: NSImage?,
+    blurRadius: CGFloat
+  ) -> NSImage? {
+    guard let image else { return nil }
+    let clamped = min(max(blurRadius, 0), 40)
+    guard clamped > 0.1 else { return image }
+    guard let sourceCG = bestCGImage(from: image),
+          let blurredCG = makeBlurredCGImage(
+            from: sourceCG,
+            blurRadius: Double(clamped),
+            saturation: nil,
+            brightness: nil
+          ) else { return image }
+    let size = image.size.width > 0 && image.size.height > 0
+      ? image.size
+      : CGSize(width: blurredCG.width, height: blurredCG.height)
+    return NSImage(cgImage: blurredCG, size: size)
   }
 
   nonisolated private static func drawBlurredBackgroundTint(
@@ -1449,27 +2190,18 @@ final class AnnotateExporter {
     effect: BlurredBackgroundEffect
   ) -> NSImage? {
     guard let image,
-          let tiffData = image.tiffRepresentation,
-          let ciImage = CIImage(data: tiffData) else { return nil }
+          let sourceCG = bestCGImage(from: image),
+          let blurredCG = makeBlurredCGImage(
+            from: sourceCG,
+            blurRadius: effect.blurRadius,
+            saturation: effect.saturation,
+            brightness: effect.brightness
+          ) else { return nil }
 
-    let blurFilter = CIFilter(name: "CIGaussianBlur")
-    blurFilter?.setValue(ciImage.clampedToExtent(), forKey: kCIInputImageKey)
-    blurFilter?.setValue(effect.blurRadius, forKey: kCIInputRadiusKey)
-
-    guard let blurredOutput = blurFilter?.outputImage else { return nil }
-
-    let colorFilter = CIFilter(name: "CIColorControls")
-    colorFilter?.setValue(blurredOutput, forKey: kCIInputImageKey)
-    colorFilter?.setValue(effect.saturation, forKey: kCIInputSaturationKey)
-    colorFilter?.setValue(effect.brightness, forKey: kCIInputBrightnessKey)
-
-    guard let output = colorFilter?.outputImage else { return nil }
-
-    let croppedOutput = output.cropped(to: ciImage.extent)
-    let rep = NSCIImageRep(ciImage: croppedOutput)
-    let blurred = NSImage(size: rep.size)
-    blurred.addRepresentation(rep)
-    return blurred
+    let size = image.size.width > 0 && image.size.height > 0
+      ? image.size
+      : CGSize(width: blurredCG.width, height: blurredCG.height)
+    return NSImage(cgImage: blurredCG, size: size)
   }
 
   nonisolated private static func destinationOrigin(
@@ -1658,6 +2390,10 @@ struct MockupExportViewForAnnotate: View {
       Color.clear
     case .gradient(let preset):
       AnnotateBackdropView(spec: snapshot.backdropSpec ?? preset.spec)
+    case .customGradient(let recipe):
+      AnnotateBackdropView(spec: snapshot.backdropSpec ?? recipe.backdropSpec)
+    case .pattern(let pattern):
+      AnnotateBackdropView(spec: snapshot.backdropSpec ?? pattern.backdropSpec)
     case .solidColor(let color):
       color
         .brightness(snapshot.isBlurredBackgroundEffectActive ? snapshot.blurredBackgroundEffect.brightness : 0)

@@ -43,6 +43,25 @@ struct SidebarWallpaperSection: View {
   /// 背景面板的分段控件已写明「壁纸」时不再重复标题。
   var showsHeader = true
   @StateObject private var wallpaperManager = SystemWallpaperManager.shared
+  @State private var isDropTargeted = false
+  @State private var isAdjustPopoverPresented = false
+  @State private var pasteFeedbackMessage: String?
+
+  private var desktopWallpaperItem: SystemWallpaperManager.WallpaperItem? {
+    guard wallpaperManager.activeDesktopImageFileURL() != nil else { return nil }
+    return SystemWallpaperManager.WallpaperItem(
+      fullImageURL: SystemWallpaperManager.currentDesktopWallpaperURL,
+      thumbnailURL: nil,
+      name: L10n.AnnotateBackdrop.wallpaperCurrentDesktop
+    )
+  }
+
+  private var isWallpaperActive: Bool {
+    switch state.backgroundStyle {
+    case .wallpaper, .blurred: true
+    default: false
+    }
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: Spacing.sm) {
@@ -51,6 +70,26 @@ struct SidebarWallpaperSection: View {
       }
 
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: GridConfig.gap), count: GridConfig.backgroundColumns), spacing: GridConfig.gap) {
+        // Current macOS Desktop Wallpaper (1-click native sync)
+        if let desktopItem = desktopWallpaperItem {
+          DefaultWallpaperButton(
+            item: desktopItem,
+            isSelected: isUrlSelected(SystemWallpaperManager.currentDesktopWallpaperURL)
+          ) {
+            state.selectBackground(.wallpaper(SystemWallpaperManager.currentDesktopWallpaperURL))
+          }
+          .overlay(alignment: .bottomTrailing) {
+            Image(systemName: "desktopcomputer")
+              .font(.system(size: 8, weight: .semibold))
+              .foregroundStyle(.white)
+              .padding(3)
+              .background(Circle().fill(.black.opacity(0.45)))
+              .padding(3)
+              .allowsHitTesting(false)
+          }
+          .tip(L10n.AnnotateBackdrop.wallpaperCurrentDesktop)
+        }
+
         // Bundled default wallpapers
         ForEach(wallpaperManager.defaultWallpapers) { item in
           DefaultWallpaperButton(
@@ -61,7 +100,7 @@ struct SidebarWallpaperSection: View {
           }
         }
 
-        // Custom wallpapers from disk
+        // Custom wallpapers from disk (managed copies in App Support)
         ForEach(wallpaperManager.customWallpapers) { item in
           CustomWallpaperButton(
             url: item.fullImageURL,
@@ -74,9 +113,66 @@ struct SidebarWallpaperSection: View {
             })
         }
 
-        // Add button
+        // Add button (supports multi-select)
         AddWallpaperButton {
           addWallpaper()
+        }
+      }
+      .overlay(
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+          .strokeBorder(
+            isDropTargeted ? Color.accentColor : Color.clear,
+            style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])
+          )
+          .allowsHitTesting(false)
+      )
+      .onDrop(of: [.fileURL, .image], isTargeted: $isDropTargeted) { providers in
+        handleWallpaperDrop(providers)
+      }
+
+      // Compact action row: Paste clipboard image + Adjust (Blur/Dim/Fit)
+      HStack(spacing: Spacing.sm) {
+        Button {
+          pasteWallpaperFromClipboard()
+        } label: {
+          HStack(spacing: 4) {
+            Image(systemName: "doc.on.clipboard")
+              .font(.system(size: 10, weight: .medium))
+            Text(pasteFeedbackMessage ?? L10n.AnnotateBackdrop.wallpaperPasteClipboard)
+          }
+          .font(Typography.labelSmall)
+          .foregroundColor(pasteFeedbackMessage != nil ? Color.accentColor : SidebarColors.labelSecondary)
+          .padding(.horizontal, 6)
+          .padding(.vertical, 3)
+          .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.primary.opacity(0.05)))
+        }
+        .buttonStyle(.plain)
+
+        Spacer()
+
+        if isWallpaperActive {
+          let hasCustomAdjustments = !state.wallpaperAdjustments.isDefault
+          Button {
+            isAdjustPopoverPresented = true
+          } label: {
+            HStack(spacing: 4) {
+              Image(systemName: "slider.horizontal.3")
+                .font(.system(size: 10, weight: .medium))
+              Text(L10n.AnnotateBackdrop.wallpaperFineTune)
+            }
+            .font(Typography.labelSmall)
+            .foregroundColor(hasCustomAdjustments ? Color.accentColor : SidebarColors.labelSecondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(
+              RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(hasCustomAdjustments ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
+            )
+          }
+          .buttonStyle(.plain)
+          .popover(isPresented: $isAdjustPopoverPresented, arrowEdge: .trailing) {
+            WallpaperAdjustPopover(state: state)
+          }
         }
       }
 
@@ -117,13 +213,65 @@ struct SidebarWallpaperSection: View {
   private func addWallpaper() {
     let panel = NSOpenPanel()
     panel.allowedContentTypes = [.image]
-    panel.allowsMultipleSelection = false
+    panel.allowsMultipleSelection = true
 
-    if panel.runModal() == .OK, let url = panel.url {
-      if let item = wallpaperManager.addCustomWallpaper(url) {
-        selectCustomWallpaper(item)
+    if panel.runModal() == .OK {
+      var lastAdded: SystemWallpaperManager.WallpaperItem?
+      for url in panel.urls {
+        if let item = wallpaperManager.addCustomWallpaper(url) {
+          lastAdded = item
+        }
+      }
+      if let lastAdded {
+        selectCustomWallpaper(lastAdded)
       }
     }
+  }
+
+  private func pasteWallpaperFromClipboard() {
+    if let item = wallpaperManager.addCustomWallpaperFromPasteboard() {
+      selectCustomWallpaper(item)
+      pasteFeedbackMessage = "✓"
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+        pasteFeedbackMessage = nil
+      }
+    }
+  }
+
+  private func handleWallpaperDrop(_ providers: [NSItemProvider]) -> Bool {
+    var handled = false
+    for provider in providers {
+      if provider.hasItemConformingToTypeIdentifier("public.file-url") {
+        handled = true
+        provider.loadItem(forTypeIdentifier: "public.file-url", options: nil) { item, _ in
+          let url: URL?
+          if let data = item as? Data {
+            url = URL(dataRepresentation: data, relativeTo: nil)
+          } else if let direct = item as? URL {
+            url = direct
+          } else {
+            url = nil
+          }
+          guard let url else { return }
+          Task { @MainActor in
+            if let added = wallpaperManager.addCustomWallpaper(url) {
+              selectCustomWallpaper(added)
+            }
+          }
+        }
+      } else if provider.canLoadObject(ofClass: NSImage.self) {
+        handled = true
+        provider.loadObject(ofClass: NSImage.self) { object, _ in
+          guard let image = object as? NSImage else { return }
+          Task { @MainActor in
+            if let added = wallpaperManager.addCustomWallpaper(image: image, preferredName: "Dropped") {
+              selectCustomWallpaper(added)
+            }
+          }
+        }
+      }
+    }
+    return handled
   }
 
   private func selectCustomWallpaper(_ item: SystemWallpaperManager.WallpaperItem) {

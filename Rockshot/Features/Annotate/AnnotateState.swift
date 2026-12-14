@@ -611,7 +611,19 @@ final class AnnotateState: ObservableObject {
 
   /// Color filling canvas areas outside the screenshot pixels while auto-balance is active.
   var canvasFillColor: RGBAColor? {
-    autoBalanceLayout?.fill
+    guard let layout = autoBalanceLayout else { return nil }
+    return insetColor ?? layout.fill
+  }
+
+  /// Concentric inner corner radius for the screenshot when Inset expands non-solid edges.
+  var innerScreenshotCornerRadius: CGFloat {
+    guard let layout = autoBalanceLayout else { return 0 }
+    return AnnotateContentBalancer.innerCornerRadius(
+      outerCornerRadius: effectiveCornerRadius,
+      inset: effectiveInset,
+      hasSolidEdges: layout.hasSolidEdges,
+      imageSize: baseCanvasRect.size
+    )
   }
 
   /// Ids of annotations the last crop cut and nobody touched since.
@@ -1296,21 +1308,28 @@ final class AnnotateState: ObservableObject {
     cachedBlurredImage = nil
     cachedBackgroundURL = nil
 
+    // Instant 0ms reuse when ScreenshotPresetAutoApplier or a prior editor already blurred this wallpaper.
+    let resolvedURL = SystemWallpaperManager.shared.resolveDisplayURL(for: url) ?? url
+    let initialEffect = blurredBackgroundEffect
+    if activeBlurredBackgroundURL == url,
+       let preblurred = AnnotateExporter.peekCachedWallpaperImage(at: resolvedURL, blurSpec: .preset(initialEffect)) {
+      cachedBlurredImage = preblurred
+    }
+
     // Use preview cache (2048px) instead of full resolution for performance
     SystemWallpaperManager.shared.loadPreviewImage(for: url) { [weak self] image in
       Task { @MainActor in
-        // Race condition guard: only apply if this is still the intended URL
-        guard self?.loadingBackgroundURL == url else { return }
+        guard let self, self.loadingBackgroundURL == url else { return }
 
-        self?.cachedBackgroundImage = image
-        self?.cachedBackgroundURL = url
-        self?.loadingBackgroundURL = nil
+        self.cachedBackgroundImage = image
+        self.cachedBackgroundURL = url
+        self.loadingBackgroundURL = nil
 
-        // Pre-compute blurred variant if the selected background uses this effect.
-        if self?.activeBlurredBackgroundURL == url {
-          self?.cachedBlurredImage = self?.makeBlurredBackgroundImage(from: image)
+        // Reuse or compute blurred variant off-main if the selected background uses this effect.
+        if self.activeBlurredBackgroundURL == url {
+          self.refreshCachedBlurredBackgroundImage()
         } else {
-          self?.cachedBlurredImage = nil
+          self.cachedBlurredImage = nil
         }
       }
     }
@@ -1321,19 +1340,41 @@ final class AnnotateState: ObservableObject {
       cachedBlurredImage = nil
       return
     }
-    guard let cachedBackgroundImage = cachedBackgroundImage(for: url) else {
+    let effect = blurredBackgroundEffect
+    let resolvedURL = SystemWallpaperManager.shared.resolveDisplayURL(for: url) ?? url
+    if let preblurred = AnnotateExporter.peekCachedWallpaperImage(at: resolvedURL, blurSpec: .preset(effect)) {
+      cachedBlurredImage = preblurred
+      return
+    }
+    guard let cachedBackgroundImage = cachedBackgroundImage(for: url),
+          let sourceCG = AnnotateExporter.bestCGImage(from: cachedBackgroundImage) else {
       cachedBlurredImage = nil
       return
     }
-    cachedBlurredImage = makeBlurredBackgroundImage(from: cachedBackgroundImage)
+    let imageSize = cachedBackgroundImage.size
+    Task.detached(priority: .userInitiated) { [weak self] in
+      guard let blurredCG = AnnotateExporter.makeBlurredBackgroundCGImage(from: sourceCG, effect: effect) else {
+        return
+      }
+      await MainActor.run {
+        guard let self,
+              self.activeBlurredBackgroundURL == url,
+              self.blurredBackgroundEffect == effect else { return }
+        let size = imageSize.width > 0 && imageSize.height > 0
+          ? imageSize
+          : CGSize(width: blurredCG.width, height: blurredCG.height)
+        self.cachedBlurredImage = NSImage(cgImage: blurredCG, size: size)
+      }
+    }
   }
 
   func backgroundImage(for url: URL) -> NSImage? {
     if cachedBackgroundURL == url, let cachedBackgroundImage {
       return cachedBackgroundImage
     }
-    return SandboxFileAccessManager.shared.withScopedAccess(to: url, {
-      NSImage(contentsOf: url)
+    let resolved = SystemWallpaperManager.shared.resolveDisplayURL(for: url) ?? url
+    return SandboxFileAccessManager.shared.withScopedAccess(to: resolved, {
+      NSImage(contentsOf: resolved)
     })
   }
 
@@ -1348,39 +1389,31 @@ final class AnnotateState: ObservableObject {
   }
 
   func blurredBackgroundImage(for url: URL) -> NSImage? {
+    if let customBlur = wallpaperAdjustments.customBlurRadius {
+      guard customBlur > 0.1 else { return backgroundImage(for: url) }
+      let resolved = SystemWallpaperManager.shared.resolveDisplayURL(for: url) ?? url
+      if let cached = SandboxFileAccessManager.shared.withScopedAccess(to: resolved, {
+        AnnotateExporter.cachedWallpaperCGImage(at: resolved, blurSpec: .custom(customBlur))
+      }) {
+        return NSImage(cgImage: cached, size: CGSize(width: cached.width, height: cached.height))
+      }
+      return AnnotateExporter.makeCustomBlurredBackgroundImage(from: backgroundImage(for: url), blurRadius: customBlur)
+    }
     if activeBlurredBackgroundURL == url,
        let cachedBlurredImage {
       return cachedBlurredImage
+    }
+    let resolved = SystemWallpaperManager.shared.resolveDisplayURL(for: url) ?? url
+    let effect = blurredBackgroundEffect
+    if let preblurred = AnnotateExporter.peekCachedWallpaperImage(at: resolved, blurSpec: .preset(effect)) {
+      return preblurred
     }
     return makeBlurredBackgroundImage(from: backgroundImage(for: url))
   }
 
   /// Apply CI filters to an NSImage once, then cache the result for preview/export reuse.
   func makeBlurredBackgroundImage(from image: NSImage?) -> NSImage? {
-    guard let image = image,
-          let tiffData = image.tiffRepresentation,
-          let ciImage = CIImage(data: tiffData) else { return nil }
-
-    let blurFilter = CIFilter(name: "CIGaussianBlur")
-    blurFilter?.setValue(ciImage.clampedToExtent(), forKey: kCIInputImageKey)
-    blurFilter?.setValue(blurredBackgroundEffect.blurRadius, forKey: kCIInputRadiusKey)
-
-    guard let blurredOutput = blurFilter?.outputImage else { return nil }
-
-    let colorFilter = CIFilter(name: "CIColorControls")
-    colorFilter?.setValue(blurredOutput, forKey: kCIInputImageKey)
-    colorFilter?.setValue(blurredBackgroundEffect.saturation, forKey: kCIInputSaturationKey)
-    colorFilter?.setValue(blurredBackgroundEffect.brightness, forKey: kCIInputBrightnessKey)
-
-    guard let output = colorFilter?.outputImage else { return nil }
-
-    // Crop to original bounds (blur extends edges)
-    let croppedOutput = output.cropped(to: ciImage.extent)
-
-    let rep = NSCIImageRep(ciImage: croppedOutput)
-    let blurred = NSImage(size: rep.size)
-    blurred.addRepresentation(rep)
-    return blurred
+    AnnotateExporter.makeBlurredBackgroundImage(from: image, effect: blurredBackgroundEffect)
   }
 
   @Published var padding: CGFloat = 0 {
@@ -1394,6 +1427,12 @@ final class AnnotateState: ObservableObject {
       handleCanvasEffectDidChange()
     }
   }
+  /// Optional manual override for the inset fill color; nil samples the screenshot edge automatically.
+  @Published var insetColor: RGBAColor? = nil {
+    didSet {
+      handleCanvasEffectDidChange()
+    }
+  }
   @Published var autoBalance: Bool = true {
     didSet {
       handleCanvasEffectDidChange()
@@ -1401,6 +1440,40 @@ final class AnnotateState: ObservableObject {
   }
   @Published var frameStyle: CanvasFrameStyle = .none {
     didSet {
+      handleCanvasEffectDidChange()
+    }
+  }
+  /// Optional title/URL text drawn inside macOS/Arc window chrome titlebar pills.
+  @Published var frameTitle: String = "" {
+    didSet {
+      handleCanvasEffectDidChange()
+    }
+  }
+  /// Optional subtle footer caption/watermark drawn inside the bottom backdrop margin.
+  @Published var canvasWatermark: String = "" {
+    didSet {
+      handleCanvasEffectDidChange()
+    }
+  }
+  /// Natural lighting / shadow overlay (Shots.so-style procedural studio light).
+  @Published var lightingStyle: BackdropLightingStyle = .none {
+    didSet {
+      handleCanvasEffectDidChange()
+    }
+  }
+  @Published var lightingIntensity: CGFloat = 0.45 {
+    didSet {
+      handleCanvasEffectDidChange()
+    }
+  }
+  @Published var usesAmbientShadow: Bool = false {
+    didSet {
+      handleCanvasEffectDidChange()
+    }
+  }
+  @Published var wallpaperAdjustments: WallpaperAdjustments = .default {
+    didSet {
+      refreshCachedBlurredBackgroundImage()
       handleCanvasEffectDidChange()
     }
   }
@@ -1539,7 +1612,13 @@ final class AnnotateState: ObservableObject {
       || abs(padding) > 0.0001
       || abs(cornerRadius) > 0.0001
       || abs(inset) > 0.0001
+      || insetColor != nil
       || frameStyle != .none
+      || !frameTitle.isEmpty
+      || !canvasWatermark.isEmpty
+      || lightingStyle != .none
+      || usesAmbientShadow
+      || !wallpaperAdjustments.isDefault
       || aspectRatio != .auto
   }
 
@@ -1550,8 +1629,15 @@ final class AnnotateState: ObservableObject {
       blurredBackgroundEffect: blurredBackgroundEffect,
       padding: padding,
       inset: inset,
+      insetColor: insetColor,
       autoBalance: autoBalance,
       frameStyle: frameStyle,
+      frameTitle: frameTitle,
+      canvasWatermark: canvasWatermark,
+      lightingStyle: lightingStyle,
+      lightingIntensity: lightingIntensity,
+      usesAmbientShadow: usesAmbientShadow,
+      wallpaperAdjustments: wallpaperAdjustments,
       shadowIntensity: shadowIntensity,
       cornerRadius: cornerRadius,
       outerCornerRadius: outerCornerRadius,
@@ -1572,8 +1658,15 @@ final class AnnotateState: ObservableObject {
       blurredBackgroundEffect = effects.blurredBackgroundEffect
       padding = effects.padding
       inset = effects.inset
+      insetColor = effects.insetColor
       autoBalance = effects.autoBalance
       frameStyle = effects.frameStyle
+      frameTitle = effects.frameTitle
+      canvasWatermark = effects.canvasWatermark
+      lightingStyle = effects.lightingStyle
+      lightingIntensity = effects.lightingIntensity
+      usesAmbientShadow = effects.usesAmbientShadow
+      wallpaperAdjustments = effects.wallpaperAdjustments
       shadowIntensity = effects.shadowIntensity
       cornerRadius = effects.cornerRadius
       outerCornerRadius = effects.outerCornerRadius
@@ -1638,7 +1731,14 @@ final class AnnotateState: ObservableObject {
       cornerRadius = 0
       outerCornerRadius = nil
       frameStyle = .none
+      frameTitle = ""
+      canvasWatermark = ""
+      lightingStyle = .none
+      lightingIntensity = 0.45
+      usesAmbientShadow = false
+      wallpaperAdjustments = .default
       inset = 0
+      insetColor = nil
       aspectRatio = .auto
       aspectRatioOrientation = .horizontal
       previewPadding = nil
@@ -1669,7 +1769,14 @@ final class AnnotateState: ObservableObject {
       outerCornerRadius = payload.outerCornerRadius
       autoBalance = payload.autoBalance
       inset = payload.inset
+      insetColor = payload.insetColor
       frameStyle = payload.frameStyle
+      frameTitle = payload.frameTitle
+      canvasWatermark = payload.canvasWatermark
+      lightingStyle = payload.lightingStyle
+      lightingIntensity = payload.lightingIntensity
+      usesAmbientShadow = payload.usesAmbientShadow
+      wallpaperAdjustments = payload.wallpaperAdjustments
       aspectRatio = payload.aspectRatio
       aspectRatioOrientation = payload.aspectRatioOrientation
       previewPadding = nil
@@ -1882,7 +1989,14 @@ final class AnnotateState: ObservableObject {
       outerCornerRadius: outerCornerRadius,
       autoBalance: autoBalance,
       inset: inset,
+      insetColor: insetColor,
       frameStyle: frameStyle,
+      frameTitle: frameTitle,
+      canvasWatermark: canvasWatermark,
+      lightingStyle: lightingStyle,
+      lightingIntensity: lightingIntensity,
+      usesAmbientShadow: usesAmbientShadow,
+      wallpaperAdjustments: wallpaperAdjustments,
       aspectRatio: aspectRatio,
       aspectRatioOrientation: aspectRatioOrientation
     )
@@ -1910,18 +2024,47 @@ final class AnnotateState: ObservableObject {
     return spec
   }
 
-  /// Backdrop for the active style, or nil when the style is not a gradient preset.
+  /// Backdrop for the active style, or nil when the style is not procedural.
   var resolvedBackdropSpec: BackdropSpec? {
-    guard case .gradient(let preset) = backgroundStyle else { return nil }
-    return resolvedBackdropSpec(for: preset)
-  }
-
-  /// Resolves the gradient backdrop spec for a saved/recent preset thumbnail card.
-  func resolvedBackdropSpec(for payload: AnnotateCanvasPresetPayload) -> BackdropSpec? {
-    guard case .gradient(let preset) = payload.backgroundStyle.toBackgroundStyle() else {
+    switch backgroundStyle {
+    case .gradient(let preset):
+      return resolvedBackdropSpec(for: preset)
+    case .customGradient(let recipe):
+      return recipe.backdropSpec
+    case .pattern(let pattern):
+      return pattern.backdropSpec
+    case .none, .wallpaper, .blurred, .solidColor:
       return nil
     }
-    return resolvedBackdropSpec(for: preset)
+  }
+
+  /// Resolves the procedural backdrop spec for a saved/recent preset thumbnail card.
+  func resolvedBackdropSpec(for payload: AnnotateCanvasPresetPayload) -> BackdropSpec? {
+    switch payload.backgroundStyle.toBackgroundStyle() {
+    case .gradient(let preset):
+      return resolvedBackdropSpec(for: preset)
+    case .customGradient(let recipe):
+      return recipe.backdropSpec
+    case .pattern(let pattern):
+      return pattern.backdropSpec
+    case .none, .wallpaper, .blurred, .solidColor:
+      return nil
+    }
+  }
+
+  /// Shadow tint matching `AnnotateExporter.resolvedShadowColor` for WYSIWYG live preview.
+  var resolvedPreviewShadowColor: Color {
+    let cg = AnnotateExporter.resolvedShadowColor(
+      for: backgroundStyle,
+      backdropSpec: resolvedBackdropSpec,
+      usesAmbientShadow: usesAmbientShadow
+    )
+    return Color(nsColor: NSColor(cgColor: cg) ?? .black)
+  }
+
+  /// Whether active backdrop is dark (used to auto-contrast bottom watermark text).
+  var isDarkBackdropForPreview: Bool {
+    AnnotateExporter.isDarkBackdrop(backgroundStyle, backdropSpec: resolvedBackdropSpec)
   }
 
   private func restoreCanvasPresetSelection(
@@ -1988,8 +2131,8 @@ final class AnnotateState: ObservableObject {
     canvasPresetStore.savePresets(canvasPresets)
   }
 
-  private func applyDefaultCanvasPresetForNewImageIfNeeded() {
-    guard appliesDefaultCanvasPresetOnNewImages,
+  private func applyDefaultCanvasPresetForNewImageIfNeeded(forcing: Bool = false) {
+    guard (forcing || appliesDefaultCanvasPresetOnNewImages),
           let defaultCanvasPreset else { return }
     applyCanvasPreset(defaultCanvasPreset, marksUnsaved: false)
   }
@@ -2417,6 +2560,14 @@ final class AnnotateState: ObservableObject {
     resetCanvasForNewBaseImage(image: image, url: url)
   }
 
+  /// Bind a captured image and file URL into a pre-warmed standby editor state.
+  func bindCaptureImage(_ image: NSImage, url: URL, applyDefaultPreset: Bool) {
+    resetCanvasForNewBaseImage(image: image, url: url)
+    if applyDefaultPreset {
+      applyDefaultCanvasPresetForNewImageIfNeeded(forcing: true)
+    }
+  }
+
   /// Replace the backing screenshot while keeping editable annotations.
   /// Used by inline area annotate when the selected region moves or resizes.
   func replaceSourceImagePreservingAnnotations(_ image: NSImage, annotationOffset: CGPoint = .zero) {
@@ -2574,9 +2725,15 @@ final class AnnotateState: ObservableObject {
     let resolvedBackgroundImage: NSImage?
     switch backgroundStyle {
     case .wallpaper(let url) where url.scheme != "preset":
-      resolvedBackgroundImage = isBlurredBackgroundEffectActive
-        ? blurredBackgroundImage(for: url)
-        : backgroundImage(for: url)
+      if let customBlur = wallpaperAdjustments.customBlurRadius {
+        resolvedBackgroundImage = customBlur > 0.1
+          ? blurredBackgroundImage(for: url)
+          : backgroundImage(for: url)
+      } else {
+        resolvedBackgroundImage = isBlurredBackgroundEffectActive
+          ? blurredBackgroundImage(for: url)
+          : backgroundImage(for: url)
+      }
     case .blurred(let url):
       resolvedBackgroundImage = blurredBackgroundImage(for: url)
     default:
@@ -2601,8 +2758,15 @@ final class AnnotateState: ObservableObject {
       backdropSpec: resolvedBackdropSpec,
       canvasFill: isCombineMode ? nil : canvasFillColor,
       frameStyle: frameStyle,
+      frameTitle: frameTitle,
+      canvasWatermark: canvasWatermark,
+      lightingStyle: lightingStyle,
+      lightingIntensity: lightingIntensity,
+      usesAmbientShadow: usesAmbientShadow,
+      wallpaperAdjustments: wallpaperAdjustments,
       padding: padding,
       cornerRadius: cornerRadius,
+      innerScreenshotCornerRadius: isCombineMode ? 0 : innerScreenshotCornerRadius,
       outerCornerRadius: resolvedOuterCornerRadius,
       shadowIntensity: shadowIntensity,
       imageAlignment: imageAlignment,

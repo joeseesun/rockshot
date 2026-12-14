@@ -106,6 +106,7 @@ screenshot_template = "Rockshot_{datetime}_{ms}"
 [capture.screenshot]
 format = "png"               # Windows: "png" | "jpeg" | "webp"
 show_cursor = false
+include_rockshot = false     # true 时允许截图中包含 Rockshot 自身窗口与悬浮 UI
 delayed_capture_seconds = 3
 show_magnifier_by_default = true
 
@@ -252,3 +253,12 @@ Windows 安装包与更新源在 rockshot-windows 的 GitHub Releases，不进�
       - Codex 账号（`codex-oauth`）：端口 1455，`redirect_uri = http://localhost:1455/auth/callback`，`client_id = app_EMoamEEZ73f0CkXaXp7hrann`，请求走 `chatgpt.com/backend-api/codex/responses` SSE。
       - ChatGPT 账号（`chatgpt-oauth`）：端口 1455，`dynamic_agent_client` + 持久 `ai.chatgptAgentHostID`（`urn:uuid:`），校验 `iss`/`aud`/`nonce` 与 `chatgpt.tokens.use.direct` 授权，请求走 `api.openai.com/v1/responses` SSE。
       - 账号凭据存为 `oauth:<base64 JSON>`（字段 `kind`/`client_id`/`access`/`refresh`/`expires` 毫秒/`account_id`/`email`/`plan`），与 API Key 同一钥匙串槽位；距过期 ≤ 180 秒时串行刷新并写回。
+
+## 11. 截图美化引擎 2.0（Backdrop Studio 跨端契约）
+
+- **四种背景源（`BackdropSourceKind`）**：`Gradient`（多色/丝绸渐变）、`Pattern`（8 套程序化矢量纹理：`Dots` / `Grid` / `Diagonal` / `Crosshatch` / `Ripples` / `Topo` / `Paper` / `Fluted`）、`Wallpaper`（自定义图片 + `Fill`/`Fit`/`Tile` 填充模式 + 模糊 + 暗化压底）、`Solid`（纯色 HEX）。
+- **5 套自然光影遮罩（`BackdropLightingKind`）**：`None`、`WindowFrame`（窗框透光）、`Foliage`（树影斑驳）、`Blinds`（百叶窗条纹）、`StudioBeam`（影棚聚光束）、`Prism`（棱镜柔光）。
+- **画布比例（`BackdropAspectRatio`）与同心内圆角（`InnerCornerRadius`）**：
+  - 比例预设：`Auto`、`1:1`（`Square1x1`）、`4:3`、`3:4`、`16:9`、`9:16`、`1.91:1`、`2.35:1`。
+  - 统一布局计算（`BackdropStudioMath.ComputeLayout`）：当 `Inset > 0` 且检测到截图外缘非纯色（`HasSolidOuterEdges == false`）时，内图圆角按 `clamp(max(outerR - inset * 0.35, min(outerR, 10)), 0, min(w, h) * 0.5)` 收窄形成同心圆角；外缘纯色时保持内角 `0` 避免露出黑三角。
+- **装饰与投影**：支持 `WindowChrome` 窗口标题栏（32px/32pt 顶栏 + 三色窗口点）及 `AmbientShadow` 基于边缘/背景主色计算的低饱和环境染色投影。

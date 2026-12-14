@@ -4,7 +4,7 @@
 //
 //  [INPUT]: DatabaseManager 的 dbPool（clipRecord / clipRecordFTS / captureTextIndex / captureFavorite 表）；
 //           ClipPayloadStore；ClipClassifier；ClipboardLibraryPreferences；DiagnosticLogger
-//  [OUTPUT]: ClipLibraryStore（@Published records / captureTexts / favoriteCaptureIDs，同步/异步入库、跨应用语义文本去重与历史重复合并 compactSemanticTextDuplicates、FTS5 检索、复用计数、收藏、标签、删除、仅清图片 clearImageClips、refreshRecords、实时 O(1) 天数过期淘汰 enforceRetentionDays 及条数/磁盘配额保留策略）
+//  [OUTPUT]: ClipLibraryStore（@Published records 内存正文截断至 4096 标量 / captureTexts / favoriteCaptureIDs，fullPlainText(for:) 与 matchingLongClipIDs(containingAllWords:) 按需查 SQLite、fetchRecords() 全文、同步/异步入库、SQL 先判历史合并 compactSemanticTextDuplicates、FTS5 检索、复用计数、收藏、标签、删除、仅清图片、enforceRetentionDays、按 id 投影 sweep 及条数/磁盘配额策略）
 //  [POS]: ClipboardLibrary 服务的唯一写入口。ClipboardMonitor 调 ingest / ingestAsync，
 //         面板经由它改收藏/标签/删除/清理，ClipOCRIndexer 经由它回写识别文字。
 //         内存状态随本类每次写事务 O(1) 原地同步，避免每次微改触发全表重查与解码；外部直写数据库时经 refreshRecords 对账同步。
@@ -95,11 +95,22 @@ final class ClipLibraryStore: ObservableObject {
   // MARK: - State Loading & Reconciliation
   // ============================================================
 
+  private static let inMemorySnapshotSelectSQL = """
+    SELECT id, kind, title,
+           CASE WHEN length(plainText) > \(ClipRecord.inMemoryPlainTextMaxScalars)
+                THEN substr(plainText, 1, \(ClipRecord.inMemoryPlainTextMaxScalars))
+                ELSE plainText END AS plainText,
+           ocrText, contentHash, sourceAppBundleID, sourceAppName, createdAt, lastUsedAt,
+           useCount, isFavorite, tagsStorage, byteSize, imageWidth, imageHeight, filePaths
+    FROM clipRecord
+    ORDER BY createdAt DESC
+    """
+
   private static func readFullSnapshot(
     from dbPool: DatabasePool
   ) throws -> ([ClipRecord], [UUID: String], Set<UUID>, [UUID: String]) {
     try dbPool.read { db in
-      let fetchedRecords = try ClipRecord.order(Column("createdAt").desc).fetchAll(db)
+      let fetchedRecords = try ClipRecord.fetchAll(db, sql: inMemorySnapshotSelectSQL)
       var textMap: [UUID: String] = [:]
       for row in try Row.fetchAll(db, sql: "SELECT captureID, text FROM captureTextIndex") {
         if let id: UUID = row["captureID"] { textMap[id] = row["text"] }
@@ -120,6 +131,40 @@ final class ClipLibraryStore: ObservableObject {
     }
   }
 
+  /// 读取完整未截断的正文：短文本 O(1) 直出内存副本，超长文本按主键从 SQLite 按需读回。
+  func fullPlainText(for id: UUID) -> String? {
+    let cached = records.first { $0.id == id }?.plainText
+    if let cached, cached.unicodeScalars.count < ClipRecord.inMemoryPlainTextMaxScalars {
+      return cached
+    }
+    guard let dbPool else { return cached }
+    if let full = try? dbPool.read({ db in
+      try String.fetchOne(db, sql: "SELECT plainText FROM clipRecord WHERE id = ?", arguments: [id])
+    }) {
+      return full
+    }
+    return cached
+  }
+
+  /// 对内存截断的超长文本（>4096 标量）执行库内全词匹配，确保搜索不漏掉超长文本尾部命中。
+  func matchingLongClipIDs(containingAllWords words: [String]) -> Set<UUID> {
+    guard let dbPool, !words.isEmpty else { return [] }
+    let predicates = Array(repeating: "instr(lower(plainText), lower(?)) > 0", count: words.count)
+      .joined(separator: " AND ")
+    let sql = """
+      SELECT id FROM clipRecord
+      WHERE plainText IS NOT NULL
+        AND length(plainText) > ?
+        AND \(predicates)
+      """
+    var args: [DatabaseValueConvertible] = [ClipRecord.inMemoryPlainTextMaxScalars]
+    args.append(contentsOf: words)
+    let ids = try? dbPool.read { db in
+      try UUID.fetchAll(db, sql: sql, arguments: StatementArguments(args))
+    }
+    return Set(ids ?? [])
+  }
+
   private func loadInitialState() {
     guard let dbPool else { return }
     do {
@@ -135,33 +180,59 @@ final class ClipLibraryStore: ObservableObject {
     }
   }
 
-  /// 首载时 O(N) 扫描内存列表，将旧版因动态 HTML/RTF 哈希差异遗留的同文纯文本/富文本记录合并为最新一条（无重复时 0 数据库写入）。
+  /// 首载时直接在 SQLite 内分组查找重复纯文本，无重复时零 Swift 字符串分配；有重复时读出完整记录合并。
   @discardableResult
   func compactSemanticTextDuplicates() -> Int {
     guard let dbPool, records.count >= 2 else { return 0 }
 
-    var groupsByPlainText: [String: [ClipRecord]] = [:]
-    groupsByPlainText.reserveCapacity(records.count)
-    for record in records {
-      guard record.filePaths == nil,
-            record.kind != .image,
-            record.kind != .file,
-            let plain = record.plainText,
-            !plain.isEmpty
-      else { continue }
-      groupsByPlainText[plain, default: []].append(record)
+    let duplicateGroups: [[ClipRecord]]
+    do {
+      duplicateGroups = try dbPool.read { db in
+        let duplicateTexts = try String.fetchAll(
+          db,
+          sql: """
+            SELECT plainText FROM clipRecord
+            WHERE filePaths IS NULL
+              AND kind NOT IN (?, ?)
+              AND plainText IS NOT NULL
+              AND plainText != ''
+            GROUP BY plainText
+            HAVING COUNT(*) >= 2
+            """,
+          arguments: [ClipKind.image.rawValue, ClipKind.file.rawValue]
+        )
+        guard !duplicateTexts.isEmpty else { return [] }
+        return try duplicateTexts.map { plain in
+          try ClipRecord
+            .filter(
+              Column("filePaths") == nil
+                && Column("kind") != ClipKind.image.rawValue
+                && Column("kind") != ClipKind.file.rawValue
+                && Column("plainText") == plain
+            )
+            .order(Column("createdAt").desc)
+            .fetchAll(db)
+        }.filter { $0.count >= 2 }
+      }
+    } catch {
+      logger.error("Semantic text duplicate query failed: \(error.localizedDescription)")
+      return 0
     }
+
+    guard !duplicateGroups.isEmpty else { return 0 }
 
     var updatedSurvivors: [ClipRecord] = []
     var duplicateIDsToDelete: [UUID] = []
 
-    for (plain, group) in groupsByPlainText where group.count >= 2 {
+    for group in duplicateGroups {
       var survivor = group[0]
       let duplicates = Array(group.dropFirst())
       survivor.useCount += duplicates.reduce(0) { $0 + $1.useCount + 1 }
       survivor.isFavorite = group.contains(where: \.isFavorite)
       survivor.tagsStorage = ClipRecord.encodeTags(group.flatMap(\.tags))
-      survivor.contentHash = ClipboardSnapshot.semanticTextHash(for: plain)
+      if let plain = survivor.plainText {
+        survivor.contentHash = ClipboardSnapshot.semanticTextHash(for: plain)
+      }
       if let maxUsed = group.map(\.lastUsedAt).max(), maxUsed > survivor.lastUsedAt {
         survivor.lastUsedAt = maxUsed
       }
@@ -186,7 +257,7 @@ final class ClipLibraryStore: ObservableObject {
       duplicateIDsToDelete.forEach(payloads.delete)
 
       let deletedSet = Set(duplicateIDsToDelete)
-      let survivorByID = Dictionary(uniqueKeysWithValues: updatedSurvivors.map { ($0.id, $0) })
+      let survivorByID = Dictionary(uniqueKeysWithValues: updatedSurvivors.map { ($0.id, $0.trimmedForInMemoryStore()) })
       records = records.compactMap { rec in
         if deletedSet.contains(rec.id) { return nil }
         return survivorByID[rec.id] ?? rec
@@ -409,11 +480,12 @@ final class ClipLibraryStore: ObservableObject {
   }
 
   private func insertMaintainingCreatedAtOrder(_ record: ClipRecord) {
-    if let first = records.first, record.createdAt < first.createdAt {
-      let index = records.firstIndex { $0.createdAt <= record.createdAt } ?? records.endIndex
-      records.insert(record, at: index)
+    let trimmed = record.trimmedForInMemoryStore()
+    if let first = records.first, trimmed.createdAt < first.createdAt {
+      let index = records.firstIndex { $0.createdAt <= trimmed.createdAt } ?? records.endIndex
+      records.insert(trimmed, at: index)
     } else {
-      records.insert(record, at: 0)
+      records.insert(trimmed, at: 0)
     }
   }
 
@@ -602,9 +674,11 @@ final class ClipLibraryStore: ObservableObject {
       }
       if let updatedRecord {
         if let index = records.firstIndex(where: { $0.id == id }) {
-          records[index] = updatedRecord
+          records[index] = updatedRecord.trimmedForInMemoryStore()
         } else {
-          records = try fetchRecords()
+          records = try dbPool.read { db in
+            try ClipRecord.fetchAll(db, sql: Self.inMemorySnapshotSelectSQL)
+          }
         }
         syncedWriterChangesCount = writerChanges
       }
@@ -741,29 +815,33 @@ final class ClipLibraryStore: ObservableObject {
     }
   }
 
-  /// 超出总磁盘配额（MB）时按时间从旧到新淘汰非收藏项，防止图片载荷无限堆积。
+  /// 超出总磁盘配额（MB）时按时间从旧到新淘汰非收藏项，仅读取 (id, byteSize) 避免解码多 MB 正文。
   func enforceStorageQuota() {
     let limitMB = ClipboardLibraryPreferences.maxStorageMB(defaults)
     guard let dbPool, limitMB > 0 else { return }
     let limitBytes = Int64(limitMB) * 1024 * 1024
     do {
-      let candidates: [ClipRecord] = try dbPool.read { db in
-        try ClipRecord
-          .filter(Column("isFavorite") == false)
-          .order(Column("createdAt").desc)
-          .fetchAll(db)
+      let candidates: [(id: UUID, byteSize: Int64)] = try dbPool.read { db in
+        try Row.fetchAll(
+          db,
+          sql: "SELECT id, byteSize FROM clipRecord WHERE isFavorite = 0 ORDER BY createdAt DESC"
+        ).compactMap { row in
+          guard let id: UUID = row["id"] else { return nil }
+          let byteSize: Int64 = row["byteSize"] ?? 0
+          return (id: id, byteSize: byteSize)
+        }
       }
       var accumulated: Int64 = 0
       var overflow: [UUID] = []
-      for (index, record) in candidates.enumerated() {
-        let size = max(0, record.byteSize)
+      for (index, candidate) in candidates.enumerated() {
+        let size = max(0, candidate.byteSize)
         if index == 0 {
           // Always exempt the newest record so a freshly copied large image is never immediately evicted.
           accumulated += size
           continue
         }
         if accumulated + size > limitBytes {
-          overflow.append(record.id)
+          overflow.append(candidate.id)
         } else {
           accumulated += size
         }
@@ -796,7 +874,10 @@ final class ClipLibraryStore: ObservableObject {
       enforceMaxCount()
       enforceStorageQuota()
 
-      let liveIDs = Set(try fetchRecords().map(\.id)).union(inFlightIngests.snapshot())
+      let dbIDs = try dbPool.read { db in
+        try UUID.fetchAll(db, sql: "SELECT id FROM clipRecord")
+      }
+      let liveIDs = Set(dbIDs).union(inFlightIngests.snapshot())
       payloads.removeOrphans(keeping: liveIDs)
 
       var writerChanges = 0

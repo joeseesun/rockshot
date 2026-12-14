@@ -61,6 +61,17 @@ final class PreferencesSearchCatalogTests: XCTestCase {
       )
     }
 
+    for query in ["截自己", "自动隐藏", "截不到", "include own app"] {
+      let ownHits = PreferencesSearchCatalog.search(query)
+      XCTAssertEqual(ownHits.first?.tab, .capture, "Query '\(query)' should route to Capture settings")
+      XCTAssertEqual(ownHits.first?.pane, "screenshot")
+      XCTAssertEqual(
+        ownHits.first?.settingTitle,
+        L10n.PreferencesCapture.includeInScreenshotsTitle,
+        "Query '\(query)' should highlight Include Rockshot in Screenshots"
+      )
+    }
+
     XCTAssertTrue(PreferencesSearchCatalog.search("   ").isEmpty)
   }
 

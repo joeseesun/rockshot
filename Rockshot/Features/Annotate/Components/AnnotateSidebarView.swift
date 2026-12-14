@@ -27,8 +27,15 @@ struct AnnotateSidebarSnapshot: Equatable {
   let blurredBackgroundEffect: BlurredBackgroundEffect
   let padding: CGFloat
   let inset: CGFloat
+  let insetColor: RGBAColor?
   let autoBalance: Bool
   let frameStyle: CanvasFrameStyle
+  let frameTitle: String
+  let canvasWatermark: String
+  let lightingStyle: BackdropLightingStyle
+  let lightingIntensity: CGFloat
+  let usesAmbientShadow: Bool
+  let wallpaperAdjustments: WallpaperAdjustments
   let shadowIntensity: CGFloat
   let cornerRadius: CGFloat
   let outerCornerRadius: CGFloat?
@@ -58,8 +65,15 @@ struct AnnotateSidebarSnapshot: Equatable {
     blurredBackgroundEffect = state.blurredBackgroundEffect
     padding = state.padding
     inset = state.inset
+    insetColor = state.insetColor
     autoBalance = state.autoBalance
     frameStyle = state.frameStyle
+    frameTitle = state.frameTitle
+    canvasWatermark = state.canvasWatermark
+    lightingStyle = state.lightingStyle
+    lightingIntensity = state.lightingIntensity
+    usesAmbientShadow = state.usesAmbientShadow
+    wallpaperAdjustments = state.wallpaperAdjustments
     shadowIntensity = state.shadowIntensity
     cornerRadius = state.cornerRadius
     outerCornerRadius = state.outerCornerRadius
@@ -105,6 +119,9 @@ struct AnnotateSidebarView: View, Equatable {
   @AppStorage("annotate.sidebar.showsMoreLayoutOptions") var showsMoreLayoutOptions = false
   /// 用户在分段控件里点过的背景来源；nil 时跟随当前背景。
   @State var backgroundSourceOverride: AnnotateBackgroundSource?
+  @State var isCustomGradientPopoverPresented = false
+  @State var isPatternTunePopoverPresented = false
+  @State var isInsetColorPopoverPresented = false
   @Environment(\.accessibilityReduceMotion) var reduceMotion
 
   init(state: AnnotateState) {
@@ -559,9 +576,13 @@ private struct StylePresetThumbnailArtwork: View {
     switch style {
     case .none:
       Color(nsColor: .windowBackgroundColor).opacity(0.65)
-    case .gradient:
+    case .gradient, .customGradient, .pattern:
       if let backdropSpec {
         AnnotateBackdropView(spec: backdropSpec, renderMode: .asynchronous(priority: .background))
+      } else if case .customGradient(let recipe) = style {
+        AnnotateBackdropView(spec: recipe.backdropSpec, renderMode: .asynchronous(priority: .background))
+      } else if case .pattern(let pattern) = style {
+        AnnotateBackdropView(spec: pattern.backdropSpec, renderMode: .asynchronous(priority: .background))
       } else {
         LinearGradient(
           colors: [.blue.opacity(0.8), .purple.opacity(0.8)],

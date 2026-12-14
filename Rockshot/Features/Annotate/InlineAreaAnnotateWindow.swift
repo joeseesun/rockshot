@@ -35,6 +35,7 @@ final class InlineAreaAnnotateCoordinator {
     onStartScrollingCapture: ((CGRect) -> Void)? = nil,
     onComplete: @escaping (CaptureResult) -> Void
   ) {
+    let startTimestamp = CFAbsoluteTimeGetCurrent()
     closeActiveWindows()
     let availableScreens = screens.filter { screen in
       guard let displayID = screen.displayID else { return false }
@@ -121,6 +122,16 @@ final class InlineAreaAnnotateCoordinator {
     if !windows.contains(where: { $0.displayID == primaryDisplayID }) {
       windows.first?.makeKey()
     }
+    let durationMs = Int((CFAbsoluteTimeGetCurrent() - startTimestamp) * 1000)
+    DiagnosticLogger.shared.log(
+      .info,
+      .capture,
+      "Inline area annotate overlay activated",
+      context: [
+        "displayCount": "\(windows.count)",
+        "duration_ms": "\(durationMs)",
+      ]
+    )
   }
 
   private func closeActiveWindows() {

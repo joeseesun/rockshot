@@ -58,19 +58,21 @@ final class CaptureChromeWindowRegistryTests: XCTestCase {
 
   func testConfigure_registersWithSharedRegistry() throws {
     let screen = try XCTUnwrap(NSScreen.main ?? NSScreen.screens.first)
-    let window = AreaSelectionWindow(screen: screen, pooled: true)
+    let window = AreaSelectionWindow(screen: screen, pooled: false)
+    window.orderOut(nil)
     defer { window.close() }
 
+    XCTAssertGreaterThan(window.windowNumber, 0)
     XCTAssertTrue(
       CaptureChromeWindowRegistry.shared.windowIDs(roles: [.captureOverlay])
         .contains(CGWindowID(window.windowNumber))
     )
   }
 
-  func testAppWindowSharingType_visibleWhenEitherPrefIncludesOwnApp() {
+  func testAppWindowSharingType_staysReadOnlySoLiveToggleNeverLatchesNone() {
     XCTAssertEqual(
       CaptureChromeWindowRegistry.appWindowSharingType(includeInScreenshots: false, includeInRecordings: false),
-      .none
+      .readOnly
     )
     XCTAssertEqual(
       CaptureChromeWindowRegistry.appWindowSharingType(includeInScreenshots: true, includeInRecordings: false),
@@ -101,6 +103,35 @@ final class CaptureChromeWindowRegistryTests: XCTestCase {
     defer { window.close() }
 
     XCTAssertEqual(window.sharingType, .readOnly)
+  }
+
+  func testScreenshotExcludedWindowIDs_togglesAppWindowsLiveWithoutReopening() {
+    let previous = UserDefaults.standard.object(forKey: PreferencesKeys.screenshotIncludeOwnApp)
+    defer {
+      if let previous {
+        UserDefaults.standard.set(previous, forKey: PreferencesKeys.screenshotIncludeOwnApp)
+      } else {
+        UserDefaults.standard.removeObject(forKey: PreferencesKeys.screenshotIncludeOwnApp)
+      }
+    }
+
+    let registry = CaptureChromeWindowRegistry()
+    let appWindow = makeWindow()
+    let overlayWindow = makeWindow()
+    defer { appWindow.close(); overlayWindow.close() }
+
+    registry.register(appWindow, role: .appWindow)
+    registry.register(overlayWindow, role: .captureOverlay)
+
+    UserDefaults.standard.set(false, forKey: PreferencesKeys.screenshotIncludeOwnApp)
+    let excludedWhenOff = registry.screenshotExcludedWindowIDs()
+    XCTAssertTrue(excludedWhenOff.contains(CGWindowID(appWindow.windowNumber)))
+    XCTAssertTrue(excludedWhenOff.contains(CGWindowID(overlayWindow.windowNumber)))
+
+    UserDefaults.standard.set(true, forKey: PreferencesKeys.screenshotIncludeOwnApp)
+    let excludedWhenOn = registry.screenshotExcludedWindowIDs()
+    XCTAssertFalse(excludedWhenOn.contains(CGWindowID(appWindow.windowNumber)))
+    XCTAssertTrue(excludedWhenOn.contains(CGWindowID(overlayWindow.windowNumber)))
   }
 
   private func makeWindow() -> NSWindow {

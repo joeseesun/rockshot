@@ -4,11 +4,12 @@
 //
 //  [INPUT]: DispatchSource.makeMemoryPressureSource、NSApplication 失活通知、各模块缓存单例
 //  [OUTPUT]: MemoryPressureCoordinator.shared（start / stop / reclaimIdleMemory）、Notification.Name.rockshotMemoryPressureDidFire
-//  [POS]: Services/Diagnostics 的全局低开销内存守护器。监听内核内存压力事件与应用空闲态，主动回收非可见窗口图层、缩略图冷缓存与临时识别缓存，零主线程轮询开销。
+//  [POS]: Services/Diagnostics 的全局低开销内存守护器。监听内核内存压力事件与应用空闲态，主动回收非可见窗口图层、缩略图冷缓存与临时识别缓存并调用 malloc_zone_pressure_relief 归还空闲堆页，零主线程轮询开销。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
 import AppKit
+import Darwin
 import Foundation
 
 extension Notification.Name {
@@ -43,7 +44,7 @@ final class MemoryPressureCoordinator {
           "System memory pressure received; reclaiming caches",
           context: ["critical": critical ? "true" : "false"]
         )
-        self.reclaimMemory(aggressive: critical)
+        self.reclaimMemory(aggressive: critical, fromSystemPressure: true)
       }
     }
     source.resume()
@@ -71,26 +72,32 @@ final class MemoryPressureCoordinator {
     }
   }
 
-  func reclaimMemory(aggressive: Bool) {
-    AreaSelectionController.shared.trimIdleWindowPool()
+  func reclaimMemory(aggressive: Bool, fromSystemPressure: Bool = true) {
+    // Only evict the warm area-selection window pool & wallpaper blur/backdrop caches on
+    // real kernel memory pressure (or AreaSelectionController's own 5-minute idle timer),
+    // not 15s after switching back to another app between screenshots.
+    if fromSystemPressure || aggressive {
+      AreaSelectionController.shared.trimIdleWindowPool()
+      SystemWallpaperManager.shared.clearMemoryCaches(aggressive: aggressive)
+      AnnotateExporter.clearWallpaperBlurCache()
+      AnnotateBackdropRenderer.clearCache()
+    }
     AppToastManager.shared.reclaimIdlePanelIfNeeded()
     ClipboardPanelController.shared.reclaimIdleResourcesIfHidden(aggressive: aggressive)
     ClipThumbnailCache.shared.trimMemory(aggressive: aggressive)
     CaptureInMemoryImageStore.shared.clearAll()
-    SystemWallpaperManager.shared.clearMemoryCaches(aggressive: aggressive)
     VisionOCRWorker.terminateIdleHelper()
     if aggressive {
-      AnnotateBackdropRenderer.clearCache()
       AnnotateBackdropFlowField.clearCache()
       StampRasterCache.clearCache()
       AnnotateStampThumbnail.clearCache()
       HistoryThumbnailGenerator.shared.clearMemoryCache()
       OCRStructuredCache.shared.purgeExpired(forceAll: true)
     } else {
-      AnnotateBackdropRenderer.clearCache()
       OCRStructuredCache.shared.purgeExpired(forceAll: false)
     }
     NotificationCenter.default.post(name: .rockshotMemoryPressureDidFire, object: nil)
+    malloc_zone_pressure_relief(nil, 0)
   }
 
   private func scheduleIdleReclaim() {
@@ -98,7 +105,7 @@ final class MemoryPressureCoordinator {
     idleReclaimTask = Task { @MainActor [weak self] in
       try? await Task.sleep(nanoseconds: 15_000_000_000)
       guard let self, !Task.isCancelled, !NSApp.isActive else { return }
-      self.reclaimMemory(aggressive: false)
+      self.reclaimMemory(aggressive: false, fromSystemPressure: false)
     }
   }
 }

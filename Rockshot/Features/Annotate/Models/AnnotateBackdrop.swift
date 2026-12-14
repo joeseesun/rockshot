@@ -121,16 +121,20 @@ nonisolated struct BackdropFlow: Hashable, Sendable {
   }
 }
 
-/// 一张背景的完整外观：线性底色 + 丝绸褶皱 + 柔光斑 + 暗角 + 颗粒。
+/// 一张背景的完整外观：底色（线性/径向/圆锥）+ 丝绸褶皱 + 柔光斑 + 矢量纹理 + 暗角 + 颗粒。
 /// 颗粒同时用于消除 8-bit 渐变的色带。
 nonisolated struct BackdropSpec: Hashable, Sendable {
   /// 底色渐变的色标，至少一个。
   var base: [BackdropColor]
   /// 底色方向，单位为度。0 从左到右，90 从上到下。
   var angle: Double
+  /// 底色渐变形态：线性（默认）、径向或圆锥。
+  var gradientKind: CustomGradientKind
   /// 丝绸褶皱层，画在底色之上、光斑之下。nil 表示纯渐变风格。
   var flow: BackdropFlow?
   var blobs: [BackdropBlob]
+  /// 程序化矢量纹理层，画在底色之上、暗角之下。
+  var pattern: BackdropPatternSpec?
   /// 暗角强度，0...1。
   var vignette: Double
   /// 颗粒强度，0...1。
@@ -139,15 +143,19 @@ nonisolated struct BackdropSpec: Hashable, Sendable {
   init(
     base: [BackdropColor],
     angle: Double = 135,
+    gradientKind: CustomGradientKind = .linear,
     flow: BackdropFlow? = nil,
     blobs: [BackdropBlob] = [],
+    pattern: BackdropPatternSpec? = nil,
     vignette: Double = 0,
     grain: Double = 0.028
   ) {
     self.base = base.isEmpty ? [.black] : base
     self.angle = angle
+    self.gradientKind = gradientKind
     self.flow = flow
     self.blobs = blobs
+    self.pattern = pattern
     self.vignette = vignette
     self.grain = grain
   }

@@ -466,6 +466,44 @@ struct AnnotateCanvasView: View {
         .offset(x: offset.x, y: offset.y)
         .modifier(MockupTransformModifier(state: state, isEnabled: shouldShowMockupTransforms))
 
+        // Subtle foreground pass of natural lighting overlay + bottom watermark (matches exporter 1:1)
+        if state.backgroundStyle != .none {
+          let outerShape = RoundedRectangle(cornerRadius: state.resolvedOuterCornerRadius * scale, style: .continuous)
+          if state.lightingStyle != .none,
+             let lightImage = AnnotateLightingOverlayRenderer.previewImage(
+               state.lightingStyle,
+               aspectRatio: bgWidth / max(bgHeight, 1)
+             ) {
+            Image(decorative: lightImage, scale: 1)
+              .resizable()
+              .interpolation(.high)
+              .frame(width: bgWidth, height: bgHeight)
+              .opacity(Double(state.lightingIntensity * 0.24))
+              .clipShape(outerShape)
+              .allowsHitTesting(false)
+          }
+
+          let trimmedWatermark = state.canvasWatermark.trimmingCharacters(in: .whitespacesAndNewlines)
+          let plateBottomY = bgHeight / 2 + windowOffset.y + framedDisplaySize.height / 2
+          let bottomStripHeight = bgHeight - plateBottomY
+          if !trimmedWatermark.isEmpty, bottomStripHeight >= 14 * scale {
+            Text(trimmedWatermark)
+              .font(.system(size: min(max(bottomStripHeight * 0.42, 9.5 * scale), 14 * scale), weight: .medium))
+              .foregroundColor(
+                state.isDarkBackdropForPreview
+                  ? Color.white.opacity(0.72)
+                  : Color(red: 0.10, green: 0.12, blue: 0.16).opacity(0.68)
+              )
+              .lineLimit(1)
+              .truncationMode(.tail)
+              .frame(maxWidth: max(40, bgWidth - 32 * scale))
+              .position(x: bgWidth / 2, y: plateBottomY + bottomStripHeight / 2)
+              .frame(width: bgWidth, height: bgHeight)
+              .clipShape(outerShape)
+              .allowsHitTesting(false)
+          }
+        }
+
         // Crop overlay - ONLY shown during active crop editing (NOT when crop is just applied)
         // This prevents CropSolidMask from covering the gradient/wallpaper background
         if state.selectedTool == .crop && state.isCropActive {
@@ -661,6 +699,20 @@ struct AnnotateCanvasView: View {
         )
         .frame(width: width, height: height)
 
+      case .customGradient(let recipe):
+        AnnotateBackdropView(
+          spec: recipe.backdropSpec,
+          renderMode: .asynchronous(priority: .userInitiated)
+        )
+        .frame(width: width, height: height)
+
+      case .pattern(let pattern):
+        AnnotateBackdropView(
+          spec: pattern.backdropSpec,
+          renderMode: .asynchronous(priority: .userInitiated)
+        )
+        .frame(width: width, height: height)
+
       case .wallpaper(let url):
         // Check if this is a preset wallpaper
         if url.scheme == "preset", let presetName = url.host,
@@ -681,6 +733,21 @@ struct AnnotateCanvasView: View {
 
       case .solidColor(let color):
         solidColorLayer(color, width: width, height: height)
+      }
+    }
+    .overlay {
+      if state.backgroundStyle != .none,
+         state.lightingStyle != .none,
+         let lightImage = AnnotateLightingOverlayRenderer.previewImage(
+           state.lightingStyle,
+           aspectRatio: width / max(height, 1)
+         ) {
+        Image(decorative: lightImage, scale: 1)
+          .resizable()
+          .interpolation(.high)
+          .frame(width: width, height: height)
+          .opacity(Double(state.lightingIntensity))
+          .allowsHitTesting(false)
       }
     }
     .drawingGroup() // Rasterize to Metal texture for performance
@@ -704,18 +771,52 @@ struct AnnotateCanvasView: View {
     height: CGFloat,
     forceBlurred: Bool = false
   ) -> some View {
-    let shouldBlur = forceBlurred || state.isBlurredBackgroundEffectActive
+    let adjustments = state.wallpaperAdjustments
+    let customBlur = adjustments.customBlurRadius
+    let usesPresetBlur = customBlur == nil && (forceBlurred || state.isBlurredBackgroundEffectActive)
 
-    if shouldBlur, let nsImage = state.cachedBlurredBackgroundImage(for: url) {
-      blurredImageLayer(nsImage, width: width, height: height, appliesLiveEffect: false)
-    } else if shouldBlur, let nsImage = state.cachedBackgroundImage(for: url) {
-      blurredImageLayer(nsImage, width: width, height: height, appliesLiveEffect: true)
-    } else if let nsImage = state.cachedBackgroundImage(for: url) {
+    Group {
+      if let customBlur, let nsImage = state.cachedBackgroundImage(for: url) {
+        wallpaperContentView(nsImage, width: width, height: height, mode: adjustments.contentMode)
+          .blur(radius: customBlur)
+      } else if usesPresetBlur, let nsImage = state.cachedBlurredBackgroundImage(for: url) {
+        blurredImageLayer(nsImage, width: width, height: height, appliesLiveEffect: false, contentMode: adjustments.contentMode)
+      } else if usesPresetBlur, let nsImage = state.cachedBackgroundImage(for: url) {
+        blurredImageLayer(nsImage, width: width, height: height, appliesLiveEffect: true, contentMode: adjustments.contentMode)
+      } else if let nsImage = state.cachedBackgroundImage(for: url) {
+        wallpaperContentView(nsImage, width: width, height: height, mode: adjustments.contentMode)
+      }
+    }
+    .overlay(Color.black.opacity(Double(adjustments.dimOpacity)))
+    .frame(width: width, height: height)
+    .clipped()
+  }
+
+  @ViewBuilder
+  private func wallpaperContentView(
+    _ nsImage: NSImage,
+    width: CGFloat,
+    height: CGFloat,
+    mode: WallpaperContentMode
+  ) -> some View {
+    switch mode {
+    case .fill:
       Image(nsImage: nsImage)
         .resizable()
         .aspectRatio(contentMode: .fill)
         .frame(width: width, height: height)
-        .clipped()
+    case .fit:
+      ZStack {
+        Color(red: 0.08, green: 0.09, blue: 0.11)
+        Image(nsImage: nsImage)
+          .resizable()
+          .aspectRatio(contentMode: .fit)
+      }
+      .frame(width: width, height: height)
+    case .tile:
+      Image(nsImage: nsImage)
+        .resizable(resizingMode: .tile)
+        .frame(width: width, height: height)
     }
   }
 
@@ -737,25 +838,20 @@ struct AnnotateCanvasView: View {
     _ nsImage: NSImage,
     width: CGFloat,
     height: CGFloat,
-    appliesLiveEffect: Bool
+    appliesLiveEffect: Bool,
+    contentMode: WallpaperContentMode = .fill
   ) -> some View {
     let effect = state.blurredBackgroundEffect
 
     if appliesLiveEffect {
-      Image(nsImage: nsImage)
-        .resizable()
-        .aspectRatio(contentMode: .fill)
-        .frame(width: width, height: height)
+      wallpaperContentView(nsImage, width: width, height: height, mode: contentMode)
         .blur(radius: effect.blurRadius)
         .saturation(effect.saturation)
         .brightness(effect.brightness)
         .overlay(effect.tintColor.opacity(effect.tintOpacity))
         .clipped()
     } else {
-      Image(nsImage: nsImage)
-        .resizable()
-        .aspectRatio(contentMode: .fill)
-        .frame(width: width, height: height)
+      wallpaperContentView(nsImage, width: width, height: height, mode: contentMode)
         .overlay(effect.tintColor.opacity(effect.tintOpacity))
         .clipped()
     }
@@ -804,6 +900,7 @@ struct AnnotateCanvasView: View {
               .frame(width: visibleWidth, height: visibleHeight)
           } else {
             // 裁切扩边或自动平衡扩边：只绘制与原图相交的子切片，绝不超出外层 frame。
+            let innerRadius = state.innerScreenshotCornerRadius * scale
             ZStack {
               (state.canvasFillColor?.color ?? .clear)
               if !intersection.isNull, !intersection.isEmpty,
@@ -813,6 +910,7 @@ struct AnnotateCanvasView: View {
                   .resizable()
                   .interpolation(.high)
                   .frame(width: intersection.width * scale, height: intersection.height * scale)
+                  .clipShape(RoundedRectangle(cornerRadius: innerRadius, style: .continuous))
                   .offset(x: sliceOffset.x, y: sliceOffset.y)
               }
             }
@@ -882,7 +980,8 @@ struct AnnotateCanvasView: View {
                frameStyle,
                imageSize: visibleBounds.size,
                cornerRadius: state.effectiveCornerRadius,
-               isOverlay: false
+               isOverlay: false,
+               title: state.frameTitle
              ) {
             Image(nsImage: underlayImage)
               .resizable()
@@ -911,7 +1010,7 @@ struct AnnotateCanvasView: View {
         }
         .shadow(
           color: hasBackdrop
-            ? .black.opacity(currentShadowIntensity)
+            ? state.resolvedPreviewShadowColor.opacity(currentShadowIntensity)
             : (showsEditorSheetChrome ? .black.opacity(colorScheme == .dark ? 0.38 : 0.10) : .clear),
           radius: hasBackdrop ? AnnotateCanvasDefaults.shadowRadius * scale : 10,
           x: hasBackdrop ? AnnotateCanvasDefaults.shadowOffsetX * scale : 0,

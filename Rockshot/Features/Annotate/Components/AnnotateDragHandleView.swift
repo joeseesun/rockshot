@@ -543,6 +543,10 @@ private struct DragFallbackSignature: Equatable {
       return "none"
     case .gradient(let preset):
       return "gradient|\(preset.rawValue)"
+    case .customGradient(let recipe):
+      return "customGradient|\(recipe.hashValue)"
+    case .pattern(let pattern):
+      return "pattern|\(pattern.hashValue)"
     case .wallpaper(let url):
       return "wallpaper|\(url.absoluteString)"
     case .blurred(let url):

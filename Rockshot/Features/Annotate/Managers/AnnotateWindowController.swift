@@ -91,6 +91,7 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
   private let state: AnnotateState
   private let quickAccessItemId: UUID?
   private var cancellables = Set<AnyCancellable>()
+  private var notificationObservers: [NSObjectProtocol] = []
 
   /// File URL currently bound to this annotation window, if any.
   var sourceURL: URL? { state.sourceURL }
@@ -315,12 +316,102 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
     setupSourceURLObservation()
   }
 
+  /// Pre-warmed standby controller for deferred post-capture binding (`defer: true` window so
+  /// WindowServer allocates 0 IOSurface bytes until `showWindow()` orders it front).
+  init(standbyForDeferredCapture _: Bool) {
+    self.quickAccessItemId = nil
+    self.originalImageData = nil
+    self.state = AnnotateState(appliesDefaultCanvasPresetOnNewImages: false)
+
+    let windowWidth: CGFloat = 1200
+    let windowHeight: CGFloat = 768
+    let screenFrame = NSScreen.main?.frame ?? NSScreen.screens.first?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+    let origin = NSPoint(
+      x: (screenFrame.width - windowWidth) / 2,
+      y: (screenFrame.height - windowHeight) / 2
+    )
+    let window = AnnotateWindow(
+      contentRect: NSRect(origin: origin, size: NSSize(width: windowWidth, height: windowHeight)),
+      defer: true
+    )
+
+    super.init(window: window)
+
+    window.delegate = self
+    window.interactionState = state
+    applyStartupToolPreference()
+    setupContent()
+    setupKeyboardShortcutObservers()
+    setupSourceURLObservation()
+  }
+
+  func bindCaptureSession(url: URL, sessionData: AnnotationSessionData? = nil) {
+    self.sourceFileAccess?.stop()
+    self.sourceFileAccess = SandboxFileAccessManager.shared.beginAccessingURL(url)
+
+    if let sessionData {
+      let image = sessionData.predecodedSourceImage
+        .map({ img in Self.restoredSessionImage(img, sourceLogicalSize: sessionData.sourceLogicalSize) })
+        ?? NSImage(data: sessionData.originalImageData)
+          .map({ img in Self.restoredSessionImage(img, sourceLogicalSize: sessionData.sourceLogicalSize) })
+        ?? Self.loadImageWithCorrectScale(from: url)
+        ?? NSImage(size: NSSize(width: 400, height: 300))
+      self.originalImageData = sessionData.originalImageData
+      self.state.bindCaptureImage(image, url: url, applyDefaultPreset: false)
+      self.state.restoreEmbeddedImageAssets(from: sessionData.embeddedImageAssetsData)
+      self.state.annotations = sessionData.annotations
+      self.state.applyCanvasEffects(
+        sessionData.canvasEffects,
+        preferredSelectedCanvasPresetId: sessionData.selectedCanvasPresetId,
+        preferredPresetDirtyState: sessionData.isSelectedCanvasPresetDirty
+      )
+      self.state.cropRect = sessionData.cropRect
+      self.state.isCropActive = false
+      self.state.restoreBackgroundCutout(
+        isApplied: sessionData.isCutoutApplied,
+        cutoutImageData: sessionData.cutoutImageData,
+        didAutoApplyCrop: sessionData.didCutoutAutoApplyCrop,
+        autoAppliedCropRect: sessionData.cutoutAutoAppliedCropRect
+      )
+      self.state.restoreCropBaselineFootprints(sessionData.cropBaselineFootprints)
+      self.state.restoreImageAdjustments(sessionData.imageAdjustments)
+      if let combineSession = sessionData.combineSession {
+        self.state.restoreCombineSession(combineSession)
+      }
+      self.state.includesTranslationsInExport = !sessionData.excludesTranslationsFromExport
+    } else if let cached = CaptureInMemoryImageStore.shared.entry(for: url) {
+      let image = cached.makeNSImage()
+      self.originalImageData = cached.encodedData ?? Self.readFileData(from: url)
+      self.state.bindCaptureImage(image, url: url, applyDefaultPreset: true)
+    } else {
+      let fileData = Self.readFileData(from: url)
+      let image = fileData.flatMap(AnnotateState.loadImageWithCorrectScale(from:))
+        ?? NSImage(size: NSSize(width: 400, height: 300))
+      self.originalImageData = fileData
+      self.state.bindCaptureImage(image, url: url, applyDefaultPreset: true)
+    }
+
+    if let window {
+      let screenFrame = NSScreen.main?.frame ?? NSScreen.screens.first?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+      let origin = NSPoint(
+        x: screenFrame.minX + (screenFrame.width - window.frame.width) / 2,
+        y: screenFrame.minY + (screenFrame.height - window.frame.height) / 2
+      )
+      window.setFrameOrigin(origin)
+    }
+    applyStartupToolPreference()
+  }
+
   @available(*, unavailable)
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
   }
 
   deinit {
+    for observer in notificationObservers {
+      NotificationCenter.default.removeObserver(observer)
+    }
+    notificationObservers.removeAll()
     sourceFileAccess?.stop()
     cancellables.removeAll()
   }
@@ -792,146 +883,46 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
   private func setupKeyboardShortcutObservers() {
     guard let window = self.window else { return }
 
-    NotificationCenter.default.addObserver(
-      forName: .annotateSave,
-      object: window,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.performSave()
-      }
-    }
-
-    NotificationCenter.default.addObserver(
-      forName: .annotateSaveAs,
-      object: window,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.performSaveAs()
-      }
-    }
-
-    NotificationCenter.default.addObserver(
-      forName: .annotateCopyAndClose,
-      object: window,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.performCopy()
-      }
-    }
-
-    NotificationCenter.default.addObserver(
-      forName: .annotateCopyKeepOpen,
-      object: window,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.performCopyKeepOpen()
-      }
-    }
-
-    NotificationCenter.default.addObserver(
-      forName: .annotateTogglePin,
-      object: window,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.togglePin()
-      }
-    }
-
-    NotificationCenter.default.addObserver(
-      forName: .annotatePasteImage,
-      object: window,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        _ = self?.performPasteImage()
-      }
-    }
-
-    NotificationCenter.default.addObserver(
-      forName: .annotateAddImage,
-      object: window,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.performAddImages()
-      }
-    }
-
-    NotificationCenter.default.addObserver(
-      forName: .annotateAddImageFromClipboard,
-      object: window,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.performAddImagesFromClipboard()
-      }
-    }
-
-    NotificationCenter.default.addObserver(
-      forName: .annotateAutoRedactSensitiveData,
-      object: window,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.state.autoRedactSensitiveData()
-      }
-    }
-
-    NotificationCenter.default.addObserver(
-      forName: .annotateAutoTranslate,
-      object: window,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.state.toggleAutoTranslate()
-      }
-    }
-
-    NotificationCenter.default.addObserver(
-      forName: .annotateAIPrompt,
-      object: window,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        guard let self else { return }
-        let agent = self.state.agent
+    let specs: [(Notification.Name, (AnnotateWindowController) -> Void)] = [
+      (.annotateSave, { $0.performSave() }),
+      (.annotateSaveAs, { $0.performSaveAs() }),
+      (.annotateCopyAndClose, { $0.performCopy() }),
+      (.annotateCopyKeepOpen, { $0.performCopyKeepOpen() }),
+      (.annotateTogglePin, { $0.togglePin() }),
+      (.annotatePasteImage, { _ = $0.performPasteImage() }),
+      (.annotateAddImage, { $0.performAddImages() }),
+      (.annotateAddImageFromClipboard, { $0.performAddImagesFromClipboard() }),
+      (.annotateAutoRedactSensitiveData, { $0.state.autoRedactSensitiveData() }),
+      (.annotateAutoTranslate, { $0.state.toggleAutoTranslate() }),
+      (.annotateAIPrompt, { controller in
+        let agent = controller.state.agent
         // ⌘K on an open prompt that lost the caret brings the caret back instead of closing it.
-        if agent.isPromptPresented, !agent.isRunning, !PromptTextField.isEditing(in: self.window) {
+        if agent.isPromptPresented, !agent.isRunning, !PromptTextField.isEditing(in: controller.window) {
           agent.focusPrompt()
         } else {
           agent.togglePrompt()
         }
-      }
-    }
+      }),
+      (.annotateTranslateArea, { $0.state.toggleTranslateAreaSelection() }),
+      (.annotateDragStarted, { $0.handleDragStarted() }),
+    ]
 
-    NotificationCenter.default.addObserver(
-      forName: .annotateTranslateArea,
-      object: window,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.state.toggleTranslateAreaSelection()
+    for (name, action) in specs {
+      let token = NotificationCenter.default.addObserver(
+        forName: name,
+        object: window,
+        queue: .main
+      ) { [weak self] _ in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          action(self)
+        }
       }
-    }
-
-    // Drag-to-app: hide window when drag starts
-    NotificationCenter.default.addObserver(
-      forName: .annotateDragStarted,
-      object: window,
-      queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.handleDragStarted()
-      }
+      notificationObservers.append(token)
     }
 
     // Drag-to-app: restore or close window when drag ends
-    NotificationCenter.default.addObserver(
+    let dragEndedToken = NotificationCenter.default.addObserver(
       forName: .annotateDragEnded,
       object: window,
       queue: .main
@@ -941,6 +932,7 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
         self?.handleDragEnded(success: success)
       }
     }
+    notificationObservers.append(dragEndedToken)
   }
 
   // MARK: - Drag-to-App Window Management
@@ -1416,6 +1408,7 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
     // Manual combine sessions upload a temporary render, so any existing cloud URL may
     // point at an older stitch. Copy the current render and close without touching source.
     if protectsSourceFromImplicitCombineWrite {
+      window?.orderOut(nil)
       if let renderedImage = renderedImage {
         ClipboardHelper.copyImage(renderedImage)
         SoundManager.playCopy()
@@ -1424,7 +1417,15 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
       return
     }
 
-    // Copy to clipboard — cloud link (text) if available, otherwise image
+    // Update QA thumbnail instantly + cache
+    let sessionSnapshot = makeSessionSnapshot()
+    if let _ = state.sourceURL {
+      state.markAsSaved()
+      saveSessionCache(sessionSnapshot)
+    }
+
+    // Hide the window immediately for 0ms perceived close while clipboard copy & save finish.
+    window?.orderOut(nil)
     if let cloudURL = state.cloudURL {
       ClipboardHelper.copyText(cloudURL.absoluteString)
       SoundManager.playCopy()
@@ -1433,12 +1434,6 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
       SoundManager.playCopy()
     }
 
-    // Update QA thumbnail instantly + cache
-    let sessionSnapshot = makeSessionSnapshot()
-    if let _ = state.sourceURL {
-      state.markAsSaved()
-      saveSessionCache(sessionSnapshot)
-    }
     if let renderedImage = renderedImage, let itemId = quickAccessItemId {
       QuickAccessManager.shared.updateItemThumbnail(id: itemId, image: renderedImage)
       QuickAccessManager.shared.markCloudStale(id: itemId)

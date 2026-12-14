@@ -822,4 +822,41 @@ final class ClipboardLibraryTests: XCTestCase {
     tagStore.setCaptureTags([], for: captureID)
     XCTAssertNil(tagStore.captureTags[captureID])
   }
+
+  func testLongPlainTextTruncatesInMemorySnapshotWhilePreservingFullSQLiteTextAndSearch() throws {
+    let prefix = String(repeating: "a", count: 18_500)
+    let hiddenToken = "RockshotUniqueLongTokenXYZ"
+    let suffix = String(repeating: "b", count: 1_500)
+    let longText = prefix + hiddenToken + suffix
+    XCTAssertGreaterThan(longText.unicodeScalars.count, ClipRecord.inMemoryPlainTextMaxScalars)
+
+    let inserted = try XCTUnwrap(store.ingest(snapshot(text: longText)))
+    XCTAssertEqual(inserted.plainText?.unicodeScalars.count, longText.unicodeScalars.count)
+    XCTAssertEqual(store.records.first?.plainText?.unicodeScalars.count, ClipRecord.inMemoryPlainTextMaxScalars)
+    XCTAssertFalse(store.records.first?.plainText?.contains(hiddenToken) ?? true)
+
+    // Mutation helpers must preserve full SQLite text and full length in fetchRecords / ClipPasteService
+    store.toggleFavorite(id: inserted.id)
+    store.markUsed(id: inserted.id)
+
+    XCTAssertEqual(store.fullPlainText(for: inserted.id), longText)
+    XCTAssertEqual(try store.fetchRecords().first?.plainText, longText)
+    let fallbackText = ClipPasteService.plainText(of: .clip(try XCTUnwrap(store.records.first)))
+    XCTAssertEqual(fallbackText?.unicodeScalars.count, ClipRecord.inMemoryPlainTextMaxScalars)
+
+    // Cold reload also keeps in-memory store capped at 4096 scalars
+    let reloaded = ClipLibraryStore(
+      dbPool: try DatabaseManager.openDatabase(at: directory.appendingPathComponent("test.db")).dbPool,
+      payloads: store.payloads,
+      defaults: testDefaults
+    )
+    Self.retainedStores.append(reloaded)
+    XCTAssertEqual(reloaded.records.first?.plainText?.unicodeScalars.count, ClipRecord.inMemoryPlainTextMaxScalars)
+    XCTAssertEqual(reloaded.fullPlainText(for: inserted.id), longText)
+
+    // SQL fallback matches tokens located past the 4096-scalar in-memory window
+    let matchedIDs = reloaded.matchingLongClipIDs(containingAllWords: [hiddenToken.lowercased()])
+    XCTAssertEqual(matchedIDs, Set([inserted.id]))
+    XCTAssertTrue(reloaded.matchingLongClipIDs(containingAllWords: ["absenttoken999"]).isEmpty)
+  }
 }

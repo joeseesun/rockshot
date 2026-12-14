@@ -21,6 +21,9 @@ import Foundation
 nonisolated struct AnnotateBalanceLayout: Equatable, Sendable {
   var canvasRect: CGRect
   var fill: RGBAColor
+  /// 四边原本为同一纯色时为 true（无缝扩边，内层无需裁圆角）；
+  /// 为 false 时说明补边与原图存在色差，内层截图应随外框做同心圆角裁剪。
+  var hasSolidEdges: Bool = true
 }
 
 nonisolated enum AnnotateContentBalancer {
@@ -142,7 +145,26 @@ nonisolated enum AnnotateContentBalancer {
     let differs = abs(aligned.minX - region.minX) >= 1 || abs(aligned.maxX - region.maxX) >= 1
       || abs(aligned.minY - region.minY) >= 1 || abs(aligned.maxY - region.maxY) >= 1
     guard differs else { return nil }
-    return AnnotateBalanceLayout(canvasRect: aligned, fill: analysis.edgeColor)
+    return AnnotateBalanceLayout(
+      canvasRect: aligned,
+      fill: analysis.edgeColor,
+      hasSolidEdges: analysis.hasSolidEdges
+    )
+  }
+
+  /// 计算开启 Inset 且四边非纯色时内层原图的同心圆角半径。
+  /// 四边纯色时返回 0 保持无缝延伸；非纯色时确保至少保留足以裁掉 macOS 窗口圆角暗角的内圆角。
+  static func innerCornerRadius(
+    outerCornerRadius: CGFloat,
+    inset: CGFloat,
+    hasSolidEdges: Bool,
+    imageSize: CGSize
+  ) -> CGFloat {
+    guard !hasSolidEdges, inset > 0, outerCornerRadius > 0 else { return 0 }
+    let maxAllowed = min(outerCornerRadius, min(imageSize.width, imageSize.height) / 2)
+    guard maxAllowed > 0 else { return 0 }
+    let concentric = max(outerCornerRadius - inset * 0.35, min(outerCornerRadius, 10))
+    return min(concentric, maxAllowed)
   }
 
   /// 分析与排版一步完成。自动套用预设的导出路径用它。

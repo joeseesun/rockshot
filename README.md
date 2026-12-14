@@ -14,8 +14,8 @@
   <a href="https://rockshot.qiaomu.ai"><img alt="官方网站" src="https://img.shields.io/badge/%E5%AE%98%E7%BD%91-rockshot.qiaomu.ai-111827?style=flat-square" /></a>
   <img alt="平台支持" src="https://img.shields.io/badge/macOS-13%2B%20(Apple%20Silicon%20%2B%20Intel)-111827?style=flat-square" />
   <img alt="Apple 公证" src="https://img.shields.io/badge/Apple-Developer%20ID%20%2B%20Notarized-0F766E?style=flat-square" />
-  <a href="https://github.com/joeseesun/rockshot-windows/releases"><img alt="Windows 版" src="https://img.shields.io/badge/Windows-10%2F11%20v0.6.8-334155?style=flat-square" /></a>
-  <a href="https://github.com/joeseesun/rockshot-linux/releases/latest"><img alt="Linux 版" src="https://img.shields.io/badge/Linux-X11%2FWayland%20v0.6.9-1E293B?style=flat-square" /></a>
+  <a href="https://github.com/joeseesun/rockshot-windows/releases"><img alt="Windows 版" src="https://img.shields.io/badge/Windows-10%2F11%20v0.6.9-334155?style=flat-square" /></a>
+  <a href="https://github.com/joeseesun/rockshot-linux/releases/latest"><img alt="Linux 版" src="https://img.shields.io/badge/Linux-X11%2FWayland%20v0.6.10-1E293B?style=flat-square" /></a>
   <a href="LICENSE"><img alt="开源协议" src="https://img.shields.io/badge/License-BSD--3--Clause-475569?style=flat-square" /></a>
 </p>
 
@@ -56,7 +56,7 @@
 | **全场景截图、超级钉图与统一临时中转浮岛** | 默认开启**冻结屏幕所见即所截**（菜单栏弹层、通知中心与播放中视频帧瞬间定格），底部磨砂模式胶囊一键或按 `A` / 拖拽前 `Space` 切窗口、`F` 切冻结/实况；覆盖全屏、区域、窗口、UI 智能元素与**框选即拍滚动长截图**（高对比度暗色胶囊 HUD、一键自动滚动自动吸附光标激活目标窗、620ms 惯性尾帧跟踪与「完成并标注」直达编辑）；`⇧⌘8` 直钉桌面，滚轮缩放低至 `5%`，支持 **Hover 顶部移动控制条**、按住 `Space` 抓手拖窗、**三档响应式精简控件**、Live Text 划词取字、边框美化开关与**统一便携临时中转浮岛（Drop Shelf）** |
 | **统一可折叠双栏 OCR 与截图翻译 / 划词翻译** | `⇧⌘2` 识字与 `⇧⌘1` 截图翻译保持独立入口并共享**可折叠双栏对照窗**（顶栏一键收起左栏变 440pt 紧凑卡片）：OCR 左栏支持原图直接划词联动、右栏改字/合并换行（`⌘⇧J`）/`⌘T` 携图原地切翻译；翻译左栏支持**原图 / 原图译文**原位切换与复制译图、右栏多引擎对照与朗读；另支持全局划词翻译（`⌥⇧D`）、表格/代码结构化 OCR、放大镜取色（`X`/`C`）与像素标尺 |
 | **剪贴板融合面板与防膨胀护栏** | 文本/链接/代码/颜色/图片/音视频/文件自动分类（截图与文本同样支持**标签编辑与 `#tag` 筛选**、双层中性卡片与列表分栏检查器）；原生 AppKit 文件拖出与微信 PNG 物化；`1/7/30天/永久` 四档保留与跨应用语义去重；斜杠秒筛、即敲即算/净链/脱敏灵动动作、连续粘贴栈与三档防膨胀护栏 |
-| **标注美化与多图同画布拼接** | 25 款丝绸流体渐变与默认四边等宽自动平衡留白、macOS/Arc 窗口顶栏外框、一键隐私脱敏与聊天头像昵称打码、原位擦字重写、焦点放大卡，未选中对象按 `⌘C` 直接拷整图、非编辑态按 `Enter`/`⌘Enter` 复制并关闭，支持多图拖入与「从剪贴板添加拼接图片」同画布自由排布 |
+| **标注美化 2.0 与多图同画布拼接** | **Backdrop Studio 2.0**（渐变 / 8 套程序化影棚纹理 / 壁纸填充+模糊压暗 / 纯色、5 套自然光影叠加、8 种社交比例、`Inset` 同心留边与环境染色阴影）、macOS/Arc 窗口顶栏外框、一键隐私脱敏与聊天头像昵称打码、原位擦字重写、焦点放大卡，未选中对象按 `⌘C` 直接拷整图、非编辑态按 `Enter`/`⌘Enter` 复制并关闭，支持多图拖入与「从剪贴板添加拼接图片」同画布自由排布 |
 | **AI 标注、一键发送 AI 与 38 套模型预设** | 编辑器内 `⌘K` 一句话调用本机 Apple Intelligence / 38 套云端与本机免 Key 模型（DeepSeek、词元跳动、硅基流动、OpenRouter、OpenCode Go、Claude Anthropic、Ollama、Magpie、LM Studio、MLX 等）/ Claude Code / Codex 动手标注；卡片右键一键发给桌面 AI 应用 |
 | **截图原位翻译（`⇧⌘1`）** | 框选后在原图上显示译文，支持对照原图、切换语言和引擎、复制译图。按住 `⌥` 松开鼠标可用原来的文字翻译窗口。 |
 | **长图语义切片与 Bento 拼图（`⌥⇧B`）** | 原生浅/深色自适应工作室，内置最近剪贴板快选胶片条与画廊选择器；长截图按小红书 `3:4`、`4:5`、`1:1`、`16:9` 零断行切片（左侧切线图点击跳页）；6 种矢量示意 Bento / 前后对比版式 |
@@ -82,9 +82,9 @@ brew install --cask joeseesun/tap/rockshot
    - **逐项开启权限**：点击按钮自动跳转到对应系统设置页，并浮出可直接拖入列表的 Rockshot 图标；
    - **默认即用**：开机自启、`~/.local/bin/rockshot` 命令行符号链接与 Sparkle 后台增量自动更新开箱即配好。
 
-> **Windows 10/11（64 位）同步版本（v0.6.8）**：可前往 [joeseesun/rockshot-windows/releases](https://github.com/joeseesun/rockshot-windows/releases) 下载独立安装包，已同步支持区域/全屏/窗口/滚动长截图（默认冻结屏幕所见即所截、底部居中磨砂模式切换胶囊 `区域 / 窗口 A / 重冻 F`、`A` 或拖拽前 `Space` 切窗口、`F` 就地重新冻结、高对比度暗色胶囊滚动 HUD）、防翻车录屏（MP4/GIF）、标注与 3D 样机（含 `Ctrl+C` 直拷成品图与 `Enter`/`Ctrl+Enter` 复制退出）、长图切片与 Bento 拼图工作室、超级钉图、**统一可折叠双栏 OCR 与截图翻译对照窗（左栏原图一键折叠、`Alt` 单次反转、`Ctrl+T` 携图原地接力翻译与防提示词泄露加固）**、剪贴板截图标签编辑、快捷键一键清空置空、连续粘贴栈与防膨胀护栏，且与 Mac 版共享同一套 `config.toml` 配置契约。
+> **Windows 10/11（64 位）同步版本（v0.6.9）**：可前往 [joeseesun/rockshot-windows/releases](https://github.com/joeseesun/rockshot-windows/releases) 下载独立安装包，已同步支持 **Backdrop Studio 2.0**（渐变/8 套影棚纹理/壁纸/纯色、5 套自然光影、8 种比例、边缘感知 Inset 与环境染色阴影）、自拍包含 Rockshot 窗口开关（`include_rockshot`）、区域/全屏/窗口/滚动长截图（默认冻结屏幕所见即所截、底部居中磨砂模式切换胶囊 `区域 / 窗口 A / 重冻 F`、`A` 或拖拽前 `Space` 切窗口、`F` 就地重新冻结、高对比度暗色胶囊滚动 HUD）、防翻车录屏（MP4/GIF）、标注与 3D 样机（含 `Ctrl+C` 直拷成品图与 `Enter`/`Ctrl+Enter` 复制退出）、长图切片与 Bento 拼图工作室、超级钉图、**统一可折叠双栏 OCR 与截图翻译对照窗（左栏原图一键折叠、`Alt` 单次反转、`Ctrl+T` 携图原地接力翻译与防提示词泄露加固）**、剪贴板截图标签编辑、快捷键一键清空置空、连续粘贴栈与防膨胀护栏，且与 Mac 版共享同一套 `config.toml` 配置契约。
 >
-> **Linux（X11 / Wayland，amd64 & arm64）完整版（v0.6.9）**：可前往 [joeseesun/rockshot-linux/releases/latest](https://github.com/joeseesun/rockshot-linux/releases/latest) 直接下载 `.deb`（Ubuntu/Debian）或便携 `.tar.gz`，基于 `.NET 10 + Avalonia + SkiaSharp` 构建，覆盖区域/全屏/窗口/滚动截图（默认冻结屏幕、底部居中磨砂模式胶囊 `区域 / 窗口 A / 重冻 F`、`A` 或拖拽前 `Space` 切窗口、`F` 就地重新冻结）、全套 SkiaSharp 标注（内置霞鹜文楷/思源字体、自动打码、原位改字、3D 样机、`Ctrl+C` / `Enter` 复制退出）、拼图与长图切片工作室、**统一可折叠双栏 OCR 与截图翻译对照窗（左栏原图一键折叠、`Alt` 单次反转、`Ctrl+T` 携图原地接力翻译与防提示词泄露加固）**、融合剪贴板资料库（支持截图标签编辑）与连续粘贴栈、超级钉图与暂存架、FFmpeg/PipeWire 录屏与 GIF、S3/R2/WebDAV/Imgbb 云分享及 `rockshot` CLI，并与 Mac/Windows 共享 `config.toml` 配置契约。
+> **Linux（X11 / Wayland，amd64 & arm64）完整版（v0.6.10）**：可前往 [joeseesun/rockshot-linux/releases/latest](https://github.com/joeseesun/rockshot-linux/releases/latest) 直接下载 `.deb`（Ubuntu/Debian）或便携 `.tar.gz`，基于 `.NET 10 + Avalonia + SkiaSharp` 构建，已同步上线 **Backdrop Studio 2.0**（四类背景源、8 套纹理、5 套自然光影、8 种比例、Inset 与环境染色阴影）与自拍包含开关，覆盖区域/全屏/窗口/滚动截图（默认冻结屏幕、底部居中磨砂模式胶囊 `区域 / 窗口 A / 重冻 F`、`A` 或拖拽前 `Space` 切窗口、`F` 就地重新冻结）、全套 SkiaSharp 标注（内置霞鹜文楷/思源字体、自动打码、原位改字、3D 样机、`Ctrl+C` / `Enter` 复制退出）、拼图与长图切片工作室、**统一可折叠双栏 OCR 与截图翻译对照窗（左栏原图一键折叠、`Alt` 单次反转、`Ctrl+T` 携图原地接力翻译与防提示词泄露加固）**、融合剪贴板资料库（支持截图标签编辑）与连续粘贴栈、超级钉图与暂存架、FFmpeg/PipeWire 录屏与 GIF、S3/R2/WebDAV/Imgbb 云分享及 `rockshot` CLI，并与 Mac/Windows 共享 `config.toml` 配置契约。
 
 <details>
 <summary><strong>从源码构建 / 卸载与权限重置命令</strong></summary>

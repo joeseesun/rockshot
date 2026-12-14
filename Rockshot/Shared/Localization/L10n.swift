@@ -10605,6 +10605,138 @@ nonisolated enum L10n {
         comment: "Frame style: translucent light rim around the screenshot"
       )
     }
+    static var sourcePattern: String {
+      string("annotate.backdrop.source-pattern", defaultValue: "Pattern", comment: "Background source segment: procedural patterns")
+    }
+    static var customizeGradient: String {
+      string("annotate.backdrop.customize-gradient", defaultValue: "Custom…", comment: "Button opening custom gradient studio popover")
+    }
+    static var randomizeBackdrop: String {
+      string("annotate.backdrop.randomize-backdrop", defaultValue: "Shuffle", comment: "Tooltip for randomizing custom silk gradient")
+    }
+    static var gradientStyleSilk: String {
+      string("annotate.backdrop.gradient-style-silk", defaultValue: "Silk", comment: "Custom gradient style: silk flow field")
+    }
+    static var gradientStyleLinear: String {
+      string("annotate.backdrop.gradient-style-linear", defaultValue: "Linear", comment: "Custom gradient style: linear")
+    }
+    static var gradientStyleRadial: String {
+      string("annotate.backdrop.gradient-style-radial", defaultValue: "Radial", comment: "Custom gradient style: radial")
+    }
+    static var gradientStyleConic: String {
+      string("annotate.backdrop.gradient-style-conic", defaultValue: "Conic", comment: "Custom gradient style: conic")
+    }
+    static var gradientAngle: String {
+      string("annotate.backdrop.gradient-angle", defaultValue: "Angle", comment: "Slider for custom gradient angle")
+    }
+    static var gradientGrain: String {
+      string("annotate.backdrop.gradient-grain", defaultValue: "Grain", comment: "Slider for backdrop film grain")
+    }
+    static var gradientColors: String {
+      string("annotate.backdrop.gradient-colors", defaultValue: "Colors", comment: "Label for custom gradient color stops")
+    }
+    static var patternDots: String {
+      string("annotate.backdrop.pattern-dots", defaultValue: "Dots", comment: "Pattern preset: dot grid")
+    }
+    static var patternGrid: String {
+      string("annotate.backdrop.pattern-grid", defaultValue: "Grid", comment: "Pattern preset: engineering grid")
+    }
+    static var patternDiagonal: String {
+      string("annotate.backdrop.pattern-diagonal", defaultValue: "Diagonal", comment: "Pattern preset: diagonal lines")
+    }
+    static var patternCrosshatch: String {
+      string("annotate.backdrop.pattern-crosshatch", defaultValue: "Crosshatch", comment: "Pattern preset: crosshatch")
+    }
+    static var patternRipples: String {
+      string("annotate.backdrop.pattern-ripples", defaultValue: "Ripples", comment: "Pattern preset: concentric ripples")
+    }
+    static var patternTopo: String {
+      string("annotate.backdrop.pattern-topo", defaultValue: "Topo", comment: "Pattern preset: topographic contours")
+    }
+    static var patternPaper: String {
+      string("annotate.backdrop.pattern-paper", defaultValue: "Paper", comment: "Pattern preset: editorial paper")
+    }
+    static var patternFluted: String {
+      string("annotate.backdrop.pattern-fluted", defaultValue: "Fluted", comment: "Pattern preset: fluted glass")
+    }
+    static var patternInvertTone: String {
+      string("annotate.backdrop.pattern-invert-tone", defaultValue: "Light / Dark", comment: "Toggle pattern between light and dark tone")
+    }
+    static var patternTune: String {
+      string("annotate.backdrop.pattern-tune", defaultValue: "Tune…", comment: "Open pattern customization popover")
+    }
+    static var patternDensity: String {
+      string("annotate.backdrop.pattern-density", defaultValue: "Scale", comment: "Pattern scale slider")
+    }
+    static var patternStrength: String {
+      string("annotate.backdrop.pattern-strength", defaultValue: "Strength", comment: "Pattern opacity slider")
+    }
+    static var wallpaperCurrentDesktop: String {
+      string("annotate.backdrop.wallpaper-current-desktop", defaultValue: "Current Desktop", comment: "Current macOS desktop wallpaper tile")
+    }
+    static var wallpaperPasteClipboard: String {
+      string("annotate.backdrop.wallpaper-paste", defaultValue: "Paste Image", comment: "Import clipboard image as custom wallpaper")
+    }
+    static var wallpaperDropHint: String {
+      string("annotate.backdrop.wallpaper-drop-hint", defaultValue: "Drop image to use as background", comment: "Hint when dragging image onto wallpaper grid")
+    }
+    static var wallpaperFineTune: String {
+      string("annotate.backdrop.wallpaper-fine-tune", defaultValue: "Adjust…", comment: "Popover for wallpaper blur, dim, and fit")
+    }
+    static var wallpaperCustomBlur: String {
+      string("annotate.backdrop.wallpaper-custom-blur", defaultValue: "Blur", comment: "Wallpaper continuous blur slider")
+    }
+    static var wallpaperDim: String {
+      string("annotate.backdrop.wallpaper-dim", defaultValue: "Dim", comment: "Wallpaper dim overlay slider")
+    }
+    static var wallpaperFill: String {
+      string("annotate.backdrop.wallpaper-fill", defaultValue: "Fill", comment: "Wallpaper content mode: fill")
+    }
+    static var wallpaperFit: String {
+      string("annotate.backdrop.wallpaper-fit", defaultValue: "Fit", comment: "Wallpaper content mode: fit")
+    }
+    static var wallpaperTile: String {
+      string("annotate.backdrop.wallpaper-tile", defaultValue: "Tile", comment: "Wallpaper content mode: tile")
+    }
+    static var lightingSection: String {
+      string("annotate.backdrop.lighting-section", defaultValue: "Lighting", comment: "Natural lighting overlay section header")
+    }
+    static var lightingWindow: String {
+      string("annotate.backdrop.lighting-window", defaultValue: "Window", comment: "Lighting overlay: sunlit window frame")
+    }
+    static var lightingFoliage: String {
+      string("annotate.backdrop.lighting-foliage", defaultValue: "Foliage", comment: "Lighting overlay: dappled foliage")
+    }
+    static var lightingBlinds: String {
+      string("annotate.backdrop.lighting-blinds", defaultValue: "Blinds", comment: "Lighting overlay: venetian blinds")
+    }
+    static var lightingBeam: String {
+      string("annotate.backdrop.lighting-beam", defaultValue: "Beam", comment: "Lighting overlay: studio light beam")
+    }
+    static var lightingPrism: String {
+      string("annotate.backdrop.lighting-prism", defaultValue: "Prism", comment: "Lighting overlay: soft prism light")
+    }
+    static var lightingIntensity: String {
+      string("annotate.backdrop.lighting-intensity", defaultValue: "Intensity", comment: "Lighting overlay intensity slider")
+    }
+    static var ambientShadow: String {
+      string("annotate.backdrop.ambient-shadow", defaultValue: "Tinted shadow", comment: "Checkbox: tint screenshot drop shadow from backdrop color")
+    }
+    static var insetColorAuto: String {
+      string("annotate.backdrop.inset-color-auto", defaultValue: "Auto", comment: "Reset inset fill color to automatic edge sampling")
+    }
+    static var insetColorHelp: String {
+      string("annotate.backdrop.inset-color-help", defaultValue: "Inset fill color", comment: "Tooltip for inset color dot")
+    }
+    static var frameTitlePlaceholder: String {
+      string("annotate.backdrop.frame-title-placeholder", defaultValue: "Window title or URL (optional)", comment: "Placeholder for editable window chrome title")
+    }
+    static var canvasWatermarkPlaceholder: String {
+      string("annotate.backdrop.watermark-placeholder", defaultValue: "Footer signature (optional)", comment: "Placeholder for bottom backdrop watermark text")
+    }
+    static var canvasWatermarkLabel: String {
+      string("annotate.backdrop.watermark-label", defaultValue: "Signature", comment: "Label for bottom backdrop watermark input")
+    }
     static var frame: String {
       string(
         "annotate.backdrop.frame",

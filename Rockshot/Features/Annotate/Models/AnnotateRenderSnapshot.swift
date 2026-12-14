@@ -35,9 +35,17 @@ struct AnnotateRenderSnapshot {
   /// showing the backdrop.
   var canvasFill: RGBAColor?
   var frameStyle: CanvasFrameStyle
+  var frameTitle: String = ""
+  var canvasWatermark: String = ""
+  var lightingStyle: BackdropLightingStyle = .none
+  var lightingIntensity: CGFloat = 0.45
+  var usesAmbientShadow: Bool = false
+  var wallpaperAdjustments: WallpaperAdjustments = .default
 
   var padding: CGFloat
   var cornerRadius: CGFloat
+  /// Inner clip radius for the screenshot inside an inset border when edges aren't solid.
+  var innerScreenshotCornerRadius: CGFloat = 0
   /// Resolved backdrop corner radius (automatic already applied); 0 = square.
   var outerCornerRadius: CGFloat
   var shadowIntensity: CGFloat

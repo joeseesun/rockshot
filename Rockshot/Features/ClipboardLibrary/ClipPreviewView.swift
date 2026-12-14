@@ -85,7 +85,7 @@ struct ClipPreviewView: View {
     switch item {
     case .clip(let r):
       if let size = ClipVisualStyle.pixelSize(of: item) { return size }
-      if let text = r.plainText { return L10n.ClipboardLibrary.charCount(text.count) }
+      if let text = resolvedFullText(for: r) { return L10n.ClipboardLibrary.charCount(text.count) }
       return ByteCountFormatter.string(fromByteCount: r.byteSize, countStyle: .file)
     case .capture(let r, _, _, _):
       return ClipVisualStyle.pixelSize(of: item) ?? r.formattedFileSize
@@ -134,7 +134,7 @@ struct ClipPreviewView: View {
             }
           }
         case .code, .text, .richText, .link:
-          Text(record.plainText ?? record.title)
+          Text(resolvedFullText(for: record) ?? record.title)
             .font(.system(size: 13.5, design: record.kind == .code ? .monospaced : .default))
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -143,6 +143,14 @@ struct ClipPreviewView: View {
         }
       }
     }
+  }
+
+  private func resolvedFullText(for record: ClipRecord) -> String? {
+    guard let raw = record.plainText else { return nil }
+    if raw.unicodeScalars.count < ClipRecord.inMemoryPlainTextMaxScalars {
+      return raw
+    }
+    return ClipLibraryStore.shared.fullPlainText(for: record.id) ?? raw
   }
 
   private func fittedImage(_ image: NSImage) -> some View {

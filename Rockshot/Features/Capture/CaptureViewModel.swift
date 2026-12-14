@@ -153,15 +153,16 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     // Set up shortcut delegate
     shortcutManager.delegate = self
 
-    // Subscribe to capture completions for post-capture actions
+    // Subscribe to capture completions for post-capture actions.
+    // `ScreenCaptureManager` is `@MainActor` and always emits on the main thread; omitting
+    // `.receive(on: DispatchQueue.main)` avoids queueing behind SwiftUI/AppKit redraws.
     captureManager.captureCompletedPublisher
-      .receive(on: DispatchQueue.main)
       .sink { [weak self] event in
         guard let self else { return }
         let upgradedRouting: PostCaptureRouting = AreaSelectionController.shared.consumePinToScreenRequest() && event.routing == .standard
           ? .pinToScreen
           : event.routing
-        Task {
+        Task { @MainActor in
           await self.postCaptureHandler.handleScreenshotCapture(url: event.url, routing: upgradedRouting)
         }
       }
@@ -1001,7 +1002,8 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           ]
         )
         let immediateMenuBarPopoverCaptures = WindowSelectionQueryService.captureImmediateMenuBarPopoverCaptures(
-          excludeOwnApplication: excludeOwnApplication
+          excludeOwnApplication: excludeOwnApplication,
+          existingDisplaySnapshots: [targetDisplayID: activeSnapshot.image]
         )
         let hiddenWindowSession = hideVisibleNormalWindowsIfNeeded(excludeOwnApplication)
         startInteractiveAreaSelection(
@@ -1210,6 +1212,89 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     let excludeDesktopIcons = DesktopIconManager.shared.isIconHidingEnabled
     let excludeDesktopWidgets = DesktopIconManager.shared.isWidgetHidingEnabled
     let excludeOwnApplication = !includesOwnAppInScreenshots
+
+    // Fast-path WYSIWYG freeze at t=0ms for the common single-display case: grab the display
+    // synchronously excluding Rockshot's own windows by ID instead of hiding + asyncAfter + Task
+    // + TaskGroup, and start SCK shareable-content prefetch only after the overlay is on screen.
+    let allScreens = NSScreen.screens
+    if !showCursor, !excludeDesktopIcons, !excludeDesktopWidgets,
+       allScreens.count == 1,
+       let activeScreen = allScreens.first(where: { $0.displayID == targetDisplayID }) ?? allScreens.first,
+       let activeDisplayID = activeScreen.displayID {
+      let snapshotStartedAt = Date()
+      var excludedWindowIDs = CaptureChromeWindowRegistry.shared.screenshotExcludedWindowIDs()
+      if excludeOwnApplication {
+        excludedWindowIDs.formUnion(visibleNormalWindowIDsForExclusion())
+      }
+      if let activeSnapshot = captureManager.captureFastDisplaySnapshotOffMain(
+        displayID: activeDisplayID,
+        screenFrame: activeScreen.frame,
+        backingScaleFactor: activeScreen.backingScaleFactor,
+        colorSpaceName: captureManager.preferredCaptureColorSpaceName(for: activeScreen),
+        excludedWindowIDs: excludedWindowIDs
+      ) {
+        let frozenSession = FrozenAreaCaptureSession.fromSnapshot(activeSnapshot)
+        let snapshotDurationMs = Int(Date().timeIntervalSince(snapshotStartedAt) * 1000)
+        DiagnosticLogger.shared.log(
+          .info,
+          .capture,
+          "Inline area annotate snapshots prepared",
+          context: [
+            "displayCount": "1",
+            "duration_ms": "\(snapshotDurationMs)",
+            "mode": "coregraphics-sync",
+          ]
+        )
+        let hiddenWindowSession = hideVisibleNormalWindowsIfNeeded(excludeOwnApplication)
+        let actualSaveDirectory = tempCaptureManager.resolveSaveDirectory(
+          for: .screenshot,
+          exportDirectory: resolvedSaveDirectory
+        )
+        InlineAreaAnnotateCoordinator.shared.start(
+          screens: [activeScreen],
+          primaryDisplayID: activeDisplayID,
+          backdrops: frozenSession.backdrops,
+          frozenSession: frozenSession,
+          saveDirectory: actualSaveDirectory,
+          outputFormat: resolvedFormat,
+          context: captureContext,
+          prefetchedContentTask: nil,
+          excludeOwnApplication: excludeOwnApplication,
+          onStartScrollingCapture: { [weak self] selectedRect in
+            guard let self else {
+              hiddenWindowSession.restore()
+              return
+            }
+            self.isAreaSelectionActive = false
+            ScrollingCaptureCoordinator.shared.beginSession(
+              rect: selectedRect,
+              saveDirectory: actualSaveDirectory,
+              format: self.resolvedFormat,
+              prefetchedContentTask: nil,
+              autoStart: true,
+              onSessionEnded: {
+                hiddenWindowSession.restore()
+              }
+            )
+          }
+        ) { [weak self] result in
+          guard let self else {
+            hiddenWindowSession.restore()
+            return
+          }
+          isAreaSelectionActive = false
+          lastCaptureResult = result
+          hiddenWindowSession.restore()
+          if case .failure(let error) = result {
+            DiagnosticLogger.shared.log(.info, .capture, "Inline area annotate ended", context: [
+              "result": error.localizedDescription,
+            ])
+          }
+        }
+        return
+      }
+    }
+
     let prefetchedContentTask = captureManager.prefetchShareableContent(
       includeDesktopWindows: excludeDesktopIcons || excludeDesktopWidgets
     )
@@ -1499,6 +1584,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
         sessionState.frozenSession?.invalidate()
         sessionState.frozenSession = nil
         hiddenWindowSession.restore()
+        AnnotateManager.shared.discardStandbyController()
         DiagnosticLogger.shared.log(.info, .capture, "Area capture cancelled by user")
         AutomationRunner.shared.abandon(routing: context.postCaptureRouting)
         lastCaptureResult = .failure(.cancelled)
@@ -1521,6 +1607,39 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
       let activeRetainedPopovers = AreaSelectionController.shared.retainedMenuBarPopoverCapturesForSession
 
       if let frozenSession = sessionState.frozenSession {
+        // Kick off single-display frozen crop off-main immediately before tearing down the
+        // selection overlay so cropping overlaps with WindowServer orderOut instead of stalling
+        // behind an extra `Task.yield()` + SwiftUI `isCapturing` re-render pass.
+        let eagerSingleDisplayCropTask: Task<FrozenAreaCropResult, Error>?
+        let eagerCropStartedAt = Date()
+        if case .rect = selection.target,
+           !selection.spansMultipleDisplays,
+           frozenSession.containsSnapshot(for: selection.displayID) {
+          let snapshotsByID = frozenSession.allSnapshots()
+          let outputScaleFactor = self.preferredScreenshotOutputScaleFactor
+          eagerSingleDisplayCropTask = Task.detached(priority: .userInitiated) {
+            try FrozenAreaCaptureSession.cropImage(
+              snapshots: snapshotsByID,
+              for: selection,
+              minimumOutputScaleFactor: outputScaleFactor
+            )
+          }
+        } else if case .display = selection.target,
+                  !selection.spansMultipleDisplays,
+                  frozenSession.containsSnapshot(for: selection.displayID) {
+          let snapshotsByID = frozenSession.allSnapshots()
+          let outputScaleFactor = self.preferredScreenshotOutputScaleFactor
+          eagerSingleDisplayCropTask = Task.detached(priority: .userInitiated) {
+            try FrozenAreaCaptureSession.cropImage(
+              snapshots: snapshotsByID,
+              for: selection,
+              minimumOutputScaleFactor: outputScaleFactor
+            )
+          }
+        } else {
+          eagerSingleDisplayCropTask = nil
+        }
+
         // Frozen pixels are already locked; dismiss overlay immediately.
         AreaSelectionController.shared.cancelSelection()
         cancelLazyAreaSnapshotTasks(clearFailures: false)
@@ -1531,7 +1650,6 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
             hiddenWindowSession.restore()
           }
           self.isCapturing = true
-          await Task.yield()
 
           let actualSaveDirectory = self.tempCaptureManager.resolveSaveDirectory(
             for: .screenshot,
@@ -1550,37 +1668,41 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
 
             if selection.spansMultipleDisplays || frozenSession.containsSnapshot(for: selection.displayID) {
               do {
-                if selection.spansMultipleDisplays {
-                  try await self.ensureFrozenSnapshots(
-                    for: selection.displayIDs,
-                    frozenSession: frozenSession,
-                    prefetchedContentTask: prefetchedContentTask,
-                    showCursor: showCursor,
-                    excludeDesktopIcons: excludeDesktopIcons,
-                    excludeDesktopWidgets: excludeDesktopWidgets,
-                    excludeOwnApplication: excludeOwnApplication
-                  )
-                }
-                let snapshotsByID = frozenSession.allSnapshots()
-                let outputScaleFactor = self.preferredScreenshotOutputScaleFactor
-                let cropStartedAt = Date()
+                let cropStartedAt = eagerSingleDisplayCropTask != nil ? eagerCropStartedAt : Date()
                 let cropResult: FrozenAreaCropResult
-                if selection.spansMultipleDisplays {
-                  cropResult = try await Task.detached {
-                    try FrozenAreaCaptureSession.cropCompositeImage(
-                      snapshots: snapshotsByID,
-                      for: selection,
-                      minimumOutputScaleFactor: outputScaleFactor
-                    )
-                  }.value
+                if let eagerSingleDisplayCropTask {
+                  cropResult = try await eagerSingleDisplayCropTask.value
                 } else {
-                  cropResult = try await Task.detached {
-                    try FrozenAreaCaptureSession.cropImage(
-                      snapshots: snapshotsByID,
-                      for: selection,
-                      minimumOutputScaleFactor: outputScaleFactor
+                  if selection.spansMultipleDisplays {
+                    try await self.ensureFrozenSnapshots(
+                      for: selection.displayIDs,
+                      frozenSession: frozenSession,
+                      prefetchedContentTask: prefetchedContentTask,
+                      showCursor: showCursor,
+                      excludeDesktopIcons: excludeDesktopIcons,
+                      excludeDesktopWidgets: excludeDesktopWidgets,
+                      excludeOwnApplication: excludeOwnApplication
                     )
-                  }.value
+                  }
+                  let snapshotsByID = frozenSession.allSnapshots()
+                  let outputScaleFactor = self.preferredScreenshotOutputScaleFactor
+                  if selection.spansMultipleDisplays {
+                    cropResult = try await Task.detached(priority: .userInitiated) {
+                      try FrozenAreaCaptureSession.cropCompositeImage(
+                        snapshots: snapshotsByID,
+                        for: selection,
+                        minimumOutputScaleFactor: outputScaleFactor
+                      )
+                    }.value
+                  } else {
+                    cropResult = try await Task.detached(priority: .userInitiated) {
+                      try FrozenAreaCaptureSession.cropImage(
+                        snapshots: snapshotsByID,
+                        for: selection,
+                        minimumOutputScaleFactor: outputScaleFactor
+                      )
+                    }.value
+                  }
                 }
                 // Release ~20-57 MB of full-display frozen CGImages immediately after crop,
                 // before PNG encoding and disk I/O run.
@@ -1775,6 +1897,18 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           SoundManager.playScreenshotCapture()
         }
       }
+    }
+    scheduleStandbyAnnotatePrewarmIfNeeded()
+  }
+
+  private func scheduleStandbyAnnotatePrewarmIfNeeded() {
+    let opensAnnotate = PreferencesManager.shared.isActionEnabled(.openAnnotate, for: .screenshot)
+      || AutomationStore.shared.defaultMatrix(for: .screenshot)[.openAnnotate] == true
+    guard opensAnnotate else { return }
+    Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: 60_000_000)
+      guard let self, self.isAreaSelectionActive else { return }
+      AnnotateManager.shared.prewarmStandbyControllerIfNeeded()
     }
   }
 
@@ -2420,7 +2554,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
       includeDesktopWindows: excludeDesktopIcons || excludeDesktopWidgets
     )
 
-    let hiddenWindowSession = hideVisibleNormalWindowsIfNeeded(true)
+    let hiddenWindowSession = hideVisibleNormalWindowsIfNeeded(!includesOwnAppInScreenshots)
 
     DispatchQueue.main
       .asyncAfter(deadline: .now() + (hiddenWindowSession.didHideWindows ? windowHideSettleDelay : 0)) { [weak self] in
@@ -3038,7 +3172,8 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           ]
         )
         let immediateMenuBarPopoverCaptures = WindowSelectionQueryService.captureImmediateMenuBarPopoverCaptures(
-          excludeOwnApplication: excludeOwnApplication
+          excludeOwnApplication: excludeOwnApplication,
+          existingDisplaySnapshots: [targetDisplayID: activeSnapshot.image]
         )
         let hiddenWindowSession = hideVisibleNormalWindowsIfNeeded(excludeOwnApplication)
         startInteractiveTextSelection(
@@ -3416,7 +3551,9 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
             AppToastManager.shared.dismiss(progressToast)
           }
         }
-        await Task.yield()
+        if frozenSession == nil {
+          await Task.yield()
+        }
         guard acceptsResult() else { return }
 
         do {
@@ -3796,6 +3933,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
             }
           }
         }
+        VisionOCRWorker.prewarmHelper()
       }
 
   private func detectQRCodes(in image: CGImage) async -> QRCodeDetectionResult {

@@ -33,7 +33,7 @@ enum ClipPasteService {
         return true
       }
       // 载荷文件缺失时按数据库记录兜底写回剪贴板，避免点击文本/文件卡片无反应且无反馈。
-      if let plain = record.plainText, !plain.isEmpty {
+      if let plain = ClipLibraryStore.shared.fullPlainText(for: record.id) ?? record.plainText, !plain.isEmpty {
         _ = ClipboardHelper.copyText(plain, skipClipboardLibrary: true)
         ClipLibraryStore.shared.markUsed(id: record.id)
         return true
@@ -76,7 +76,10 @@ enum ClipPasteService {
   static func plainText(of item: ClipFeedItem) -> String? {
     switch item {
     case .clip(let record):
-      return record.plainText ?? record.ocrText ?? record.filePaths
+      return ClipLibraryStore.shared.fullPlainText(for: record.id)
+        ?? record.plainText
+        ?? record.ocrText
+        ?? record.filePaths
     case .capture(_, let text, _, _):
       return text
     }

@@ -44,7 +44,7 @@ nonisolated enum AnnotateBackdropRenderer {
     let pixelHeight = rect.height * deviceScaleY
     let longEdge = max(pixelWidth, pixelHeight)
 
-    let smoothImage: CGImage? = longEdge > smoothBackdropMaxLongEdge
+    let smoothImage: CGImage? = (spec.pattern == nil && longEdge > smoothBackdropMaxLongEdge)
       ? renderSmoothLayers(
         spec,
         pixelWidth: pixelWidth,
@@ -53,7 +53,12 @@ nonisolated enum AnnotateBackdropRenderer {
       )
       : nil
 
-    let strips = outerStrips(of: rect, excluding: opaqueExclusionRect)
+    let strips = outerStrips(
+      of: rect,
+      excluding: opaqueExclusionRect,
+      deviceScaleX: deviceScaleX,
+      deviceScaleY: deviceScaleY
+    )
     if let strips {
       for strip in strips {
         context.saveGState()
@@ -103,9 +108,31 @@ nonisolated enum AnnotateBackdropRenderer {
 
   /// 将 `rect` 减去严格位于其内部的 `exclusion`，拆为最多 4 条互不重叠的矩形边带。
   /// 使用 4 条独立矩形 clip（而非 even-odd 路径）让 CoreGraphics 跳过中心区域缩放与噪点合成。
-  private static func outerStrips(of rect: CGRect, excluding exclusion: CGRect?) -> [CGRect]? {
+  /// 排除矩形向内对齐到设备整数像素边界，避免相邻边带在半像素接缝处产生 1px 抗锯齿半透明缝。
+  private static func outerStrips(
+    of rect: CGRect,
+    excluding exclusion: CGRect?,
+    deviceScaleX: CGFloat = 1,
+    deviceScaleY: CGFloat = 1
+  ) -> [CGRect]? {
     guard let raw = exclusion else { return nil }
-    let inner = raw.intersection(rect)
+    let rawInner = raw.intersection(rect)
+    guard !rawInner.isNull, !rawInner.isEmpty else { return nil }
+
+    let scaleX = max(deviceScaleX, 0.0001)
+    let scaleY = max(deviceScaleY, 0.0001)
+    let snappedMinX = ceil(rawInner.minX * scaleX) / scaleX
+    let snappedMaxX = floor(rawInner.maxX * scaleX) / scaleX
+    let snappedMinY = ceil(rawInner.minY * scaleY) / scaleY
+    let snappedMaxY = floor(rawInner.maxY * scaleY) / scaleY
+    guard snappedMaxX > snappedMinX, snappedMaxY > snappedMinY else { return nil }
+
+    let inner = CGRect(
+      x: snappedMinX,
+      y: snappedMinY,
+      width: snappedMaxX - snappedMinX,
+      height: snappedMaxY - snappedMinY
+    ).intersection(rect)
     guard !inner.isNull, !inner.isEmpty,
           inner.width >= 32, inner.height >= 32,
           inner.width * inner.height >= rect.width * rect.height * 0.15 else {
@@ -145,6 +172,9 @@ nonisolated enum AnnotateBackdropRenderer {
     }
     for blob in spec.blobs {
       drawBlob(blob, in: context, rect: rect, colorSpace: colorSpace)
+    }
+    if let pattern = spec.pattern {
+      AnnotatePatternRenderer.draw(pattern, in: context, rect: rect)
     }
     if spec.vignette > 0 {
       drawVignette(strength: spec.vignette, in: context, rect: rect, colorSpace: colorSpace)
@@ -214,22 +244,111 @@ nonisolated enum AnnotateBackdropRenderer {
       context.fill(rect)
       return
     }
-    guard let gradient = CGGradient(colorsSpace: colorSpace, colors: colors as CFArray, locations: nil) else {
-      return
+    switch spec.gradientKind {
+    case .radial:
+      guard let gradient = CGGradient(colorsSpace: colorSpace, colors: colors as CFArray, locations: nil) else {
+        return
+      }
+      let radians = spec.angle * .pi / 180
+      let focalOffset = CGPoint(
+        x: cos(radians) * rect.width * 0.16,
+        y: -sin(radians) * rect.height * 0.16
+      )
+      let startCenter = CGPoint(x: rect.midX + focalOffset.x, y: rect.midY + focalOffset.y)
+      let endCenter = CGPoint(x: rect.midX, y: rect.midY)
+      let endRadius = hypot(rect.width, rect.height) * 0.62
+      context.drawRadialGradient(
+        gradient,
+        startCenter: startCenter,
+        startRadius: 0,
+        endCenter: endCenter,
+        endRadius: endRadius,
+        options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+      )
+
+    case .conic:
+      drawConicGradient(stops: spec.base, angleDegrees: spec.angle, in: context, rect: rect, colorSpace: colorSpace)
+
+    case .linear, .silk:
+      guard let gradient = CGGradient(colorsSpace: colorSpace, colors: colors as CFArray, locations: nil) else {
+        return
+      }
+      // 0° 从左到右，90° 从上到下。y 轴向上，所以向下是负方向。
+      let radians = spec.angle * .pi / 180
+      let direction = CGPoint(x: cos(radians), y: -sin(radians))
+      let halfLength = (abs(rect.width * direction.x) + abs(rect.height * direction.y)) / 2
+      let center = CGPoint(x: rect.midX, y: rect.midY)
+      let start = CGPoint(x: center.x - direction.x * halfLength, y: center.y - direction.y * halfLength)
+      let end = CGPoint(x: center.x + direction.x * halfLength, y: center.y + direction.y * halfLength)
+      context.drawLinearGradient(
+        gradient,
+        start: start,
+        end: end,
+        options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+      )
     }
-    // 0° 从左到右，90° 从上到下。y 轴向上，所以向下是负方向。
-    let radians = spec.angle * .pi / 180
-    let direction = CGPoint(x: cos(radians), y: -sin(radians))
-    let halfLength = (abs(rect.width * direction.x) + abs(rect.height * direction.y)) / 2
-    let center = CGPoint(x: rect.midX, y: rect.midY)
-    let start = CGPoint(x: center.x - direction.x * halfLength, y: center.y - direction.y * halfLength)
-    let end = CGPoint(x: center.x + direction.x * halfLength, y: center.y + direction.y * halfLength)
-    context.drawLinearGradient(
-      gradient,
-      start: start,
-      end: end,
-      options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
-    )
+  }
+
+  /// 圆锥（角向）渐变：在平滑 256px 缓冲中首尾闭合插值，再高质量放大铺满。
+  private static func drawConicGradient(
+    stops: [BackdropColor],
+    angleDegrees: Double,
+    in context: CGContext,
+    rect: CGRect,
+    colorSpace: CGColorSpace
+  ) {
+    guard stops.count >= 2 else { return }
+    let aspect = max(min(rect.width / max(rect.height, 1), 3.0), 0.33)
+    let side = 256
+    let w = aspect >= 1 ? side : max(64, Int((Double(side) * aspect).rounded()))
+    let h = aspect >= 1 ? max(64, Int((Double(side) / aspect).rounded())) : side
+    var pixels = [UInt8](repeating: 255, count: w * h * 4)
+
+    // 首尾闭环色表，避免 360° -> 0° 出现硬跳变缝。
+    var ring = stops
+    ring.append(stops[0])
+    let segmentCount = Double(ring.count - 1)
+    let angleOffset = angleDegrees * .pi / 180
+    let cx = Double(w) * 0.5
+    let cy = Double(h) * 0.5
+
+    for y in 0 ..< h {
+      let dy = Double(y) - cy
+      for x in 0 ..< w {
+        let dx = Double(x) - cx
+        var theta = atan2(dy, dx) - angleOffset
+        if theta < 0 { theta += .pi * 2 }
+        var t = (theta / (.pi * 2)).truncatingRemainder(dividingBy: 1.0)
+        if t < 0 { t += 1.0 }
+        let scaled = t * segmentCount
+        let idx = min(Int(scaled), ring.count - 2)
+        let frac = scaled - Double(idx)
+        let c = ring[idx].mixed(with: ring[idx + 1], frac)
+        let off = (y * w + x) * 4
+        pixels[off] = UInt8(min(max(c.red * 255, 0), 255))
+        pixels[off + 1] = UInt8(min(max(c.green * 255, 0), 255))
+        pixels[off + 2] = UInt8(min(max(c.blue * 255, 0), 255))
+        pixels[off + 3] = 255
+      }
+    }
+
+    let madeImage: CGImage? = pixels.withUnsafeMutableBytes { buf in
+      guard let offscreen = CGContext(
+        data: buf.baseAddress,
+        width: w,
+        height: h,
+        bitsPerComponent: 8,
+        bytesPerRow: w * 4,
+        space: colorSpace,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+      ) else { return nil }
+      return offscreen.makeImage()
+    }
+    guard let conicImage = madeImage else { return }
+    context.saveGState()
+    context.interpolationQuality = .high
+    context.draw(conicImage, in: rect)
+    context.restoreGState()
   }
 
   /// 丝绸褶皱：低分辨率色场高质量放大铺满。色场本身已模糊过，放大不会出现锯齿。

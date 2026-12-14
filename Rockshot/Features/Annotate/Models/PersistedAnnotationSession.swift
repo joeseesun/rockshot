@@ -80,9 +80,16 @@ struct PersistedCanvasEffects: Codable, Equatable {
   var blurredBackgroundEffect: BlurredBackgroundEffect
   var padding: CGFloat
   var inset: CGFloat
+  var insetColor: RGBAColor?
   var autoBalance: Bool
   /// Optional: sessions saved before frame styles decode as nil.
   var frameStyle: CanvasFrameStyle?
+  var frameTitle: String?
+  var canvasWatermark: String?
+  var lightingStyle: BackdropLightingStyle?
+  var lightingIntensity: CGFloat?
+  var usesAmbientShadow: Bool?
+  var wallpaperAdjustments: WallpaperAdjustments?
   var shadowIntensity: CGFloat
   var cornerRadius: CGFloat
   /// nil = automatic; also what sessions saved before this setting decode to.
@@ -98,8 +105,15 @@ struct PersistedCanvasEffects: Codable, Equatable {
     blurredBackgroundEffect = effects.blurredBackgroundEffect
     padding = effects.padding
     inset = effects.inset
+    insetColor = effects.insetColor
     autoBalance = effects.autoBalance
     frameStyle = effects.frameStyle
+    frameTitle = effects.frameTitle.isEmpty ? nil : effects.frameTitle
+    canvasWatermark = effects.canvasWatermark.isEmpty ? nil : effects.canvasWatermark
+    lightingStyle = effects.lightingStyle == .none ? nil : effects.lightingStyle
+    lightingIntensity = effects.lightingStyle == .none ? nil : effects.lightingIntensity
+    usesAmbientShadow = effects.usesAmbientShadow ? true : nil
+    wallpaperAdjustments = effects.wallpaperAdjustments.isDefault ? nil : effects.wallpaperAdjustments
     shadowIntensity = effects.shadowIntensity
     cornerRadius = effects.cornerRadius
     outerCornerRadius = effects.outerCornerRadius
@@ -115,8 +129,15 @@ struct PersistedCanvasEffects: Codable, Equatable {
       blurredBackgroundEffect: blurredBackgroundEffect,
       padding: padding,
       inset: inset,
+      insetColor: insetColor,
       autoBalance: autoBalance,
       frameStyle: frameStyle ?? .none,
+      frameTitle: frameTitle ?? "",
+      canvasWatermark: canvasWatermark ?? "",
+      lightingStyle: lightingStyle ?? .none,
+      lightingIntensity: lightingIntensity ?? 0.45,
+      usesAmbientShadow: usesAmbientShadow ?? false,
+      wallpaperAdjustments: wallpaperAdjustments ?? .default,
       shadowIntensity: shadowIntensity,
       cornerRadius: cornerRadius,
       outerCornerRadius: outerCornerRadius,

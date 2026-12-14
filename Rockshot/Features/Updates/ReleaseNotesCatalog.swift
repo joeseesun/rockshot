@@ -59,6 +59,17 @@ enum ReleaseNotesCatalog {
 
   nonisolated static let bundledEntries: [ReleaseNoteEntry] = [
     ReleaseNoteEntry(
+      version: "2.9.13",
+      build: "276",
+      date: "2026-12-14",
+      headline: "极速零延迟截图交互与内存大幅瘦身 · 美化引擎 2.0（纹理/光影/比例/壁纸） · 三端同步更新",
+      highlights: [
+        "截图响应与内存全面优化：消除冻帧与截后标注切换延迟，截后零落盘内存直传，裁切后瞬时释放整屏底图；阴影与背景缓存限制 48MB 上限；无字画面 <1ms 预筛免唤 OCR，Vision 子进程闲置 10 秒自动归还约 135MB 内存。",
+        "截图美化引擎 2.0（Backdrop Studio 2.0）：支持渐变 / 8 套程序化影棚纹理 / 壁纸（填充·适应·平铺+模糊压暗）/ 纯色预设、5 套自然光影叠加、8 种比例画布、边缘感知同心 Inset 与环境染色投影。",
+        "支持「在截图中包含 Rockshot 窗口」开关（capture.screenshot.include_rockshot），Windows v0.6.9 与 Linux v0.6.10 同步上线。"
+      ]
+    ),
+    ReleaseNoteEntry(
       version: "2.9.12",
       build: "275",
       date: "2026-12-13",

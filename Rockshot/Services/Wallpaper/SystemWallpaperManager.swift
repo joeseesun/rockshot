@@ -7,10 +7,14 @@
 
 import AppKit
 import Combine
+import CryptoKit
 import Foundation
 
 class SystemWallpaperManager: ObservableObject {
   static let shared = SystemWallpaperManager()
+
+  /// 哨兵 URL：代表「当前 macOS 桌面壁纸」，每次渲染按当前主屏壁纸实时解析。
+  nonisolated static let currentDesktopWallpaperURL = URL(string: "rockshot-wallpaper://current-desktop")!
 
   @Published var defaultWallpapers: [WallpaperItem] = []
   @Published var customWallpapers: [WallpaperItem] = []
@@ -98,6 +102,36 @@ class SystemWallpaperManager: ObservableObject {
     loadCustomWallpapers()
   }
 
+  // MARK: - Current Desktop Wallpaper & Managed Storage
+
+  /// 托管上传壁纸目录：`~/Library/Application Support/Rockshot/CustomWallpapers`
+  var managedCustomWallpapersDirectory: URL {
+    let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+      ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
+    return appSupport
+      .appendingPathComponent("Rockshot", isDirectory: true)
+      .appendingPathComponent("CustomWallpapers", isDirectory: true)
+  }
+
+  /// 将哨兵 URL 解析为实际可读的文件 URL（非哨兵原样返回）。
+  func resolveDisplayURL(for url: URL) -> URL? {
+    guard url == Self.currentDesktopWallpaperURL else { return url }
+    return activeDesktopImageFileURL()
+  }
+
+  /// 获取当前主屏正在使用的桌面壁纸文件路径（跳过目录或不可读路径）。
+  func activeDesktopImageFileURL() -> URL? {
+    let screens = [NSScreen.main].compactMap { $0 } + NSScreen.screens
+    for screen in screens {
+      guard let url = NSWorkspace.shared.desktopImageURL(for: screen), url.isFileURL else { continue }
+      var isDirectory: ObjCBool = false
+      if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue {
+        return url
+      }
+    }
+    return nil
+  }
+
   // MARK: - Custom Wallpaper Persistence
 
   @discardableResult
@@ -119,8 +153,14 @@ class SystemWallpaperManager: ObservableObject {
       return nil
     }
 
+    // 拷贝到 App 托管目录，防止原文件被移动或删除后自定义壁纸失效。
+    let targetURL = copyToManagedWallpapersDirectoryIfNeeded(from: normalizedURL) ?? normalizedURL
+    if let existing = customWallpapers.first(where: { $0.fullImageURL.standardizedFileURL == targetURL.standardizedFileURL }) {
+      return existing
+    }
+
     do {
-      let bookmarkData = try url.bookmarkData(
+      let bookmarkData = try targetURL.bookmarkData(
         options: .withSecurityScope,
         includingResourceValuesForKeys: nil,
         relativeTo: nil
@@ -131,7 +171,7 @@ class SystemWallpaperManager: ObservableObject {
         options: [.withSecurityScope],
         relativeTo: nil,
         bookmarkDataIsStale: &isStale
-      ).standardizedFileURL) ?? normalizedURL
+      ).standardizedFileURL) ?? targetURL
       let item = WallpaperItem(
         fullImageURL: scopedURL,
         thumbnailURL: nil,
@@ -148,6 +188,90 @@ class SystemWallpaperManager: ObservableObject {
     }
   }
 
+  /// 直接从剪贴板图片（或内存中的 NSImage）导入为托管自定义壁纸。
+  @discardableResult
+  func addCustomWallpaper(image: NSImage, preferredName: String = "Wallpaper") -> WallpaperItem? {
+    guard let tiffData = image.tiffRepresentation,
+          let rep = NSBitmapImageRep(data: tiffData) else { return nil }
+    let hasAlpha = rep.hasAlpha
+    let encoded: Data?
+    let ext: String
+    if hasAlpha {
+      encoded = rep.representation(using: .png, properties: [:])
+      ext = "png"
+    } else {
+      encoded = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.92])
+      ext = "jpg"
+    }
+    guard let data = encoded else { return nil }
+
+    let dir = managedCustomWallpapersDirectory
+    do {
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      let digest = SHA256.hash(data: data).prefix(6).map { String(format: "%02x", $0) }.joined()
+      let safeName = sanitizedWallpaperFileStem(preferredName)
+      let fileURL = dir.appendingPathComponent("\(safeName)-\(digest).\(ext)")
+      if !FileManager.default.fileExists(atPath: fileURL.path) {
+        try data.write(to: fileURL, options: .atomic)
+      }
+      return addCustomWallpaper(fileURL)
+    } catch {
+      return nil
+    }
+  }
+
+  /// 从系统剪贴板导入图片作为自定义壁纸（支持文件 URL 与位图图片）。
+  @discardableResult
+  func addCustomWallpaperFromPasteboard(_ pasteboard: NSPasteboard = .general) -> WallpaperItem? {
+    if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] {
+      for url in urls where isSupportedImageURL(url) {
+        if let item = addCustomWallpaper(url) {
+          return item
+        }
+      }
+    }
+    if let image = NSImage(pasteboard: pasteboard), image.size.width > 0, image.size.height > 0 {
+      return addCustomWallpaper(image: image, preferredName: "Pasted")
+    }
+    return nil
+  }
+
+  private func copyToManagedWallpapersDirectoryIfNeeded(from sourceURL: URL) -> URL? {
+    let dir = managedCustomWallpapersDirectory.standardizedFileURL
+    if sourceURL.standardizedFileURL.path.hasPrefix(dir.path + "/") {
+      return sourceURL.standardizedFileURL
+    }
+    guard let data = try? Data(contentsOf: sourceURL, options: .mappedIfSafe) else {
+      return nil
+    }
+    do {
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      let digest = SHA256.hash(data: data).prefix(6).map { String(format: "%02x", $0) }.joined()
+      let ext = sourceURL.pathExtension.isEmpty ? "png" : sourceURL.pathExtension.lowercased()
+      let stem = sanitizedWallpaperFileStem(sourceURL.deletingPathExtension().lastPathComponent)
+      let destination = dir.appendingPathComponent("\(stem)-\(digest).\(ext)")
+      if !FileManager.default.fileExists(atPath: destination.path) {
+        try FileManager.default.copyItem(at: sourceURL, to: destination)
+      }
+      return destination.standardizedFileURL
+    } catch {
+      return nil
+    }
+  }
+
+  private func sanitizedWallpaperFileStem(_ raw: String) -> String {
+    let filtered = raw.unicodeScalars.map { scalar -> Character in
+      CharacterSet.alphanumerics.contains(scalar) || scalar == "-" || scalar == "_" ? Character(scalar) : "-"
+    }
+    let trimmed = String(filtered).trimmingCharacters(in: CharacterSet(charactersIn: "-_"))
+    return trimmed.isEmpty ? "wallpaper" : String(trimmed.prefix(36))
+  }
+
+  private func isSupportedImageURL(_ url: URL) -> Bool {
+    let ext = url.pathExtension.lowercased()
+    return ["png", "jpg", "jpeg", "heic", "heif", "webp", "tiff", "tif", "bmp", "avif"].contains(ext)
+  }
+
   func removeCustomWallpaper(_ item: WallpaperItem) {
     guard let index = customWallpapers.firstIndex(of: item) else {
       return
@@ -161,6 +285,10 @@ class SystemWallpaperManager: ObservableObject {
 
     thumbnailCache.removeObject(forKey: url as NSURL)
     previewCache.removeObject(forKey: url as NSURL)
+    let managedDirPath = managedCustomWallpapersDirectory.standardizedFileURL.path + "/"
+    if url.standardizedFileURL.path.hasPrefix(managedDirPath) {
+      try? FileManager.default.removeItem(at: url)
+    }
     saveCustomWallpaperBookmarks()
   }
 
@@ -320,12 +448,13 @@ class SystemWallpaperManager: ObservableObject {
   ///   - url: Source image URL
   ///   - maxSize: Maximum pixel dimension for the output
   private func createDownsampledImage(from url: URL, maxSize: CGFloat) -> NSImage? {
-    return withSecurityScopedAccess(to: url) {
+    let actualURL = resolveDisplayURL(for: url) ?? url
+    return withSecurityScopedAccess(to: actualURL) {
       let options: [CFString: Any] = [
         kCGImageSourceShouldCache: false
       ]
 
-      guard let imageSource = CGImageSourceCreateWithURL(url as CFURL, options as CFDictionary) else {
+      guard let imageSource = CGImageSourceCreateWithURL(actualURL as CFURL, options as CFDictionary) else {
         return nil
       }
 

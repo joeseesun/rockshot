@@ -72,12 +72,12 @@ class AnnotateWindow: NSWindow {
   private var restingLevel: NSWindow.Level = .normal
   private var themeObserver: AnyCancellable?
 
-  init(contentRect: NSRect) {
+  init(contentRect: NSRect, defer deferCreation: Bool = false) {
     super.init(
       contentRect: contentRect,
       styleMask: [.titled, .closable, .miniaturizable, .resizable],
       backing: .buffered,
-      defer: false
+      defer: deferCreation
     )
     configure()
   }

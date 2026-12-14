@@ -704,6 +704,18 @@ class ZoomVideoCompositorClass: NSObject, AVVideoCompositing {
       }
       return CIImage(cgImage: backdrop).cropped(to: rect)
 
+    case .customGradient(let recipe):
+      guard let backdrop = AnnotateBackdropRenderer.image(recipe.backdropSpec, pixelSize: size) else {
+        return CIImage(color: .black).cropped(to: rect)
+      }
+      return CIImage(cgImage: backdrop).cropped(to: rect)
+
+    case .pattern(let pattern):
+      guard let backdrop = AnnotateBackdropRenderer.image(pattern.backdropSpec, pixelSize: size) else {
+        return CIImage(color: .black).cropped(to: rect)
+      }
+      return CIImage(cgImage: backdrop).cropped(to: rect)
+
     case .solidColor(let color):
       let ciColor = CIColor(color: NSColor(color)) ?? CIColor.white
       return CIImage(color: ciColor).cropped(to: rect)

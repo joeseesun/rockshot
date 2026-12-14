@@ -12,6 +12,7 @@
 
 import AppKit
 import CoreGraphics
+import CoreText
 
 nonisolated enum AnnotateCanvasFrameRenderer {
   /// 预览与导出共用的数值。
@@ -62,6 +63,7 @@ nonisolated enum AnnotateCanvasFrameRenderer {
     _ style: CanvasFrameStyle,
     imageRect: CGRect,
     cornerRadius: CGFloat,
+    title: String = "",
     in context: CGContext
   ) {
     switch style {
@@ -94,6 +96,7 @@ nonisolated enum AnnotateCanvasFrameRenderer {
         imageRect: imageRect,
         cornerRadius: cornerRadius,
         style: style,
+        title: title,
         in: context
       )
 
@@ -103,6 +106,7 @@ nonisolated enum AnnotateCanvasFrameRenderer {
         imageRect: imageRect,
         cornerRadius: cornerRadius,
         style: style,
+        title: title,
         in: context
       )
 
@@ -111,6 +115,7 @@ nonisolated enum AnnotateCanvasFrameRenderer {
         imageRect: imageRect,
         cornerRadius: cornerRadius,
         style: style,
+        title: title,
         in: context
       )
     }
@@ -215,6 +220,7 @@ nonisolated enum AnnotateCanvasFrameRenderer {
     imageSize: CGSize,
     cornerRadius: CGFloat,
     isOverlay: Bool,
+    title: String = "",
     backingScale: CGFloat = 2.0
   ) -> NSImage? {
     let outsets = style.outsets(for: imageSize)
@@ -252,7 +258,7 @@ nonisolated enum AnnotateCanvasFrameRenderer {
     if isOverlay {
       drawOverlay(style, imageRect: localImageRect, cornerRadius: cornerRadius, in: ctx)
     } else {
-      drawUnderlay(style, imageRect: localImageRect, cornerRadius: cornerRadius, in: ctx)
+      drawUnderlay(style, imageRect: localImageRect, cornerRadius: cornerRadius, title: title, in: ctx)
     }
 
     guard let cgImage = ctx.makeImage() else { return nil }
@@ -270,6 +276,7 @@ nonisolated enum AnnotateCanvasFrameRenderer {
     imageRect: CGRect,
     cornerRadius: CGFloat,
     style: CanvasFrameStyle,
+    title: String = "",
     in context: CGContext
   ) {
     let window = style.windowRect(for: imageRect)
@@ -356,17 +363,30 @@ nonisolated enum AnnotateCanvasFrameRenderer {
       context.setLineWidth(0.5)
       context.strokePath()
 
-      // Minimalist centered skeleton title bar inside the address capsule.
-      let barW = min(pillWidth * 0.42, 96)
-      let barH: CGFloat = 3.5
-      let barRect = CGRect(x: pillRect.midX - barW / 2, y: pillRect.midY - barH / 2, width: barW, height: barH)
-      context.addPath(CGPath(roundedRect: barRect, cornerWidth: barH / 2, cornerHeight: barH / 2, transform: nil))
-      context.setFillColor(
-        isDark
-          ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.22)
-          : CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.16)
-      )
-      context.fillPath()
+      let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmedTitle.isEmpty {
+        drawCenteredTitleText(
+          trimmedTitle,
+          in: pillRect.insetBy(dx: 10, dy: 1),
+          fontSize: min(max(pillHeight * 0.56, 10), 12),
+          color: isDark
+            ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.78)
+            : CGColor(srgbRed: 0.14, green: 0.15, blue: 0.18, alpha: 0.78),
+          context: context
+        )
+      } else {
+        // Minimalist centered skeleton title bar inside the address capsule.
+        let barW = min(pillWidth * 0.42, 96)
+        let barH: CGFloat = 3.5
+        let barRect = CGRect(x: pillRect.midX - barW / 2, y: pillRect.midY - barH / 2, width: barW, height: barH)
+        context.addPath(CGPath(roundedRect: barRect, cornerWidth: barH / 2, cornerHeight: barH / 2, transform: nil))
+        context.setFillColor(
+          isDark
+            ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.22)
+            : CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.16)
+        )
+        context.fillPath()
+      }
     }
   }
 
@@ -374,6 +394,7 @@ nonisolated enum AnnotateCanvasFrameRenderer {
     imageRect: CGRect,
     cornerRadius: CGFloat,
     style: CanvasFrameStyle,
+    title: String = "",
     in context: CGContext
   ) {
     let window = style.windowRect(for: imageRect)
@@ -439,7 +460,56 @@ nonisolated enum AnnotateCanvasFrameRenderer {
       context.addPath(CGPath(roundedRect: pillRect, cornerWidth: pillRadius, cornerHeight: pillRadius, transform: nil))
       context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.055))
       context.fillPath()
+
+      let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmedTitle.isEmpty {
+        drawCenteredTitleText(
+          trimmedTitle,
+          in: pillRect.insetBy(dx: 8, dy: 1),
+          fontSize: min(max(pillHeight * 0.58, 9.5), 11.5),
+          color: CGColor(srgbRed: 0.18, green: 0.20, blue: 0.25, alpha: 0.78),
+          context: context
+        )
+      }
     }
+  }
+
+  private static func drawCenteredTitleText(
+    _ text: String,
+    in rect: CGRect,
+    fontSize: CGFloat,
+    color: CGColor,
+    context: CGContext
+  ) {
+    guard rect.width > 12, rect.height > 6 else { return }
+    let font = CTFontCreateUIFontForLanguage(.system, fontSize, nil) ?? CTFontCreateWithName("HelveticaNeue" as CFString, fontSize, nil)
+    let attrs: [NSAttributedString.Key: Any] = [
+      .font: font,
+      .foregroundColor: color,
+    ]
+    let attrString = NSAttributedString(string: text, attributes: attrs)
+    let fullLine = CTLineCreateWithAttributedString(attrString)
+    let lineBounds = CTLineGetBoundsWithOptions(fullLine, [])
+    let drawLine: CTLine
+    if lineBounds.width > rect.width {
+      let token = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: attrs))
+      drawLine = CTLineCreateTruncatedLine(fullLine, Double(rect.width), .end, token) ?? fullLine
+    } else {
+      drawLine = fullLine
+    }
+    var ascent: CGFloat = 0
+    var descent: CGFloat = 0
+    var leading: CGFloat = 0
+    let width = CGFloat(CTLineGetTypographicBounds(drawLine, &ascent, &descent, &leading))
+
+    context.saveGState()
+    context.clip(to: rect)
+    context.textMatrix = .identity
+    let x = rect.midX - min(width, rect.width) / 2
+    let y = rect.midY - (ascent - descent) / 2
+    context.textPosition = CGPoint(x: x, y: y)
+    CTLineDraw(drawLine, context)
+    context.restoreGState()
   }
 
   private static func drawTrafficLights(

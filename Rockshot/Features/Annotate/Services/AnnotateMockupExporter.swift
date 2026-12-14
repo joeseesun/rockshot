@@ -156,6 +156,10 @@ struct MockupExportView: View {
             Color.clear
         case .gradient(let preset):
             AnnotateBackdropView(spec: state.resolvedBackdropSpec(for: preset))
+        case .customGradient(let recipe):
+            AnnotateBackdropView(spec: recipe.backdropSpec)
+        case .pattern(let pattern):
+            AnnotateBackdropView(spec: pattern.backdropSpec)
         case .solidColor(let color):
             color
         case .wallpaper(let url):

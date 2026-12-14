@@ -74,6 +74,25 @@ final class ScreenshotPresetAutoApplier {
   /// Fixed id for the synthetic "Recent backdrop" preset; never stored in the preset list.
   private static let recentBackdropPresetID = UUID(uuidString: "00000000-0000-0000-0000-0000000BEA07")!
 
+  /// Pre-warms the default preset's blurred wallpaper off-main so even the first screenshot
+  /// after launch hits the wallpaper cache in <1ms.
+  func warmUpDefaultPresetWallpaperIfNeeded() {
+    let presets = presetStore.loadPresets()
+    let savedPreset = presetStore.loadDefaultPresetId(validating: presets)
+      .flatMap { id in presets.first(where: { $0.id == id }) }
+    guard let preset = resolvedPreset(from: savedPreset, forImageSize: CGSize(width: 800, height: 600)),
+          let target = resolveCustomWallpaperTarget(for: preset.payload.canvasEffects) else {
+      return
+    }
+    let scope = fileAccess.beginAccessingURL(target.url)
+    Task.detached(priority: .utility) {
+      _ = AnnotateExporter.cachedWallpaperCGImage(at: target.url, blurSpec: target.blurSpec)
+      await MainActor.run {
+        scope.stop()
+      }
+    }
+  }
+
   /// Off-main preset auto-apply used by post-capture pipelines and automations.
   /// Reuses in-memory `CGImage` + PNG bytes from `CaptureInMemoryImageStore` (eliminating
   /// redundant disk read + PNG decode), renders canvas effects & encodes off `@MainActor`,
@@ -160,9 +179,16 @@ final class ScreenshotPresetAutoApplier {
       return nil
     }
 
-    let resolvedWallpaperCGImage = resolveCustomWallpaperCGImage(for: effects)
+    let wallpaperTarget = resolveCustomWallpaperTarget(for: effects)
+    let wallpaperScope = wallpaperTarget.map { fileAccess.beginAccessingURL($0.url) }
+    defer {
+      wallpaperScope?.stop()
+    }
     let fileExtension = url.pathExtension
     let renderResult: (cgImage: CGImage, scale: CGFloat, encodedData: Data)? = await Task.detached(priority: .userInitiated) {
+      let resolvedWallpaperCGImage = wallpaperTarget.flatMap {
+        AnnotateExporter.cachedWallpaperCGImage(at: $0.url, blurSpec: $0.blurSpec)
+      }
       guard let rendered = AnnotateExporter.renderCanvasEffectsCGImage(
         sourceCGImage: source.cgImage,
         logicalSize: source.logicalSize,
@@ -232,7 +258,9 @@ final class ScreenshotPresetAutoApplier {
     return 1.0
   }
 
-  private func resolveCustomWallpaperCGImage(for effects: AnnotationCanvasEffects) -> CGImage? {
+  private func resolveCustomWallpaperTarget(
+    for effects: AnnotationCanvasEffects
+  ) -> (url: URL, blurSpec: AnnotateExporter.WallpaperBlurSpec)? {
     let url: URL?
     let preferBlurred: Bool
     switch effects.backgroundStyle {
@@ -246,17 +274,23 @@ final class ScreenshotPresetAutoApplier {
       return nil
     }
     guard let url else { return nil }
-    let image = fileAccess.withScopedAccess(to: url) {
-      NSImage(contentsOf: url)
+    let resolvedURL = SystemWallpaperManager.shared.resolveDisplayURL(for: url) ?? url
+    let blurSpec: AnnotateExporter.WallpaperBlurSpec
+    if let customBlur = effects.wallpaperAdjustments.customBlurRadius, customBlur > 0.1 {
+      blurSpec = .custom(customBlur)
+    } else if preferBlurred {
+      blurSpec = .preset(effects.blurredBackgroundEffect)
+    } else {
+      blurSpec = .none
     }
-    guard let image else { return nil }
-    if preferBlurred, let blurred = AnnotateExporter.makeBlurredBackgroundImage(
-      from: image,
-      effect: effects.blurredBackgroundEffect
-    ) {
-      return AnnotateExporter.bestCGImage(from: blurred)
+    return (resolvedURL, blurSpec)
+  }
+
+  private func resolveCustomWallpaperCGImage(for effects: AnnotationCanvasEffects) -> CGImage? {
+    guard let target = resolveCustomWallpaperTarget(for: effects) else { return nil }
+    return fileAccess.withScopedAccess(to: target.url) {
+      AnnotateExporter.cachedWallpaperCGImage(at: target.url, blurSpec: target.blurSpec)
     }
-    return AnnotateExporter.bestCGImage(from: image)
   }
 
   func applyDefaultPresetIfNeeded(to url: URL) -> AnnotationSessionData? {

@@ -3,7 +3,7 @@
 # [OUTPUT]: 用当前代码替换 /Applications/Rockshot.app 并重启；旧版先打包到 .build/app-backups/。
 # [POS]: 「测试与日常同一个 app」的唯一入口。不启动 Rockshot Debug，因此不会出现两个进程抢全局快捷键。
 #        同一 Bundle ID + 同一 Developer ID 签名，屏幕录制等 TCC 授权替换后仍然有效。
-#        默认开启 ROCKSHOT_LOCAL_FAST=1（incremental + -Onone + dwarf，增量构建 ~10–15s）；
+#        默认开启 ROCKSHOT_LOCAL_FAST=1（incremental + -O + dwarf，无 debug dylib，增量构建 ~15–20s）；
 #        需要全量优化压测时执行 ROCKSHOT_LOCAL_FAST=0 bash scripts/install_local.sh；正式发布走 docs/RELEASES.md。
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 set -euo pipefail
@@ -20,17 +20,21 @@ if [[ "$FAST_BUILD" == "1" ]]; then
   # 放在 ~/Library/Caches 避免仓库位于 ~/Documents 时被 macOS TCC 挂起 Xcode 后台编译服务；
   # 与全量优化缓存分离，避免切换模式导致全量重编。
   DEFAULT_DERIVED_DATA="$HOME/Library/Caches/rockshot-local-fast-derived-data"
-  BUILD_MODE_LABEL="Release (fast incremental)"
+  BUILD_MODE_LABEL="Release (fast incremental -O)"
   BUILD_SPEED_FLAGS=(
     SWIFT_COMPILATION_MODE=incremental
-    SWIFT_OPTIMIZATION_LEVEL=-Onone
+    SWIFT_OPTIMIZATION_LEVEL=-O
     DEBUG_INFORMATION_FORMAT=dwarf
+    ENABLE_DEBUG_DYLIB=NO
+    ENABLE_PREVIEWS=NO
     ONLY_ACTIVE_ARCH=YES
   )
 else
   DEFAULT_DERIVED_DATA="$HOME/Library/Caches/rockshot-local-release-derived-data"
   BUILD_MODE_LABEL="Release (full WMO -O)"
   BUILD_SPEED_FLAGS=(
+    ENABLE_DEBUG_DYLIB=NO
+    ENABLE_PREVIEWS=NO
     ONLY_ACTIVE_ARCH=YES
   )
 fi

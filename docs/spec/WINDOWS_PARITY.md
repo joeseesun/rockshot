@@ -29,6 +29,7 @@ macOS 新增或改动核心功能时，同步更新本表。
 | 选区吸附窗口（悬停高亮窗口） | — | EnumWindows + DwmGetWindowAttribute(EXTENDED_FRAME_BOUNDS) | v0.1 |
 | 重复上次区域 | ⌃⇧⌘4 → Ctrl+Alt+Shift+4 | 记住上次物理像素矩形 | v0.1 |
 | 当前窗口 | ⇧⌘9 → Ctrl+Shift+9 | 前台窗口的 DWM 边界，从冻结画面裁切 | v0.1 |
+| 截图中包含 Rockshot 自身窗口 | 未绑定 | `[capture.screenshot].include_rockshot` 布尔开关，默认 false（隐藏自有窗/悬浮 UI）；设置页即时切换 | v0.6.9 |
 | 延时截图 | 未绑定 | 倒计时浮窗后进入区域截图 | v0.1 |
 | 识别文字（OCR → 剪贴板 / 可编辑结果窗） | ⇧⌘2 → Ctrl+Shift+2 | Windows.Media.Ocr（系统自带，离线）；二维码用 ZXing.Net；支持 `[capture.ocr]` 配置直接复制或打开可编辑结果窗（含局部改字、合并断行、结构化/链接胶囊与 `Ctrl+T` 原地接力翻译窗）及 `Alt` 松手单次反转 | v0.1，v0.6 新增结果窗 |
 | 结构化识别：表格（TSV + HTML，可复制 Markdown）、代码（去行号、还原缩进） | — | 规则逐条移植 OCRTableExtractor、OCRCodeExtractor、OCRStructuredAnalyzer；用 Windows OCR 的单词框；表格写 CF_HTML | v0.2 |
@@ -64,7 +65,7 @@ macOS 新增或改动核心功能时，同步更新本表。
 | 图像旋转（90° 左/右）与水平/垂直翻转 | Core `ImageTransformMath` 同步变换底图、裁剪区与全部标注，一步撤销还原 | v0.6 |
 | 撤销 / 重做，单字母工具键 | 同一套键位（V R F O A L P H T N B S C） | v0.1 |
 | 颜色、线宽、复制、保存、另存为、拖出 | 同 | v0.1 |
-| 背景（渐变补边、圆角、阴影） | 渲染器在 Core 外的 WPF 层，参数与 macOS 同名 | v0.1 |
+| 背景（渐变/影棚纹理/壁纸/纯色、光影遮罩、画布比例、同心 Inset 圆角、窗口顶栏、环境染色投影） | `Rockshot.Core.Annotate.BackdropStudioMath` + WPF `AnnotateRenderer` 四种背景源（渐变、8 套矢量纹理、壁纸 Fill/Fit/Tile+模糊压底、纯色）、5 套程序化光影遮罩、8 种画布比例、同心内圆角、Mac 风格窗口顶栏与环境染色投影；单测全覆盖 | v0.1，v0.6.9 升级美化引擎 2.0 |
 | 水印（平铺、斜向、右下角）、放大镜（光锥，镜片内马赛克仍是马赛克）、印章（贴纸表与 mac 同色同字）、测量（自动吸附水平竖直） | 键位 M 放大镜、U 测量；印章与水印在工具栏面板 | v0.3 |
 | 裁切条带、旋转对象 | — | 以后 |
 | 自动打码（敏感信息、人脸，一步撤销） | 规则逐条移植 AnnotateSensitiveDataDetector；人脸用 Windows.Media.FaceAnalysis；人物轮廓与聊天头像、昵称暂不支持 | v0.2 |

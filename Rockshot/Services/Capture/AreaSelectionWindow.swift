@@ -9,6 +9,7 @@
 import AppKit
 import Carbon
 import Combine
+import Darwin
 import Foundation
 import QuartzCore
 
@@ -365,6 +366,7 @@ final class AreaSelectionController: NSObject {
     }
     windowPool.removeAll()
     isPoolReady = false
+    malloc_zone_pressure_relief(nil, 0)
   }
 
   private func scheduleIdlePoolTrim() {
@@ -372,7 +374,9 @@ final class AreaSelectionController: NSObject {
     idlePoolTrimTask?.cancel()
     idlePoolTrimTask = Task { @MainActor [weak self] in
       do {
-        try await Task.sleep(for: .seconds(10))
+        // Keep the overlay pool warm across rapid consecutive captures (45s),
+        // then reclaim its CoreAnimation backing store and return freed pages to macOS.
+        try await Task.sleep(for: .seconds(45))
       } catch {
         return
       }
@@ -520,7 +524,6 @@ final class AreaSelectionController: NSObject {
     // `clearBackdrop`, so the "show magnifier by default" preference must be applied here too.
     window.overlayView.resetMagnifierZoomForNewSession()
     window.selectionDelegate = self
-    window.orderFrontRegardless()
     window.overlayView.setAllowsApplicationWindowSelection(allowsApplicationWindowSelection)
     window.overlayView.setWindowSelectionSnapshot(windowSelectionSnapshot)
     window.overlayView.setRetainedMenuBarPopoverCaptures(
@@ -529,6 +532,15 @@ final class AreaSelectionController: NSObject {
     window.overlayView.setInteractionMode(interactionMode, resetSelection: false)
     window.overlayView.setSelectionEnabled(selectionEnabled(for: displayID))
     window.overlayView.resetSelection()
+    window.overlayView.setLivePassthroughDimHidden(!livePassthroughShowsDim)
+    if isLivePassthroughInputActive {
+      livePassthroughCursorHider.hide(displayIDs: [displayID])
+    }
+    window.setReceivesKeyboardInput(displayID == keyboardOwnerDisplayID && !isLivePassthroughKeyboardActive)
+    window.orderFrontRegardless()
+    window.activateKeyboardInputIfNeeded()
+    window.overlayView.refreshCursor()
+
     window.overlayView.onModePillAction = { [weak self] action in
       self?.handleModePillAction(action)
     }
@@ -537,16 +549,6 @@ final class AreaSelectionController: NSObject {
       showsFreezeToggle: allowsFreezeToggle,
       isFrozen: isSessionFrozen
     )
-    // A window attached mid-session (display hot-plug) must match the current dim
-    // state, not the hidden initial state — and its display joins the cursor
-    // hide/show balance (the hider guards against double-hiding covered displays).
-    window.overlayView.setLivePassthroughDimHidden(!livePassthroughShowsDim)
-    if isLivePassthroughInputActive {
-      livePassthroughCursorHider.hide(displayIDs: [displayID])
-    }
-    window.setReceivesKeyboardInput(displayID == keyboardOwnerDisplayID && !isLivePassthroughKeyboardActive)
-    window.activateKeyboardInputIfNeeded()
-    window.overlayView.refreshCursor()
     if interactionMode == .manualRegion {
       window.overlayView.refreshAutoWindowHoverAtCurrentPointer()
     }
@@ -731,7 +733,7 @@ final class AreaSelectionController: NSObject {
     interactionMode = applicationConfiguration == nil ? .manualRegion : initialInteractionMode
     fullDisplayHighlightedDisplayID = nil
     windowSelectionSnapshot = applicationConfiguration.map { configuration in
-      let popoverSnapshot = WindowSelectionSnapshot(
+      WindowSelectionSnapshot(
         orderedCandidates: configuration.immediateMenuBarPopoverCaptures.map { capture in
           WindowSelectionCandidate(
             target: capture.target,
@@ -740,10 +742,6 @@ final class AreaSelectionController: NSObject {
           )
         }
       )
-      let immediateWindows = WindowSelectionQueryService.prepareImmediateSnapshot(
-        excludeOwnApplication: configuration.excludeOwnApplication
-      )
-      return popoverSnapshot.merging(immediateWindows)
     }
     selectionSessionID = UUID()
     keyboardOwnerDisplayID = resolvedKeyboardOwnerDisplayID()
@@ -806,6 +804,21 @@ final class AreaSelectionController: NSObject {
 
     // Activate pooled windows (instant show)
     activatePooledWindows()
+
+    // Populate the full WindowServer candidate snapshot right after the overlay panels are
+    // already visible on screen so Stage 1 presentation is never blocked behind 120-window scans.
+    if let configuration = applicationConfiguration {
+      let immediateWindows = WindowSelectionQueryService.prepareImmediateSnapshot(
+        excludeOwnApplication: configuration.excludeOwnApplication
+      )
+      let merged = (windowSelectionSnapshot ?? WindowSelectionSnapshot(orderedCandidates: []))
+        .merging(immediateWindows)
+      windowSelectionSnapshot = merged
+      for (_, window) in windowPool {
+        window.overlayView.setWindowSelectionSnapshot(merged)
+      }
+    }
+
     scheduleRetainedMenuBarPopoverVisibilityRefresh()
 
     // Keep live overlay sessions non-activating so foreground-window capture still observes the app

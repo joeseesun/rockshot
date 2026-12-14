@@ -984,6 +984,8 @@ final class AnnotateAgentToolbox {
     switch style {
     case .none: "none"
     case .gradient(let preset): preset.rawValue
+    case .customGradient(let recipe): "custom-\(recipe.kind.rawValue)"
+    case .pattern(let pattern): "pattern-\(pattern.kind.rawValue)"
     case .solidColor(let color): AnnotateAgentColor.describe(color)
     case .wallpaper: "wallpaper"
     case .blurred: "blurred wallpaper"

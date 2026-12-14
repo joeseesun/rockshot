@@ -200,6 +200,24 @@ enum PreferencesSearchCatalog {
         keywords: ["截图", "录屏", "格式", "png", "jpg", "webp", "滚动截图", "桌面图标", "gif", "摄像头", "麦克风", "capture", "screenshot", "recording", "scrolling"]
       ),
       PreferencesSearchItem(
+        id: "capture.includeOwnApp.screenshots",
+        title: L10n.PreferencesCapture.includeInScreenshotsTitle,
+        subtitle: CaptureType.screenshot.displayName,
+        tab: .capture,
+        pane: "screenshot",
+        settingTitle: L10n.PreferencesCapture.includeInScreenshotsTitle,
+        keywords: ["rockshot", "自身", "自己", "截自己", "截取自己", "隐藏", "自动隐藏", "截不到", "包含", "应用窗口", "反馈", "include own app", "self", "hide", "own window", "bug report"]
+      ),
+      PreferencesSearchItem(
+        id: "capture.includeOwnApp.recordings",
+        title: L10n.PreferencesCapture.includeInRecordingsTitle,
+        subtitle: CaptureType.recording.displayName,
+        tab: .capture,
+        pane: "general",
+        settingTitle: L10n.PreferencesCapture.includeInRecordingsTitle,
+        keywords: ["rockshot", "录屏", "自身", "自己", "录自己", "隐藏", "自动隐藏", "包含", "应用窗口", "include own app", "recording", "self", "hide"]
+      ),
+      PreferencesSearchItem(
         id: "capture.ocr.delivery",
         title: L10n.OCRResult.afterActionTitle,
         subtitle: L10n.PreferencesCapture.ocrTab,

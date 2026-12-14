@@ -16,7 +16,7 @@
 ## 成员清单
 
 ### 区域选择叠加层
-AreaSelectionWindow.swift: 区域选择 NSPanel 池（defer: true 延迟分配 WindowServer 显存，选区结束闲置 10s 自动 trimIdleWindowPool 回收）与 AreaSelectionController。每块屏一个窗口，画暗层、选框、尺寸标签与光标；支持 A/未拖拽前 Space 切换窗口模式、F 键切换冻结/实时、C 复制色值即退、X 切换色值格式、⌘T/T 一键钉桌面；松手调用 completion
+AreaSelectionWindow.swift: 区域选择 NSPanel 池（defer: true 延迟分配显存，先 orderFrontRegardless 再延迟预建 WindowSelectionQueryService，选区结束闲置 45 秒触发 trimIdleWindowPool 并调用 malloc_zone_pressure_relief 归还空闲页）与 AreaSelectionController。每块屏一个窗口，画暗层、选框、尺寸标签与光标；支持 A/未拖拽前 Space 切换窗口模式、F 键切换冻结/实时、C 复制色值即退、X 切换色值格式、⌘T/T 一键钉桌面；松手调用 completion
 AreaSelectionBackdrop.swift: 叠加层背景快照与选择结果的值类型（AreaSelectionResult、FrozenDisplaySnapshot 等）
 CaptureModeControlPill.swift: 截屏底部居中模式切换胶囊（区域 / 窗口 A / 已冻结 F），由 AreaSelectionOverlayView 统一路由 Frozen 与 Live-Passthrough 的悬停与点击事件，拖拽时自动隐身
 AreaSelectionMagnifier.swift: 选区放大镜 CALayer 树，默认开启放大镜，支持像素网格、X 键切换 RGB/HEX、C 键复制色值
@@ -39,7 +39,7 @@ ScreenCaptureManager.swift: 截图总管。SCK 截区域、窗口、全屏，CG 
 FrozenAreaCaptureSession.swift: 冻结快照的持有与裁剪（单屏 cropImage、跨屏 cropCompositeImage），松手快照也复用它
 SingleFrameStreamCaptureSession.swift: macOS 13 单帧 SCStream 兜底
 ShareableContentQuery.swift: SCShareableContent 查询与预取
-WindowSelectionQueryService.swift: 应用截图与自动吸附模式的窗口候选排序与窗口快照；支持同步即时 WindowServer 快照（首帧即吸附）及 SCK 失败自动降级
+WindowSelectionQueryService.swift: 应用截图与自动吸附模式的窗口候选排序与窗口快照；支持同步即时 WindowServer 快照（首帧即吸附，按 PID/屏幕去重缓存）、复用已有冻结屏快照抓取菜单栏浮窗及 SCK 失败自动降级
 WindowCaptureResolution.swift: 独立窗口截图的缩放与输出尺寸纯规则
 WindowCaptureSelectionPolicy.swift: 应用截图候选与图像路径的分类纯规则
 WindowShadowPreference.swift: 窗口截图是否带阴影的偏好解析

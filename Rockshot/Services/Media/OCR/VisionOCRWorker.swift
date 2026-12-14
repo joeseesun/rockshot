@@ -106,6 +106,12 @@ nonisolated enum VisionOCRWorker {
     VisionOCRHelperClient.shared.terminateIfIdle()
   }
 
+  /// Spawns the OCR daemon and loads Vision/Espresso weights while the user drags a selection,
+  /// removing cold-start latency from mouse-up OCR / Translate recognition.
+  static func prewarmHelper() {
+    VisionOCRHelperClient.shared.prewarm()
+  }
+
   private static func recognizeInProcess(
     in image: CGImage,
     configuration: VisionRecognitionConfiguration
@@ -301,6 +307,42 @@ private nonisolated final class VisionOCRHelperClient: @unchecked Sendable {
   func terminateIfIdle() {
     ipcQueue.async { [weak self] in
       self?.teardownLocked()
+    }
+  }
+
+  func prewarm() {
+    ipcQueue.async { [weak self] in
+      guard let self,
+            let helperURL = self.helperExecutableURL else { return }
+      if let proc = self.process, proc.isRunning {
+        return
+      }
+      let width = 16
+      let height = 16
+      let bytesPerRow = width * 4
+      let rawData = Data(repeating: 0xFF, count: bytesPerRow * height)
+      let tempURL = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        .appendingPathComponent("rockshot-ocr-prewarm-\(UUID().uuidString).raw")
+      do {
+        try rawData.write(to: tempURL)
+        _ = chmod(tempURL.path, 0o600)
+      } catch {
+        return
+      }
+      defer { try? FileManager.default.removeItem(at: tempURL) }
+
+      let req = WireRequest(
+        rawPath: tempURL.path,
+        width: width,
+        height: height,
+        bytesPerRow: bytesPerRow,
+        usesLanguageCorrection: false,
+        recognitionLanguages: ["en-US"],
+        customWords: [],
+        minimumTextHeight: nil,
+        automaticallyDetectsLanguage: false
+      )
+      _ = self.sendOnce(req, helperURL: helperURL)
     }
   }
 

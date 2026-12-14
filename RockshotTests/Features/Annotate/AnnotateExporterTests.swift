@@ -535,6 +535,94 @@ final class AnnotateExporterTests: XCTestCase {
     return count
   }
 
+  func testCachedWallpaperCGImageReusesBlurredImageAndClearsOnEviction() throws {
+    AnnotateExporter.clearWallpaperBlurCache()
+    defer { AnnotateExporter.clearWallpaperBlurCache() }
+
+    let tempURL = FileManager.default.temporaryDirectory
+      .appendingPathComponent("rockshot-wallpaper-cache-\(UUID().uuidString).png")
+    defer { try? FileManager.default.removeItem(at: tempURL) }
+
+    let sourceCG = try XCTUnwrap(TestImageFactory.solidColor(width: 240, height: 160, red: 40, green: 110, blue: 210))
+    let pngData = try XCTUnwrap(AnnotateExporter.imageData(from: sourceCG, scale: 1.0, for: "png"))
+    try pngData.write(to: tempURL, options: .atomic)
+
+    XCTAssertNil(AnnotateExporter.peekCachedWallpaperImage(at: tempURL, blurSpec: .preset(.soft)))
+
+    let first = try XCTUnwrap(AnnotateExporter.cachedWallpaperCGImage(at: tempURL, blurSpec: .preset(.soft)))
+    XCTAssertEqual(first.width, 240)
+    XCTAssertEqual(first.height, 160)
+
+    let peeked = try XCTUnwrap(AnnotateExporter.peekCachedWallpaperImage(at: tempURL, blurSpec: .preset(.soft)))
+    XCTAssertEqual(peeked.size, CGSize(width: 240, height: 160))
+
+    let second = try XCTUnwrap(AnnotateExporter.cachedWallpaperCGImage(at: tempURL, blurSpec: .preset(.soft)))
+    XCTAssertTrue(first === second, "Expected cached blurred wallpaper CGImage to be reused")
+
+    AnnotateExporter.clearWallpaperBlurCache()
+    XCTAssertNil(AnnotateExporter.peekCachedWallpaperImage(at: tempURL, blurSpec: .preset(.soft)))
+  }
+
+  func testMakeBlurredBackgroundImageProducesConcreteImage() throws {
+    let source = try makeSolidImage(width: 120, height: 80)
+    let blurred = try XCTUnwrap(AnnotateExporter.makeBlurredBackgroundImage(from: source, effect: .soft))
+    XCTAssertEqual(blurred.size, source.size)
+    XCTAssertFalse(blurred.representations.contains { $0 is NSCIImageRep })
+    XCTAssertNotNil(AnnotateExporter.bestCGImage(from: blurred))
+  }
+
+  func testCachedWallpaperCGImagePresetSoftBlursTwoToneBoundary() throws {
+    AnnotateExporter.clearWallpaperBlurCache()
+    defer { AnnotateExporter.clearWallpaperBlurCache() }
+
+    let width = 120
+    let height = 80
+    let bytesPerRow = width * 4
+    var pixels = [UInt8](repeating: 0, count: bytesPerRow * height)
+    for y in 0..<height {
+      for x in 0..<width {
+        let offset = (y * width + x) * 4
+        let isRightHalf = x >= width / 2
+        pixels[offset] = isRightHalf ? 240 : 20
+        pixels[offset + 1] = isRightHalf ? 240 : 20
+        pixels[offset + 2] = isRightHalf ? 240 : 20
+        pixels[offset + 3] = 255
+      }
+    }
+    let data = Data(pixels)
+    let provider = try XCTUnwrap(CGDataProvider(data: data as CFData))
+    let cgImage = try XCTUnwrap(CGImage(
+      width: width,
+      height: height,
+      bitsPerComponent: 8,
+      bitsPerPixel: 32,
+      bytesPerRow: bytesPerRow,
+      space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: rgbaBitmapInfo,
+      provider: provider,
+      decode: nil,
+      shouldInterpolate: true,
+      intent: .defaultIntent
+    ))
+
+    let tempURL = FileManager.default.temporaryDirectory
+      .appendingPathComponent("rockshot-blur-twotone-\(UUID().uuidString).png")
+    defer { try? FileManager.default.removeItem(at: tempURL) }
+    try XCTUnwrap(AnnotateExporter.imageData(from: cgImage, scale: 1.0, for: "png")).write(to: tempURL)
+
+    let unblurred = try XCTUnwrap(AnnotateExporter.cachedWallpaperCGImage(at: tempURL, blurSpec: .none))
+    let blurred = try XCTUnwrap(AnnotateExporter.cachedWallpaperCGImage(at: tempURL, blurSpec: .preset(.soft)))
+
+    let unblurredPixels = try rgbaBytes(from: unblurred)
+    let blurredPixels = try rgbaBytes(from: blurred)
+    let boundaryOffset = ((height / 2) * blurred.width + (blurred.width / 2 - 2)) * 4
+    let rawOffset = ((height / 2) * unblurred.width + (unblurred.width / 2 - 2)) * 4
+
+    XCTAssertLessThanOrEqual(abs(Int(unblurredPixels[rawOffset]) - 20), 2)
+    XCTAssertGreaterThan(blurredPixels[boundaryOffset], 35, "Expected vImage blur to blend across the two-tone edge")
+    XCTAssertLessThan(blurredPixels[boundaryOffset], 220)
+  }
+
   private var rgbaBitmapInfo: CGBitmapInfo {
     CGBitmapInfo.byteOrder32Big.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue))
   }

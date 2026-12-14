@@ -46,6 +46,16 @@ struct MockupCanvasView: View {
           spec: state.resolvedBackdropSpec(for: preset),
           renderMode: .asynchronous(priority: .userInitiated)
         )
+        case .customGradient(let recipe):
+            AnnotateBackdropView(
+          spec: recipe.backdropSpec,
+          renderMode: .asynchronous(priority: .userInitiated)
+        )
+        case .pattern(let pattern):
+            AnnotateBackdropView(
+          spec: pattern.backdropSpec,
+          renderMode: .asynchronous(priority: .userInitiated)
+        )
         case .solidColor(let color):
             color
         case .wallpaper(let url):

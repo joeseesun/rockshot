@@ -21,11 +21,11 @@ Linux 版基于 `.NET 10 + Avalonia UI 11 + SkiaSharp` 构建，复用与 Window
 
 | 模块 | 功能 | Linux 实现 | 状态 |
 | --- | --- | --- | --- |
-| 截图 | 全屏 / 区域 / 重复上次区域 / 当前窗口 / 延时截图 / 取色器 / 屏幕标尺 | `LinuxScreenGrabber`（X11/grim/scrot/portal 多路探测）+ Avalonia `SelectionOverlay`（双对比准星、8x 像素放大镜、`C`/`X`/`Space`/`T`） | 已实现 |
+| 截图 | 全屏 / 区域 / 重复上次区域 / 当前窗口 / 延时截图 / 取色器 / 屏幕标尺 / 包含 Rockshot 自身开关 | `LinuxScreenGrabber`（X11/grim/scrot/portal 多路探测）+ Avalonia `SelectionOverlay`（双对比准星、8x 像素放大镜、`C`/`X`/`Space`/`T`）+ `[capture.screenshot].include_rockshot` 自窗口显隐控制 | 已实现 |
 | 截图 | 滚动截图 | `ScrollStitcher`（Core）+ `xdotool`/`ydotool` 自动滚轮或手动滚动增量拼接 | 已实现 |
 | 截图 | OCR / 可编辑结果窗 / 结构化表格（TSV/HTML/Markdown）/ 代码去行号 / 二维码 | `LinuxOcrService`（Tesseract TSV 词框 + PaddleOCR CLI/ONNX 优先链）+ `ZXing.Net` + Core `OcrStructuredAnalyzer` & `OcrResultSession`（`[capture.ocr]` 可配置直接复制或可编辑结果窗、`Alt` 松手单次反转、`Ctrl+T` 原地接力翻译窗） | 已实现 |
 | 截图 | Bob 式截图翻译 & AI/本机模型生态 & PKCE OAuth & TTS | `TranslationCard`（即用即走/`Ctrl+P` 钉住/`Ctrl+R` 重截/双向互译/同语种胶囊/多引擎对比）+ 免费 Google/B 站 Index 35B/全量 API/本机服务自动探测/PKCE OAuth + Google Neural TTS / `espeak-ng` | 已实现 |
-| 标注 | 全部矢量工具（选/矩/实/圆/箭/线/笔/荧光/文/序号/马赛克/聚光灯/裁剪）+ 水印/放大镜/印章/测量 + 曲线箭头/虚线/骨架屏打码 + 富文字 + 原位改字 + 旋转翻转 + 图像调整 + 背景美化 + 自动敏感信息打码 | 统一 `SkiaSharp` 渲染引擎（`AnnotateRenderer`）+ `AnnotateCanvas` + Core `AnnotateMath`/`InPlaceTextPatch`/`SensitiveDataDetector` | 已实现 |
+| 标注 | 全部矢量工具（选/矩/实/圆/箭/线/笔/荧光/文/序号/马赛克/聚光灯/裁剪）+ 水印/放大镜/印章/测量 + 曲线箭头/虚线/骨架屏打码 + 富文字 + 原位改字 + 旋转翻转 + 图像调整 + 美化引擎 2.0（渐变/8 套纹理/壁纸/纯色 + 5 套光影 + 8 比例 + 同心 Inset + 环境阴影）+ 自动敏感信息打码 | 统一 `SkiaSharp` 渲染引擎（`AnnotateRenderer`）+ `AnnotateCanvas` + Core `BackdropStudioMath`/`AnnotateMath`/`InPlaceTextPatch`/`SensitiveDataDetector` | 已实现（v0.6.10 美化 2.0） |
 | 标注 | 3D Mockup | `MockupWindow`（SkiaSharp 3D 透视变换 + 渐变背景 + 投影，8 个跨平台预设） | 已实现 |
 | 拼图 | 拼图工作室（拼接、前后对比、Bento、步骤流程、长图切片）+ 剪贴板选图器 | `ComposerRenderer`（SkiaSharp）+ `ComposerWindow` + Core `ComposerLayout`/`SmartSlicer` | 已实现 |
 | 剪贴板 | 剪贴板与截图融合资料库、7 类分类、文件族细分、SHA-256 去重、斜杠智能搜索、准入守卫与配额淘汰、12 种文本变换、复制给 AI / Markdown、暂停 30 分钟/忽略下一次、密码管理器隐私保护、`Ctrl+1..9` 快拷 | `Rockshot.Core` 规则与 SQLite + `LinuxClipboardMonitor` + Avalonia `ClipboardPanel` | 已实现 |

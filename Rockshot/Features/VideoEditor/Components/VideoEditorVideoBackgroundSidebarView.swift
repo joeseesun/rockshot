@@ -116,12 +116,39 @@ struct VideoBackgroundSidebarView: View {
       Group {
         switch visibleBackgroundSource {
         case .gradient: gradientGrid
+        case .pattern: patternGrid
         case .wallpaper: wallpaperGrid
         case .solid: solidColorGrid
         }
       }
       .id(visibleBackgroundSource)
       .transition(AnnotateSidebarMotion.gridTransition)
+    }
+  }
+
+  private var patternGrid: some View {
+    let activePattern: BackdropPatternSpec? = {
+      if case .pattern(let spec) = state.backgroundStyle { return spec }
+      return nil
+    }()
+    return LazyVGrid(
+      columns: Array(repeating: GridItem(.flexible(), spacing: GridConfig.gap), count: 4),
+      spacing: GridConfig.gap
+    ) {
+      ForEach(BackdropPatternSpec.presets, id: \.kind) { preset in
+        let isSelected = activePattern?.kind == preset.kind
+        Button {
+          selectBackgroundWithDefaultPadding(.pattern(preset))
+        } label: {
+          AnnotateBackdropView(
+            spec: preset.backdropSpec,
+            renderMode: .asynchronous(priority: .background)
+          )
+          .sidebarItemStyle(isSelected: isSelected)
+        }
+        .buttonStyle(.plain)
+        .tip(preset.kind.displayName)
+      }
     }
   }
 
@@ -659,7 +686,7 @@ struct VideoBackgroundSidebarView: View {
     case .ratio16x9:
       settings.dimensionPreset = aspectRatioOrientation == .vertical ? .ratio9x16 : .ratio16x9
       settings.aspectRatioLocked = true
-    case .ratio5x4, .ratio2x1:
+    case .ratio5x4, .ratio2x1, .ratio191x1, .ratio235x1:
       return
     }
 

@@ -202,6 +202,13 @@ struct ClipInspectorPaneView: View {
     let probe = meta.isWhitespaceOnly ? Substring(meta.cardTitle) : raw.prefix(2001)
     let exceedsLimit = !meta.isWhitespaceOnly && probe.count > 2000
     let displaySlice = meta.isWhitespaceOnly ? meta.cardTitle : String(probe.prefix(2000))
+    let totalCount: Int = {
+      guard exceedsLimit else { return raw.count }
+      if raw.unicodeScalars.count < ClipRecord.inMemoryPlainTextMaxScalars {
+        return raw.count
+      }
+      return ClipLibraryStore.shared.fullPlainText(for: record.id)?.count ?? raw.count
+    }()
     return VStack(alignment: .leading, spacing: 5) {
       Text(displaySlice)
         .font(.system(size: 12.5, design: (record.kind == .code && !meta.isWhitespaceOnly) ? .monospaced : .default))
@@ -210,7 +217,7 @@ struct ClipInspectorPaneView: View {
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.045)))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
       if exceedsLimit {
-        Text("共 \(raw.count) 字 · 按空格查看全文").font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
+        Text("共 \(totalCount) 字 · 按空格查看全文").font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
       }
     }
   }

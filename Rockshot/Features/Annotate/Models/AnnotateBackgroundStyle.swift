@@ -16,6 +16,8 @@ import SwiftUI
 nonisolated enum BackgroundStyle: Equatable, Sendable {
   case none
   case gradient(GradientPreset)
+  case customGradient(CustomBackdropRecipe)
+  case pattern(BackdropPatternSpec)
   case wallpaper(URL)
   case blurred(URL)
   case solidColor(Color)
@@ -24,7 +26,7 @@ nonisolated enum BackgroundStyle: Equatable, Sendable {
     switch self {
     case .wallpaper, .blurred, .solidColor:
       true
-    case .none, .gradient:
+    case .none, .gradient, .customGradient, .pattern:
       false
     }
   }
@@ -33,8 +35,18 @@ nonisolated enum BackgroundStyle: Equatable, Sendable {
     switch self {
     case .wallpaper(let url), .blurred(let url):
       url
-    case .none, .gradient, .solidColor:
+    case .none, .gradient, .customGradient, .pattern, .solidColor:
       nil
+    }
+  }
+
+  /// 是否由 `AnnotateBackdropRenderer` 通过 `BackdropSpec` 统一渲染。
+  var usesProceduralBackdropRenderer: Bool {
+    switch self {
+    case .gradient, .customGradient, .pattern:
+      true
+    case .none, .wallpaper, .blurred, .solidColor:
+      false
     }
   }
 }
@@ -351,6 +363,8 @@ nonisolated enum AspectRatioOption: String, CaseIterable, Identifiable, Sendable
   case ratio16x9 = "16:9"
   case ratio5x4 = "5:4"
   case ratio2x1 = "2:1"
+  case ratio191x1 = "1.91:1"
+  case ratio235x1 = "2.35:1"
 
   var id: String {
     rawValue
@@ -362,7 +376,7 @@ nonisolated enum AspectRatioOption: String, CaseIterable, Identifiable, Sendable
       L10n.Common.original
     case .free:
       L10n.Common.free
-    case .square, .ratio4x3, .ratio16x9, .ratio3x2, .ratio5x4, .ratio2x1:
+    case .square, .ratio4x3, .ratio16x9, .ratio3x2, .ratio5x4, .ratio2x1, .ratio191x1, .ratio235x1:
       rawValue
     }
   }
@@ -370,17 +384,17 @@ nonisolated enum AspectRatioOption: String, CaseIterable, Identifiable, Sendable
   /// Ratios the screenshot backdrop inspector offers. `.auto` gives equal 4-side padding;
   /// `.original` explicitly locks the outer backdrop to the screenshot's aspect ratio.
   static var annotateCases: [AspectRatioOption] {
-    [.auto, .original, .square, .ratio4x3, .ratio3x2, .ratio16x9, .ratio5x4, .ratio2x1]
+    [.auto, .original, .square, .ratio4x3, .ratio3x2, .ratio16x9, .ratio5x4, .ratio2x1, .ratio191x1, .ratio235x1]
   }
 
-  /// Ratios the video export offers. 5:4 and 2:1 have no video dimension preset.
+  /// Ratios the video export offers. 5:4, 2:1, 1.91:1 and 2.35:1 have no video dimension preset.
   static var videoCases: [AspectRatioOption] {
     [.auto, .free, .square, .ratio4x3, .ratio3x2, .ratio16x9]
   }
 
   var supportsOrientation: Bool {
     switch self {
-    case .ratio4x3, .ratio16x9, .ratio3x2, .ratio5x4, .ratio2x1:
+    case .ratio4x3, .ratio16x9, .ratio3x2, .ratio5x4, .ratio2x1, .ratio191x1, .ratio235x1:
       true
     case .auto, .original, .free, .square:
       false
@@ -403,6 +417,10 @@ nonisolated enum AspectRatioOption: String, CaseIterable, Identifiable, Sendable
       return "4:5"
     case .ratio2x1:
       return "1:2"
+    case .ratio191x1:
+      return "1:1.91"
+    case .ratio235x1:
+      return "1:2.35"
     case .auto, .original, .free, .square:
       return displayName
     }
@@ -414,8 +432,28 @@ nonisolated enum AspectRatioOption: String, CaseIterable, Identifiable, Sendable
       return L10n.AnnotateBackdrop.auto
     case .original:
       return L10n.Common.original
-    case .square, .ratio4x3, .ratio3x2, .ratio16x9, .ratio5x4, .ratio2x1:
+    case .square, .ratio4x3, .ratio3x2, .ratio16x9, .ratio5x4, .ratio2x1, .ratio191x1, .ratio235x1:
       return effectiveDisplayName(orientation: orientation)
+    }
+  }
+
+  /// 常见社媒 / 出版用途短提示，便于选比例时一眼定位。
+  func socialUsageHint(orientation: AspectRatioOrientation) -> String? {
+    switch (self, orientation) {
+    case (.square, _):
+      return "Instagram / 头像"
+    case (.ratio4x3, .vertical):
+      return "小红书"
+    case (.ratio16x9, .horizontal):
+      return "X / YouTube"
+    case (.ratio16x9, .vertical):
+      return "抖音 / Reels"
+    case (.ratio191x1, .horizontal):
+      return "OG / 博客卡片"
+    case (.ratio235x1, .horizontal):
+      return "公众号头图"
+    default:
+      return nil
     }
   }
 
@@ -442,6 +480,10 @@ nonisolated enum AspectRatioOption: String, CaseIterable, Identifiable, Sendable
       baseRatio = 5.0 / 4.0
     case .ratio2x1:
       baseRatio = 2
+    case .ratio191x1:
+      baseRatio = 1.91
+    case .ratio235x1:
+      baseRatio = 2.35
     }
 
     guard let baseRatio else { return nil }

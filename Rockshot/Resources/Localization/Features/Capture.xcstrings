@@ -11269,7 +11269,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show Rockshot windows such as Annotate in recorded videos"
+            "value": "Keep Rockshot windows visible in screen recordings"
           }
         },
         "es": {
@@ -11317,7 +11317,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在屏幕录制画面中显示 Rockshot 窗口（例如标注工具栏）"
+            "value": "开启后录屏不会隐藏 Rockshot 窗口（如设置与标注界面）"
           }
         },
         "zh-Hant": {
@@ -11340,7 +11340,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Include in Recordings"
+            "value": "Include Rockshot in Recordings"
           }
         },
         "es": {
@@ -11388,7 +11388,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在录屏画面中包含"
+            "value": "录屏时包含 Rockshot 窗口"
           }
         },
         "zh-Hant": {
@@ -11411,7 +11411,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show Rockshot windows such as Annotate in captured images"
+            "value": "Keep Rockshot windows visible during screenshots for capturing Settings, Annotate, or bug reports"
           }
         },
         "es": {
@@ -11459,7 +11459,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在截图画面中显示 Rockshot 窗口（例如标注窗口）"
+            "value": "开启后截图不会自动隐藏 Rockshot，方便截取设置、标注或反馈问题"
           }
         },
         "zh-Hant": {
@@ -11482,7 +11482,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Include in Screenshots"
+            "value": "Include Rockshot in Screenshots"
           }
         },
         "es": {
@@ -11530,7 +11530,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "包含在屏幕截图中"
+            "value": "截图时包含 Rockshot 窗口"
           }
         },
         "zh-Hant": {

@@ -5,19 +5,23 @@
 完整功能说明见 docs/ANNOTATE.md。本文件只列背景与画布效果子系统，这是 Rockshot 自有设计。
 
 背景与画布效果（预览与导出共用同一个渲染器，所见即所得）
-Models/AnnotateBackdrop.swift: BackdropSpec 数据模型（线性底色 + 丝绸流体层 + 径向光斑 + 暗角 + 颗粒），25 个预设分 4 个家族；aurora、pastel 用 silk() 生成
-Models/AnnotateBackgroundStyle.swift: BackgroundStyle、GradientPreset、CanvasFrameStyle（none / hairline / glass / macosLight / macosDark / arcMinimal）、AspectRatioOption（`.auto` 默认四边等宽留白，`.original` 显式锁定原图比例）；旧预设原始值仍可解码
+Models/AnnotateBackdrop.swift: BackdropSpec 数据模型（线性/径向/圆锥底色 + 丝绸流体层 + 径向光斑 + 矢量纹理 + 暗角 + 颗粒），25 个预设分 4 个家族；aurora、pastel 用 silk() 生成
+Models/AnnotateBackdropStudioModels.swift: 美化引擎 2.0 配方模型：CustomBackdropRecipe（自定义多色标丝绸/线性/径向/圆锥渐变 + 随机种子）、BackdropPatternSpec（8 套 0 体积矢量纹理）、BackdropLightingStyle（5 套 Shots.so 风格自然光影叠层）、WallpaperAdjustments（连续模糊/压暗/铺满适应平铺）
+Models/AnnotateBackgroundStyle.swift: BackgroundStyle（含 `.customGradient` 与 `.pattern`）、GradientPreset、CanvasFrameStyle（none / hairline / glass / macosLight / macosDark / arcMinimal）、AspectRatioOption（含 `1.91:1` OG 与 `2.35:1` 公众号头图及社媒用途短提示）；旧预设原始值仍可解码
 Models/L10n+SuperAnnotate.swift: Annotate 增强能力专属本地化入口（焦点卡片、骨架屏脱敏、聊天头像昵称打码、马赛克更多样式、原位改字、窗口顶栏边框）
-Services/AnnotateBackdropRenderer.swift: 唯一的 CoreGraphics 背景渲染器，提供 48 MB 预览缓存与 24 MB 1024px 平滑层缓存（均随内存压力清理），支持不透明截图内区 4 条矩形边带裁切以跳过中心缩放与颗粒混合。绘制顺序：底色 → 流体层 → 光斑 → 暗角 → 颗粒
+Services/AnnotateBackdropRenderer.swift: 唯一的 CoreGraphics 背景渲染器，提供 48 MB 预览缓存与 24 MB 1024px 平滑层缓存（均随内存压力清理），支持线性/径向/圆锥渐变与矢量纹理，并将不透明截图内区 4 条矩形边带按设备整数像素对齐以消除 1px 半透明缝。绘制顺序：底色 → 流体层 → 光斑 → 矢量纹理 → 暗角 → 颗粒
+Services/AnnotatePatternRenderer.swift: 8 套程序化矢量影棚纹理渲染器（点阵/工程方格/斜线/交叉网/同心波纹/地形等高线/出版纸纹/长虹玻璃），零位图体积且 4K 无损
+Services/AnnotateLightingOverlayRenderer.swift: 5 套程序化自然光影叠层渲染器（窗光/树影/百叶窗/柔光束/棱镜光），CoreImage 柔化与按宽高比分桶 LRU 缓存，预览与导出共用
 Services/AnnotateBackdropFlowField.swift: 丝绸流体色场。64 项预计算梯度向量表 + 二次域扭曲噪声 + 褶皱 + 柔光 + O(1) 滑动窗口三遍模糊，大画布/导出 192px、小色块按目标尺寸降采样，按宽高比与边长缓存
 Services/AnnotateBackdropPalette.swift: 「自动」配色。以截图最鲜明色相为锚取和谐辅色，输出丝绸流体规格；亮图配深色背景，暗图配浅色背景
-Services/AnnotateContentBalancer.swift: 自动平衡。先零光栅化/4 条 1px 边带采样边缘色与纯色判定，透明或非纯色边及纯补边模式直接返回（不分配全图位图）；仅纯色且需平衡时在 ≤1024px 缓冲内扫内容框
-Services/AnnotateCanvasFrameRenderer.swift: 细线 / 玻璃边框及 macOS 浅色、macOS 深色、Arc 极简窗口顶栏（红黄绿灯 + 地址栏胶囊），预览与导出共用同一套 CoreGraphics 绘制与裁剪路径
+Services/AnnotateContentBalancer.swift: 自动平衡与 Inset 排版。输出 `hasSolidEdges` 与 `innerCornerRadius(...)`：纯色四边无缝扩边（内圆角 0）；非纯色四边开 Inset 时内层截图做同心圆角裁剪，避免区域截图露窗口黑角
+Services/AnnotateCanvasFrameRenderer.swift: 细线 / 玻璃边框及 macOS 浅色、macOS 深色、Arc 极简窗口顶栏（红黄绿灯 + 可编辑标题/URL 胶囊），预览与导出共用同一套 CoreGraphics 绘制与裁剪路径
 Services/AnnotateBeautifyStyle.swift: 「美化」样式唯一来源。记住最近用过的背景及当时截图尺寸，按新尺寸缩放边距与圆角；编辑器首次背景、快捷访问「美化」、「最近使用的背景」自动套用三处共用
 Models/AnnotateOuterCorner.swift: 外框圆角公式与 CG 裁切。nil 为自动：截图圆角 + 边距 × 0.5，上限 80。导出器与画布预览共用
 Components/AnnotateBackdropView.swift: SwiftUI 背景视图与侧栏色块（导出路径默认 `.synchronous`，交互画布 `.asynchronous(priority: .userInitiated)`，侧栏色块 `.asynchronous(priority: .background)`，缓存命中 0ms 直出、未命中先出代表色渐变占位不阻塞开窗）
+Components/AnnotateBackdropStudioPopovers.swift: 渐进式披露精调浮层集合（自定义渐变/丝绸工坊、纹理调色疏密、壁纸模糊压暗填充、补边颜色选择器）与枚举显示名
 Components/AnnotateSidebarView.swift: 侧栏外壳。风格 / 调整两页、顶部平铺样式条（原图 / 最近 / 已保存预设 / 新增 + 右侧行内书签提示）、Mockup 与拼接区块
-Components/AnnotateSidebarView+Background.swift: 背景面板。来源分段（渐变 / 壁纸 / 纯色）只显示一个网格；常用项为边距、自动平衡、阴影 | 圆角；补边、外框圆角、边框、对齐、比例收进「更多选项」，标题行汇总已改的高级项
+Components/AnnotateSidebarView+Background.swift: 背景面板。来源分段（渐变 / 纹理 / 壁纸 / 纯色）只显示一个网格，壁纸支持当前桌面一键同步、托管拷贝多选上传、拖拽导入与剪贴板粘贴；进阶项（外框圆角、边框与窗口标题、自然光影、环境色阴影、底部署名、对齐、社媒比例）统一收进「更多选项」保持默认版面克制
 Components/ArrowInspectorIcons.swift: 箭头检查器自定义矢量图标（路径直/左弯/右弯、本体经典/渐宽、自动对比描边开关、起终点指向）与端点选择浮层
 Components/AnnotateCanvasView.swift: 画布视图。工作台采用中性浅灰/深灰底色，原图无背景模式下叠加仅预览可见的 1px 描边与纸张轻投影（不参与导出）；backdropLayer 在 drawingGroup 外统一外框圆角裁切以消除灰边；内层截图圆角与阴影按视口 fitScale 等比缩放以保持同心圆；AnnotateCanvasViewportLayout 为浮动检查器所在侧预留安全间距，显隐不跳动
 Models/AnnotateAnnotationToolType.swift: primaryTools 是常用工具全集，advancedTools（贴纸、测量、放大镜、水印）默认在「更多」菜单，用户可钉上工具栏

@@ -262,4 +262,36 @@ final class AnnotateCanvasPresetActionTests: XCTestCase {
     XCTAssertFalse(state.isSelectedCanvasPresetDirty)
     XCTAssertTrue(state.isNoneCanvasEffectsActive)
   }
+
+  func testBindCaptureImageAppliesDefaultPresetWhenRequested() {
+    let (store, defaults) = makeCanvasPresetStore()
+    let standbyState = AnnotateState(
+      defaults: defaults,
+      canvasPresetStore: store,
+      appliesDefaultCanvasPresetOnNewImages: false
+    )
+    Self.retainedAnnotateStates.append(standbyState)
+
+    XCTAssertNil(standbyState.sourceImage)
+    XCTAssertNil(standbyState.sourceURL)
+
+    standbyState.backgroundStyle = .gradient(.orangeRed)
+    standbyState.padding = 52
+    standbyState.cornerRadius = 18
+    XCTAssertEqual(standbyState.saveCurrentCanvasAsPreset(name: "StandbyDefault"), .success)
+    let presetId = standbyState.selectedCanvasPresetId!
+    standbyState.setDefaultCanvasPreset(id: presetId)
+    standbyState.resetCanvasEffectsToNone()
+
+    let boundImage = NSImage(size: NSSize(width: 320, height: 200))
+    let boundURL = URL(fileURLWithPath: "/tmp/rockshot-standby-bind-test.png")
+    standbyState.bindCaptureImage(boundImage, url: boundURL, applyDefaultPreset: true)
+
+    XCTAssertTrue(standbyState.sourceImage === boundImage)
+    XCTAssertEqual(standbyState.sourceURL, boundURL)
+    XCTAssertEqual(standbyState.selectedCanvasPresetId, presetId)
+    XCTAssertEqual(standbyState.backgroundStyle, .gradient(.orangeRed))
+    XCTAssertEqual(standbyState.padding, 52)
+    XCTAssertEqual(standbyState.cornerRadius, 18)
+  }
 }

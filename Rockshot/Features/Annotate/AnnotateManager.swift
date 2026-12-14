@@ -22,8 +22,15 @@ struct AnnotationCanvasEffects {
   var blurredBackgroundEffect: BlurredBackgroundEffect = .soft
   var padding: CGFloat = 0
   var inset: CGFloat = 0
+  var insetColor: RGBAColor? = nil
   var autoBalance: Bool = true
   var frameStyle: CanvasFrameStyle = .none
+  var frameTitle: String = ""
+  var canvasWatermark: String = ""
+  var lightingStyle: BackdropLightingStyle = .none
+  var lightingIntensity: CGFloat = 0.45
+  var usesAmbientShadow: Bool = false
+  var wallpaperAdjustments: WallpaperAdjustments = .default
   var shadowIntensity: CGFloat = 0.3
   var cornerRadius: CGFloat = AnnotateCanvasDefaults.cornerRadius
   /// Backdrop corner radius. nil = automatic, concentric with the screenshot (`AnnotateOuterCorner`).
@@ -102,8 +109,51 @@ final class AnnotateManager {
 
   /// In-memory cache: original image + annotations, keyed by QuickAccessItem.id
   private var sessionCache: [UUID: AnnotationSessionData] = [:]
+  private var standbyController: AnnotateWindowController?
+  private var standbyDiscardTask: Task<Void, Never>?
+  private var memoryPressureObserver: NSObjectProtocol?
 
-  private init() {}
+  private init() {
+    memoryPressureObserver = NotificationCenter.default.addObserver(
+      forName: .rockshotMemoryPressureDidFire,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.discardStandbyController()
+      }
+    }
+  }
+
+  /// Pre-warms a fresh deferred-backing AnnotateWindowController while the user drags a selection,
+  /// shifting SwiftUI AttributeGraph construction off the mouse-up critical path.
+  func prewarmStandbyControllerIfNeeded() {
+    guard !DatabaseManager.isRunningUnderXCTest,
+          NSScreen.screens.isEmpty == false else { return }
+    if standbyController == nil {
+      standbyController = AnnotateWindowController(standbyForDeferredCapture: true)
+    }
+    standbyDiscardTask?.cancel()
+    standbyDiscardTask = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .seconds(45))
+      guard !Task.isCancelled else { return }
+      self?.discardStandbyController()
+    }
+  }
+
+  func discardStandbyController() {
+    standbyDiscardTask?.cancel()
+    standbyDiscardTask = nil
+    standbyController = nil
+  }
+
+  private func consumeStandbyController() -> AnnotateWindowController? {
+    standbyDiscardTask?.cancel()
+    standbyDiscardTask = nil
+    let ready = standbyController
+    standbyController = nil
+    return ready
+  }
 
   // MARK: - Activation Policy Management
 
@@ -225,14 +275,25 @@ final class AnnotateManager {
     }
 
     // Switch to regular app mode for Cmd+Tab visibility
+    let openStartedAt = CFAbsoluteTimeGetCurrent()
     becomeRegularApp()
+    let afterPolicyAt = CFAbsoluteTimeGetCurrent()
 
     let restoredSessionData = sessionData ?? AnnotationSessionStore.shared.load(for: url)
-    let controller = AnnotateWindowController(url: url, sessionData: restoredSessionData)
+    let usedStandby: Bool
+    let controller: AnnotateWindowController
+    if let standby = consumeStandbyController() {
+      standby.bindCaptureSession(url: url, sessionData: restoredSessionData)
+      controller = standby
+      usedStandby = true
+    } else {
+      controller = AnnotateWindowController(url: url, sessionData: restoredSessionData)
+      usedStandby = false
+    }
+    let afterControllerAt = CFAbsoluteTimeGetCurrent()
     let controllerId = UUID()
     windowControllers[controllerId] = controller
     AppIconManager.shared.recordSuperpower(.annotate)
-    DiagnosticLogger.shared.log(.info, .action, "Annotate window opened for URL \(url.lastPathComponent)")
 
     // Remove from tracking when window closes
     if let window = controller.window {
@@ -249,6 +310,19 @@ final class AnnotateManager {
     }
 
     controller.showWindow()
+    let finishedAt = CFAbsoluteTimeGetCurrent()
+    DiagnosticLogger.shared.log(
+      .info,
+      .action,
+      "Annotate window opened for URL \(url.lastPathComponent)",
+      context: [
+        "standby": usedStandby ? "true" : "false",
+        "policyMs": "\(Int((afterPolicyAt - openStartedAt) * 1000))",
+        "controllerMs": "\(Int((afterControllerAt - afterPolicyAt) * 1000))",
+        "showMs": "\(Int((finishedAt - afterControllerAt) * 1000))",
+        "totalMs": "\(Int((finishedAt - openStartedAt) * 1000))",
+      ]
+    )
   }
 
   /// Open empty annotation window for drag-drop workflow

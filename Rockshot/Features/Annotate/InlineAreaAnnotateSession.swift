@@ -254,23 +254,27 @@ final class InlineAreaAnnotateSession: ObservableObject {
 
   /// Kicks off the same window enumeration plain area screenshot uses for its "A" toggle mode
   /// (`WindowSelectionQueryService`), reusing the shareable-content prefetch already started
-  /// for the frozen backdrop capture rather than issuing a second query. Seeds synchronously
-  /// from WindowServer so frame 1 already snaps, then refreshes with ScreenCaptureKit metadata.
+  /// for the frozen backdrop capture rather than issuing a second query. Defers the WindowServer
+  /// scan by one main-loop turn so `InlineAreaAnnotateCoordinator.start` orders the overlay
+  /// onto the screen before enumerating windows, then refreshes with ScreenCaptureKit metadata.
   private func startWindowSelectionQuery(
     prefetchedContentTask: ShareableContentPrefetchTask?,
     excludeOwnApplication: Bool
   ) {
     guard autoDetectWindowUnderCursor else { return }
-    windowSelectionSnapshot = WindowSelectionQueryService.prepareImmediateSnapshot(
-      excludeOwnApplication: excludeOwnApplication
-    )
     windowSelectionTask = Task { [weak self] in
+      await Task.yield()
+      guard !Task.isCancelled, let self else { return }
+      let immediate = WindowSelectionQueryService.prepareImmediateSnapshot(
+        excludeOwnApplication: excludeOwnApplication
+      )
+      self.applyWindowSelectionSnapshot(immediate)
       let snapshot = await WindowSelectionQueryService.prepareSnapshot(
         prefetchedContentTask: prefetchedContentTask,
         excludeOwnApplication: excludeOwnApplication
       )
       guard !Task.isCancelled else { return }
-      self?.applyWindowSelectionSnapshot(snapshot)
+      self.applyWindowSelectionSnapshot(snapshot)
     }
   }
 
@@ -423,6 +427,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
   }
 
   func beginAnnotating(with localRect: CGRect) {
+    let startedAt = CFAbsoluteTimeGetCurrent()
     let clampedRect = clampedSelectionRect(localRect.standardized)
     guard clampedRect.width > 5, clampedRect.height > 5,
           let crop = cropImage(for: clampedRect) else { return }
@@ -433,6 +438,16 @@ final class InlineAreaAnnotateSession: ObservableObject {
     phase = .annotating
     stopPointerTracking()
     cursorHider.showAll()
+    let durationMs = Int((CFAbsoluteTimeGetCurrent() - startedAt) * 1000)
+    DiagnosticLogger.shared.log(
+      .debug,
+      .capture,
+      "Inline area annotate entered annotating phase",
+      context: [
+        "duration_ms": "\(durationMs)",
+        "rect": "\(Int(crop.localRect.width))x\(Int(crop.localRect.height))",
+      ]
+    )
   }
 
   /// Called by `InlineAreaAnnotateRootView` for every SwiftUI hover update; only feeds the
@@ -834,6 +849,25 @@ final class InlineAreaAnnotateSession: ObservableObject {
       return
     }
 
+    let snapshotSourceImage = state.sourceImage
+    let snapshotAnnotations = state.annotations
+    let snapshotEffects = state.canvasEffectsSnapshot
+    let snapshotSelectedPresetID = state.selectedCanvasPresetId
+    let snapshotIsPresetDirty = state.isSelectedCanvasPresetDirty
+    let snapshotCropRect = state.cropRect
+    let snapshotIsCutoutApplied = state.isCutoutApplied
+    let snapshotExcludesTranslations = !state.includesTranslationsInExport
+    let snapshotImageAdjustments = state.imageAdjustments
+    let snapshotCropFootprints = state.cropBaselineFootprints
+
+    // Hide the fullscreen overlay and restore the cursor immediately so finishing feels 0ms
+    // instead of freezing on screen while PNG encoding and disk I/O run.
+    cursorHider.showAll()
+    NSCursor.arrow.set()
+    for window in windows.allObjects {
+      window.orderOut(nil)
+    }
+
     let result = await ScreenCaptureManager.shared.saveProcessedImage(
       cgImage,
       to: saveDirectory,
@@ -846,10 +880,32 @@ final class InlineAreaAnnotateSession: ObservableObject {
     if case .success = result {
       SoundManager.playScreenshotCapture()
     }
-    if case .success(let url) = result {
-      persistCommittedSession(for: url)
-    }
     complete(result)
+    if case .success(let url) = result,
+       AnnotationSessionStore.shared.shouldPersist(for: url),
+       let snapshotSourceImage {
+      Task.detached(priority: .utility) {
+        guard let originalImageData = AnnotateExporter.imageData(from: snapshotSourceImage, for: "png") else {
+          return
+        }
+        let sessionData = await MainActor.run {
+          AnnotationSessionData(
+            originalImageData: originalImageData,
+            annotations: snapshotAnnotations,
+            canvasEffects: snapshotEffects,
+            selectedCanvasPresetId: snapshotSelectedPresetID,
+            isSelectedCanvasPresetDirty: snapshotIsPresetDirty,
+            cropRect: snapshotCropRect,
+            isCutoutApplied: snapshotIsCutoutApplied,
+            sourceLogicalSize: snapshotSourceImage.size,
+            excludesTranslationsFromExport: snapshotExcludesTranslations,
+            cropBaselineFootprints: snapshotCropFootprints,
+            imageAdjustments: snapshotImageAdjustments
+          )
+        }
+        _ = await AnnotationSessionStore.shared.persistOffMain(sessionData, for: url)
+      }
+    }
     if pinToScreen, case .success(let url) = result {
       await PostCaptureActionHandler.shared.handleScreenshotCapture(url: url, pinToScreen: true)
     }
@@ -1265,19 +1321,6 @@ final class InlineAreaAnnotateSession: ObservableObject {
     guard !didComplete else { return }
     teardownSession(closeWindow: closeWindow)
     onComplete(result)
-  }
-
-  private func persistCommittedSession(for url: URL) {
-    guard AnnotationSessionStore.shared.shouldPersist(for: url),
-          let sourceImage = state.sourceImage,
-          let originalImageData = AnnotateExporter.imageData(from: sourceImage, for: "png") else {
-      return
-    }
-    let sessionData = AnnotationSessionData.snapshot(
-      from: state,
-      originalImageData: originalImageData
-    )
-    AnnotationSessionStore.shared.persist(sessionData, for: url)
   }
 
   private static func imageScale(_ image: NSImage) -> CGFloat {

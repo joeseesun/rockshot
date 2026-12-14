@@ -4,7 +4,7 @@
 //
 //  [INPUT]: ClipboardPanelViewModel（含 ClipPanelPointerTracker）；ClipboardPanelView；ClipboardPanelGeometry；KeyboardShortcutManager；
 //           RockshotMotionPreferences；AppKit 的 NSPanel / NSHostingView / NSAnimationContext
-//  [OUTPUT]: ClipboardPanelController（show / hide / toggle / handleShortcutTrigger / beginExternalDrag / endExternalDrag）、
+//  [OUTPUT]: ClipboardPanelController（show / hide / toggle / handleShortcutTrigger / beginExternalDrag / endExternalDrag / reclaimIdleResourcesIfHidden）、
 //           ClipboardPanel（键盘与滚轮/指针悬停路由）、ClipboardHotkeyCycleState、Notification.Name.clipboardPanelWillShow / clipboardPanelDidShow
 //  [POS]: 剪贴板面板的窗口层。窗口层级设为最高可用浮层（.popUpMenu - 2 / 置顶 -1），始终盖住截图标注编辑窗、
 //         钉图窗与各类状态浮窗，并在唤出时通知选区行内标注让出 .screenSaver 层级，同时保持右键菜单与工具提示在最上层。
@@ -88,7 +88,13 @@ final class ClipboardPanelController {
   private static let holdRepeatInitialDelayNs: UInt64 = 360_000_000
   private static let holdRepeatIntervalNs: UInt64 = 220_000_000
 
-  private(set) lazy var viewModel = ClipboardPanelViewModel()
+  private var viewModelStorage: ClipboardPanelViewModel?
+  var viewModel: ClipboardPanelViewModel {
+    if let existing = viewModelStorage { return existing }
+    let created = ClipboardPanelViewModel()
+    viewModelStorage = created
+    return created
+  }
   private(set) var isExternalDragActive = false
   private var panel: ClipboardPanel?
   private var cancellables: Set<AnyCancellable> = []
@@ -197,15 +203,20 @@ final class ClipboardPanelController {
     scheduleIdleResourceReclaim()
   }
 
-  /// 面板隐藏后回收宿主的 SwiftUI 视图树与毛玻璃图层显存（保留 ViewModel 轻量状态以便毫秒级重开）。
+  /// 面板隐藏后回收宿主的 SwiftUI 视图树、毛玻璃图层显存与 ViewModel 索引，恢复到零面板内存。
   func reclaimIdleResourcesIfHidden(aggressive: Bool) {
-    guard !isVisible, !viewModel.isPinned else { return }
+    guard panel != nil || viewModelStorage != nil else {
+      ClipThumbnailCache.shared.trimMemory(aggressive: aggressive)
+      return
+    }
+    guard !isVisible, !isExternalDragActive, viewModelStorage?.isPinned != true else { return }
     idleReclaimTask?.cancel()
     idleReclaimTask = nil
     cancellables.removeAll()
     panel?.contentView = nil
     panel?.close()
     panel = nil
+    viewModelStorage = nil
     ClipThumbnailCache.shared.trimMemory(aggressive: aggressive)
   }
 

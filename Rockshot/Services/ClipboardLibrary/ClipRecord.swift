@@ -3,7 +3,7 @@
 //  Rockshot
 //
 //  [INPUT]: GRDB 的 FetchableRecord / PersistableRecord
-//  [OUTPUT]: ClipKind 枚举与 ClipRecord 持久化模型
+//  [OUTPUT]: ClipKind 枚举与 ClipRecord 持久化模型（含内存截断上限 inMemoryPlainTextMaxScalars 及 trimmedForInMemoryStore）
 //  [POS]: ClipboardLibrary 服务的数据核心。ClipLibraryStore 读写它，
 //         ClipPayloadStore 按 id 存放它的原始剪贴板表示，UI 只读它。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -85,6 +85,19 @@ struct ClipRecord: Identifiable, Codable, Equatable, FetchableRecord, Persistabl
   var filePaths: String?
 
   static let databaseTableName = "clipRecord"
+  nonisolated static let inMemoryPlainTextMaxScalars = 4_096
+
+  /// 返回内存镜像使用的轻量副本：超长正文（例如 3MB Base64/日志）截断至前 4096 个标量，
+  /// 完整文本保留在 SQLite 中，通过 `ClipLibraryStore.fullPlainText(for:)` 按需读取。
+  nonisolated func trimmedForInMemoryStore() -> ClipRecord {
+    guard let plain = plainText,
+          plain.unicodeScalars.count > Self.inMemoryPlainTextMaxScalars else {
+      return self
+    }
+    var copy = self
+    copy.plainText = String(plain.unicodeScalars.prefix(Self.inMemoryPlainTextMaxScalars))
+    return copy
+  }
 
   // ------------------------------------------------------------
   // 派生属性
