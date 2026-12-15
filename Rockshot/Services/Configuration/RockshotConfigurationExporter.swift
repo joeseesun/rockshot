@@ -312,11 +312,10 @@ enum RockshotConfigurationExporter {
       defaults.string(forKey: PreferencesKeys.annotateToolbarPinnedSlots)
         .flatMap(AnnotateToolbarLayout.init(rawValue:))?.rawIDs ?? AnnotateToolbarLayout.default.rawIDs
     )
-    writer.stringArray(
-      "inline_toolbar_pinned_tools",
-      defaults.string(forKey: PreferencesKeys.annotateInlineToolbarLayout)
-        .flatMap(InlineAnnotateToolbarLayout.init(rawValue:))?.rawIDs ?? InlineAnnotateToolbarLayout.default.rawIDs
-    )
+    let inlineLayout = defaults.string(forKey: PreferencesKeys.annotateInlineToolbarLayout)
+      .flatMap(InlineAnnotateToolbarLayout.init(rawValue:)) ?? .default
+    writer.stringArray("inline_toolbar_pinned_tools", inlineLayout.rawIDs)
+    writer.stringArray("inline_toolbar_pinned_actions", inlineLayout.actionRawIDs)
     writer.value(
       "inline_toolbar_side",
       defaults.string(forKey: PreferencesKeys.annotateInlineToolbarSide)

@@ -1786,8 +1786,8 @@ enum InlineAreaLayout {
     let groupSpacing = groups.reduce(CGFloat(0)) {
       $0 + CGFloat(max($1.count - 1, 0)) * InlineAreaToolbarMetrics.groupSpacing
     }
-    let dividerCount = max(groups.count - 1, 0) + InlineAreaUnifiedFloatingBarLayout.fixedDividerCount
-    let buttonCount = toolCount + InlineAreaUnifiedFloatingBarLayout.fixedButtonCount
+    let dividerCount = max(groups.count - 1, 0) + InlineAreaUnifiedFloatingBarLayout.dividerCount(for: layout)
+    let buttonCount = toolCount + InlineAreaUnifiedFloatingBarLayout.buttonCount(for: layout)
     let itemCount = buttonCount + dividerCount
     return CGFloat(buttonCount) * button
       + groupSpacing
@@ -2526,10 +2526,12 @@ private struct InlineAreaOverflowPopoverContent: View {
           .padding(.vertical, 4)
       }
 
-      captureActionRows
+      if !toolbarLayout.overflowActions.isEmpty {
+        captureActionRows
 
-      Divider()
-        .padding(.vertical, 4)
+        Divider()
+          .padding(.vertical, 4)
+      }
 
       InlineAreaOverflowActionRow(
         icon: "slider.horizontal.3",
@@ -2542,51 +2544,18 @@ private struct InlineAreaOverflowPopoverContent: View {
     .frame(width: 212)
   }
 
-  /// 低频出口，图标与菜单栏 / 录屏工具条同源。右侧是全局快捷键（如有）。
+  /// 未钉住的动作，图标与菜单栏 / 录屏工具条 / 编辑器同源。
   @ViewBuilder
   private var captureActionRows: some View {
-    let isChinese = AreaSelectionStyleOption.prefersChinese
-    InlineAreaOverflowActionRow(
-      icon: RecordingOutputMode.video.iconName,
-      title: isChinese ? "录制视频" : "Record Video",
-      isEnabled: session.canStartRecording
-    ) {
-      onDismiss()
-      session.startRecording(outputMode: .video, autoStart: !NSEvent.modifierFlags.contains(.option))
-    }
-    InlineAreaOverflowActionRow(
-      icon: RecordingOutputMode.gif.iconName,
-      title: isChinese ? "录制 GIF" : "Record GIF",
-      isEnabled: session.canStartRecording
-    ) {
-      onDismiss()
-      session.startRecording(outputMode: .gif, autoStart: !NSEvent.modifierFlags.contains(.option))
-    }
-    InlineAreaOverflowActionRow(
-      icon: "arrow.up.and.down",
-      title: session.state.annotations.isEmpty
-        ? L10n.Actions.scrollingCapture
-        : L10n.AnnotateUI.scrollingCaptureDisabledAfterAnnotating,
-      isEnabled: session.canStartScrollingCapture
-    ) {
-      onDismiss()
-      session.startScrollingCapture()
-    }
-    InlineAreaOverflowActionRow(
-      icon: "text.viewfinder",
-      title: L10n.Actions.captureTextOCR,
-      isEnabled: !session.isIntelligenceBusy
-    ) {
-      onDismiss()
-      session.recognizeTextAndCopy()
-    }
-    InlineAreaOverflowActionRow(
-      icon: "translate",
-      title: L10n.Translate.bobWindowTitle,
-      isEnabled: !session.isIntelligenceBusy
-    ) {
-      onDismiss()
-      session.recognizeTextAndTranslate()
+    ForEach(toolbarLayout.overflowActions) { action in
+      InlineAreaOverflowActionRow(
+        icon: action.icon,
+        title: session.tooltip(for: action),
+        isEnabled: session.isEnabled(action)
+      ) {
+        onDismiss()
+        session.perform(action)
+      }
     }
   }
 
@@ -2650,9 +2619,24 @@ private struct InlineAreaOverflowPopoverContent: View {
               onMoveDown: {}
             )
           }
+
+          sectionHeader(AreaSelectionStyleOption.prefersChinese ? "操作" : "Actions", icon: "bolt")
+
+          ForEach(Array(toolbarLayout.pinnedActions.enumerated()), id: \.element.id) { index, action in
+            actionCustomizeRow(
+              action,
+              canMoveUp: index > 0,
+              canMoveDown: index < toolbarLayout.pinnedActions.count - 1,
+              onMoveUp: { movePinnedAction(from: index, to: index - 1) },
+              onMoveDown: { movePinnedAction(from: index, to: index + 1) }
+            )
+          }
+          ForEach(toolbarLayout.overflowActions) { action in
+            actionCustomizeRow(action, canMoveUp: false, canMoveDown: false, onMoveUp: {}, onMoveDown: {})
+          }
         }
       }
-      .frame(maxHeight: 300)
+      .frame(maxHeight: 380)
 
       Divider()
 
@@ -2741,9 +2725,98 @@ private struct InlineAreaOverflowPopoverContent: View {
         } else if pinned.count > 1 {
           pinned.removeAll { $0 == tool }
         }
-        toolbarLayout = InlineAnnotateToolbarLayout(pinned: pinned)
+        toolbarLayout = toolbarLayout.withPinned(pinned)
       }
     )
+  }
+
+  private func sectionHeader(_ title: String, icon: String) -> some View {
+    HStack(spacing: 6) {
+      Image(systemName: icon)
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(.secondary)
+      Text(title)
+        .font(.system(size: 10.5, weight: .medium))
+        .foregroundStyle(.secondary)
+      Rectangle()
+        .fill(Color.secondary.opacity(0.22))
+        .frame(height: 1)
+    }
+    .padding(.horizontal, 6)
+    .padding(.top, 10)
+    .padding(.bottom, 4)
+  }
+
+  /// 勾选即钉到工具条；未勾选的留在「更多」里。
+  private func actionCustomizeRow(
+    _ action: InlineAnnotateAction,
+    canMoveUp: Bool,
+    canMoveDown: Bool,
+    onMoveUp: @escaping () -> Void,
+    onMoveDown: @escaping () -> Void
+  ) -> some View {
+    let isPinned = toolbarLayout.pinnedActions.contains(action)
+    return HStack(spacing: 8) {
+      Toggle("", isOn: Binding(
+        get: { toolbarLayout.pinnedActions.contains(action) },
+        set: { isOn in
+          var actions = toolbarLayout.pinnedActions
+          if isOn {
+            if !actions.contains(action) { actions.append(action) }
+          } else {
+            actions.removeAll { $0 == action }
+          }
+          toolbarLayout = toolbarLayout.withPinnedActions(actions)
+        }
+      ))
+      .toggleStyle(.checkbox)
+      .labelsHidden()
+
+      Image.glyph(action.icon)
+        .frame(width: 15, height: 15)
+        .foregroundStyle(isPinned ? .primary : .secondary)
+
+      Text(action.title)
+        .font(.system(size: 12))
+        .foregroundStyle(isPinned ? .primary : .secondary)
+        .lineLimit(1)
+
+      Spacer(minLength: 0)
+
+      if isPinned {
+        HStack(spacing: 2) {
+          Button(action: onMoveUp) {
+            Image(systemName: "chevron.up")
+              .font(.system(size: 9.5, weight: .semibold))
+              .frame(width: 18, height: 18)
+              .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .foregroundStyle(canMoveUp ? .secondary : .quaternary)
+          .disabled(!canMoveUp)
+
+          Button(action: onMoveDown) {
+            Image(systemName: "chevron.down")
+              .font(.system(size: 9.5, weight: .semibold))
+              .frame(width: 18, height: 18)
+              .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .foregroundStyle(canMoveDown ? .secondary : .quaternary)
+          .disabled(!canMoveDown)
+        }
+      }
+    }
+    .padding(.horizontal, 6)
+    .padding(.vertical, 4)
+  }
+
+  private func movePinnedAction(from sourceIndex: Int, to targetIndex: Int) {
+    var actions = toolbarLayout.pinnedActions
+    guard actions.indices.contains(sourceIndex), actions.indices.contains(targetIndex) else { return }
+    let item = actions.remove(at: sourceIndex)
+    actions.insert(item, at: targetIndex)
+    toolbarLayout = toolbarLayout.withPinnedActions(actions)
   }
 
   private func movePinned(from sourceIndex: Int, to targetIndex: Int) {
@@ -2751,7 +2824,7 @@ private struct InlineAreaOverflowPopoverContent: View {
     guard pinned.indices.contains(sourceIndex), pinned.indices.contains(targetIndex) else { return }
     let item = pinned.remove(at: sourceIndex)
     pinned.insert(item, at: targetIndex)
-    toolbarLayout = InlineAnnotateToolbarLayout(pinned: pinned)
+    toolbarLayout = toolbarLayout.withPinned(pinned)
   }
 }
 
@@ -2822,7 +2895,7 @@ private struct InlineAreaOverflowActionRow: View {
   var body: some View {
     Button(action: action) {
       HStack(spacing: 8) {
-        Image(systemName: icon)
+        Image.glyph(icon)
           .font(.system(size: 12, weight: .medium))
           .frame(width: 16, height: 16)
           .foregroundStyle(.secondary)

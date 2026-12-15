@@ -4,7 +4,7 @@
 //
 /**
  * [INPUT]: 依赖 SwiftUI、AnnotateState、InlineAreaAnnotateSession、InlineAreaAnnotateSession+Handoffs 与 RecordingOutputMode，复用 InlineAreaToolbarMetrics 等基础胶囊组件。
- * [OUTPUT]: 提供 InlineAreaUnifiedFloatingBar（选区单行统一悬浮胶囊工具条：拖动柄 + 按家族合并的标注工具 + 「更多」 + 撤销重做 + 贴图/美化 + 取消/复制/完成；录视频、录 GIF、长截图、识别文字、翻译收进「更多」）。
+ * [OUTPUT]: 提供 InlineAreaUnifiedFloatingBar（选区单行统一悬浮胶囊工具条：拖动柄 + 按家族合并的标注工具 + 「更多」 + 撤销重做 + 用户钉住的动作（默认贴图/美化） + 取消/复制/完成），以及 InlineAreaAnnotateSession 的 InlineAnnotateAction 分派（isEnabled / tooltip / perform）。
  * [POS]: QQ/PixPin 风格选区轻量悬浮控制条，替换原先分散的顶/底横条与侧边竖条。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -15,10 +15,55 @@ import SwiftUI
 /// Non-tool items of the bar below, for `InlineAreaLayout.toolbarPreferredWidth`.
 /// Change together with the body when adding or removing a fixed button.
 enum InlineAreaUnifiedFloatingBarLayout {
-  /// Move grip, More, Undo, Redo, Pin, Beautify, Cancel, Copy, Done.
-  static let fixedButtonCount = 9
-  /// After the grip, before Undo, before Pin, before Cancel.
-  static let fixedDividerCount = 4
+  /// Move grip, More, Undo, Redo, Cancel, Copy, Done (pinned actions come on top).
+  static let fixedButtonCount = 7
+  /// After the grip, before Undo, before Cancel (one more before pinned actions).
+  static let fixedDividerCount = 3
+
+  static func buttonCount(for layout: InlineAnnotateToolbarLayout) -> Int {
+    fixedButtonCount + layout.pinnedActions.count
+  }
+
+  static func dividerCount(for layout: InlineAnnotateToolbarLayout) -> Int {
+    fixedDividerCount + (layout.pinnedActions.isEmpty ? 0 : 1)
+  }
+}
+
+extension InlineAreaAnnotateSession {
+  func isEnabled(_ action: InlineAnnotateAction) -> Bool {
+    switch action {
+    case .recordVideo, .recordGIF: return canStartRecording
+    case .scrollingCapture: return canStartScrollingCapture
+    case .recognizeText, .translate, .pin, .beautify: return !isIntelligenceBusy
+    }
+  }
+
+  func tooltip(for action: InlineAnnotateAction) -> String {
+    let zh = AreaSelectionStyleOption.prefersChinese
+    switch action {
+    case .recordVideo, .recordGIF:
+      return action.title + (zh ? "（按住 ⌥ 点击可先打开录前设置）" : " (⌥-Click for Setup)")
+    case .scrollingCapture:
+      return state.annotations.isEmpty ? action.title : L10n.AnnotateUI.scrollingCaptureDisabledAfterAnnotating
+    case .pin:
+      return L10n.Common.withShortcut(action.title, "⌘T")
+    case .recognizeText, .translate, .beautify:
+      return action.title
+    }
+  }
+
+  func perform(_ action: InlineAnnotateAction) {
+    let autoStart = !NSEvent.modifierFlags.contains(.option)
+    switch action {
+    case .recordVideo: startRecording(outputMode: .video, autoStart: autoStart)
+    case .recordGIF: startRecording(outputMode: .gif, autoStart: autoStart)
+    case .scrollingCapture: startScrollingCapture()
+    case .recognizeText: recognizeTextAndCopy()
+    case .translate: recognizeTextAndTranslate()
+    case .pin: Task { await finishAndPin() }
+    case .beautify: Task { await openInStudioEditor() }
+    }
+  }
 }
 
 struct InlineAreaUnifiedFloatingBar<MoveGesture: Gesture>: View {
@@ -82,24 +127,18 @@ struct InlineAreaUnifiedFloatingBar<MoveGesture: Gesture>: View {
           session.state.redo()
         }
 
-        InlineAreaDivider()
+        if !toolbarLayout.pinnedActions.isEmpty {
+          InlineAreaDivider()
 
-        // 常用出口常驻；录屏、长截图、识别文字、翻译在「更多」里（各有全局快捷键）。
-        InlineAreaIconButton(
-          icon: "lucide.pin",
-          tooltip: L10n.Common.withShortcut(L10n.PreferencesQuickAccess.pinToScreenAction, "⌘T"),
-          isEnabled: !session.isIntelligenceBusy
-        ) {
-          Task { await session.finishAndPin() }
-        }
-
-        InlineAreaIconButton(
-          // 与标注编辑器「背景」、悬浮卡片「美化」同一枚相框图标：外框是背景，里面是图。
-          icon: "lucide.image-framed",
-          tooltip: isChinese ? "美化：加背景与边框（在编辑器中打开）" : "Beautify: add background & frame (opens editor)",
-          isEnabled: !session.isIntelligenceBusy
-        ) {
-          Task { await session.openInStudioEditor() }
+          ForEach(toolbarLayout.pinnedActions) { action in
+            InlineAreaIconButton(
+              icon: action.icon,
+              tooltip: session.tooltip(for: action),
+              isEnabled: session.isEnabled(action)
+            ) {
+              session.perform(action)
+            }
+          }
         }
 
         InlineAreaDivider()

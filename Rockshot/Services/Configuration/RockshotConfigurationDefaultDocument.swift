@@ -225,6 +225,7 @@ enum RockshotConfigurationDefaultDocument {
     writer.value("measure_axis", MeasureAxis.both.rawValue)
     writer.stringArray("toolbar_pinned_slots", AnnotateToolbarLayout.default.rawIDs)
     writer.stringArray("inline_toolbar_pinned_tools", InlineAnnotateToolbarLayout.default.rawIDs)
+    writer.stringArray("inline_toolbar_pinned_actions", InlineAnnotateToolbarLayout.default.actionRawIDs)
     writer.value("inline_toolbar_side", InlineAreaVerticalSide.below.rawValue)
 
     writer.section("annotate.ai")

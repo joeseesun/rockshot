@@ -812,10 +812,17 @@ enum RockshotConfigurationImporter {
         defaults.set(AnnotateToolbarLayout(rawIDs: slots).rawValue, forKey: PreferencesKeys.annotateToolbarPinnedSlots)
       }
     }
-    if let inlineTools = reader.stringArray("annotate", "inline_toolbar_pinned_tools") {
+    let inlineTools = reader.stringArray("annotate", "inline_toolbar_pinned_tools")
+    let inlineActions = reader.stringArray("annotate", "inline_toolbar_pinned_actions")
+    if inlineTools != nil || inlineActions != nil {
       mutations.append {
+        let current = defaults.string(forKey: PreferencesKeys.annotateInlineToolbarLayout)
+          .flatMap(InlineAnnotateToolbarLayout.init(rawValue:)) ?? .default
         defaults.set(
-          InlineAnnotateToolbarLayout(rawIDs: inlineTools).rawValue,
+          InlineAnnotateToolbarLayout(
+            rawIDs: inlineTools ?? current.rawIDs,
+            actionRawIDs: inlineActions ?? current.actionRawIDs
+          ).rawValue,
           forKey: PreferencesKeys.annotateInlineToolbarLayout
         )
       }

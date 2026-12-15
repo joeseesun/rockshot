@@ -2,44 +2,63 @@
 //  InlineAnnotateToolbarLayout.swift
 //  Rockshot
 //
-//  [INPUT]: 依赖 AnnotationToolType 的 drawableTools、primaryTools 与形状工具集合
-//  [OUTPUT]: 提供 InlineAnnotateToolbarLayout（截图并标注工具栏的独立布局模型）
+//  [INPUT]: 依赖 AnnotationToolType 的 drawableTools、primaryTools、AnnotateToolFamily 与 InlineAnnotateAction
+//  [OUTPUT]: 提供 InlineAnnotateToolbarLayout（截图并标注工具栏的独立布局模型）与 InlineAnnotateToolbarSlot
 //  [POS]: 截图并标注（InlineAreaAnnotate）横条的可定制布局模型，独立于主编辑器的
-//         AnnotateToolbarLayout。选择工具固定在首位，仅存 pinned 绘制工具顺序，overflow 由
-//         drawableTools 减去 pinned 推导，保证不会有工具同时缺席两边
+//         AnnotateToolbarLayout。选择工具固定在首位；工具与动作（录屏、长截图、OCR、翻译、钉图、美化）
+//         各存一份 pinned 顺序，overflow 由全集减去 pinned 推导，保证任何项都不会两边同时缺席
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
 import Foundation
 
-/// Ordered drawable tools pinned to the Capture Markup (`InlineAreaAnnotate`) toolbar.
-/// Selection stays anchored at the start; every unpinned drawable tool lives in the `...` menu.
+/// Ordered tools and actions pinned to the Capture Markup (`InlineAreaAnnotate`) toolbar.
+/// Selection stays anchored at the start; everything unpinned lives in the `...` menu.
 nonisolated struct InlineAnnotateToolbarLayout: Equatable {
   let pinned: [AnnotationToolType]
+  let pinnedActions: [InlineAnnotateAction]
 
   private static let drawableToolSet: Set<AnnotationToolType> = Set(AnnotationToolType.drawableTools)
   private static let shapeToolSet: Set<AnnotationToolType> = [
     .rectangle, .filledRectangle, .oval, .arrow, .line
   ]
 
-  /// Default layout: primary tools on the bar, advanced tools (stamp, measure, magnifier, watermark) in `...`.
-  static let `default` = InlineAnnotateToolbarLayout(validated: AnnotationToolType.primaryTools)
+  /// Primary tools on the bar, advanced tools in `...`; Pin and Beautify on the bar,
+  /// recording / scrolling / OCR / translate (each has a global shortcut) in `...`.
+  static let `default` = InlineAnnotateToolbarLayout(
+    validatedTools: AnnotationToolType.primaryTools,
+    actions: InlineAnnotateAction.defaultPinned
+  )
 
-  /// Drops unknown, non-drawable, and duplicate IDs; falls back to `.default` if empty.
-  init(rawIDs: [String]) {
+  /// Drops unknown, non-drawable, and duplicate IDs; empty tools fall back to the default tools.
+  /// `actionRawIDs == nil` (layouts saved before actions were customizable) means default actions.
+  init(rawIDs: [String], actionRawIDs: [String]? = nil) {
     var seen = Set<AnnotationToolType>()
-    let items = rawIDs
+    let tools = rawIDs
       .compactMap(AnnotationToolType.init(rawValue:))
       .filter { Self.drawableToolSet.contains($0) && seen.insert($0).inserted }
-    self = items.isEmpty ? .default : InlineAnnotateToolbarLayout(validated: items)
+    var seenActions = Set<InlineAnnotateAction>()
+    let actions = actionRawIDs.map {
+      $0.compactMap(InlineAnnotateAction.init(rawValue:)).filter { seenActions.insert($0).inserted }
+    } ?? InlineAnnotateAction.defaultPinned
+    self.init(validatedTools: tools.isEmpty ? AnnotationToolType.primaryTools : tools, actions: actions)
   }
 
-  init(pinned: [AnnotationToolType]) {
-    self.init(rawIDs: pinned.map(\.rawValue))
+  init(pinned: [AnnotationToolType], pinnedActions: [InlineAnnotateAction] = InlineAnnotateAction.defaultPinned) {
+    self.init(rawIDs: pinned.map(\.rawValue), actionRawIDs: pinnedActions.map(\.rawValue))
   }
 
-  private init(validated items: [AnnotationToolType]) {
-    pinned = items
+  private init(validatedTools: [AnnotationToolType], actions: [InlineAnnotateAction]) {
+    pinned = validatedTools
+    pinnedActions = actions
+  }
+
+  func withPinned(_ tools: [AnnotationToolType]) -> InlineAnnotateToolbarLayout {
+    InlineAnnotateToolbarLayout(pinned: tools, pinnedActions: pinnedActions)
+  }
+
+  func withPinnedActions(_ actions: [InlineAnnotateAction]) -> InlineAnnotateToolbarLayout {
+    InlineAnnotateToolbarLayout(pinned: pinned, pinnedActions: actions)
   }
 
   /// Unpinned drawable tools in canonical order.
@@ -48,7 +67,14 @@ nonisolated struct InlineAnnotateToolbarLayout: Equatable {
     return AnnotationToolType.drawableTools.filter { !pinnedSet.contains($0) }
   }
 
+  /// Unpinned actions in canonical order.
+  var overflowActions: [InlineAnnotateAction] {
+    let pinnedSet = Set(pinnedActions)
+    return InlineAnnotateAction.allCases.filter { !pinnedSet.contains($0) }
+  }
+
   var rawIDs: [String] { pinned.map(\.rawValue) }
+  var actionRawIDs: [String] { pinnedActions.map(\.rawValue) }
 
   /// Tool groups rendered on the inline toolbar: `[.selection]` first, then pinned drawable tools.
   /// Preserves the hairline divider between shape/line tools and other tools whenever the user
@@ -96,11 +122,22 @@ extension InlineAnnotateToolbarLayout {
   }
 }
 
-/// `@AppStorage` persistence as comma-separated `AnnotationToolType.rawValue` IDs.
+/// `@AppStorage` persistence: comma-separated tool IDs, then `actions:` and the action IDs.
+/// Strings saved before actions existed carry no `actions:` part and get the default actions.
 extension InlineAnnotateToolbarLayout: RawRepresentable {
+  private static let actionsMarker = "actions:"
+
   init?(rawValue: String) {
-    self.init(rawIDs: rawValue.split(separator: ",").map(String.init))
+    let parts = rawValue.components(separatedBy: "|")
+    let tools = parts[0].split(separator: ",").map(String.init)
+    let actionPart = parts.dropFirst().first { $0.hasPrefix(Self.actionsMarker) }
+    let actions = actionPart.map {
+      $0.dropFirst(Self.actionsMarker.count).split(separator: ",").map(String.init)
+    }
+    self.init(rawIDs: tools, actionRawIDs: actions)
   }
 
-  var rawValue: String { rawIDs.joined(separator: ",") }
+  var rawValue: String {
+    rawIDs.joined(separator: ",") + "|" + Self.actionsMarker + actionRawIDs.joined(separator: ",")
+  }
 }

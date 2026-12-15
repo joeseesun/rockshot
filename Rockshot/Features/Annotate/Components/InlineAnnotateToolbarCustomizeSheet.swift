@@ -60,6 +60,30 @@ struct InlineAnnotateToolbarCustomizeSheet: View {
       .listStyle(.bordered(alternatesRowBackgrounds: false))
       .frame(height: 396)
 
+      Text(AreaSelectionStyleOption.prefersChinese ? "操作（勾选即放到工具条，其余在「更多」里）" : "Actions (checked ones sit on the bar, the rest in More)")
+        .font(.callout)
+        .foregroundStyle(.secondary)
+
+      VStack(alignment: .leading, spacing: 6) {
+        ForEach(InlineAnnotateAction.allCases) { action in
+          Toggle(isOn: Binding(
+            get: { layout.pinnedActions.contains(action) },
+            set: { isOn in
+              var actions = layout.pinnedActions.filter { $0 != action }
+              if isOn { actions.append(action) }
+              layout = layout.withPinnedActions(actions)
+            }
+          )) {
+            HStack(spacing: 8) {
+              Image.glyph(action.icon)
+                .frame(width: 18, height: 18)
+              Text(action.title)
+            }
+          }
+          .toggleStyle(.checkbox)
+        }
+      }
+
       HStack {
         Button(L10n.AnnotateUI.restoreDefaultToolbar) {
           UserDefaults.standard.removeObject(forKey: PreferencesKeys.annotateInlineToolbarLayout)
@@ -140,7 +164,7 @@ struct InlineAnnotateToolbarCustomizeSheet: View {
         } else if pinned.count > 1 {
           pinned.removeAll { $0 == tool }
         }
-        layout = InlineAnnotateToolbarLayout(pinned: pinned)
+        layout = layout.withPinned(pinned)
       }
     )
   }
@@ -162,6 +186,6 @@ struct InlineAnnotateToolbarCustomizeSheet: View {
       return nil
     }
     guard !nextPinned.isEmpty else { return current }
-    return InlineAnnotateToolbarLayout(pinned: nextPinned)
+    return current.withPinned(nextPinned)
   }
 }
