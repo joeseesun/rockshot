@@ -105,6 +105,7 @@ screenshot_template = "Rockshot_{datetime}_{ms}"
 
 [capture.screenshot]
 format = "png"               # Windows: "png" | "jpeg" | "webp"
+lossy_quality = 0.95         # macOS: 0.70..1.00，控制 JPEG / WebP / HEIC / AVIF 有损压缩质量（WebP 为 1.0 时启用无损）
 area_selection_style = "instant"         # "instant"（默认松手即拍，⇧⌘7 走悬浮工具条） | "floating"（主区域截图也走选区悬浮工具条）
 show_cursor = false
 include_rockshot = false     # true 时允许截图中包含 Rockshot 自身窗口与悬浮 UI
@@ -172,6 +173,7 @@ fps = 30
 capture_system_audio = true
 capture_microphone = true
 show_cursor = true
+include_rockshot = false     # true 时允许录屏 / GIF 中包含 Rockshot 自身非录制控件窗口
 countdown_seconds = 3        # Windows 独有：开录前倒数，0 不倒数（macOS 存在偏好里）
 hide_desktop_icons = false   # Windows 独有：录制时隐藏桌面图标
 

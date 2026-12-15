@@ -538,6 +538,7 @@ final class RockshotConfigurationImporterTests: XCTestCase {
     show_menu_bar_icon = false
 
     [capture.screenshot]
+    lossy_quality = 0.98
     freeze_area = true
     delayed_capture_seconds = 5
     show_selection_area_overlay = false
@@ -546,7 +547,10 @@ final class RockshotConfigurationImporterTests: XCTestCase {
     include_window_shadow = false
 
     [recording]
-    video_editor_zoom_transition_duration = 0.55
+    video_editor_zoom_transition_duration = 0.85
+    video_editor_default_zoom_level = 1.45
+    video_editor_default_follow_speed = 0.60
+    video_editor_default_focus_margin = 0.55
 
     [annotate]
     combine_save_as_edit = false
@@ -572,6 +576,7 @@ final class RockshotConfigurationImporterTests: XCTestCase {
     XCTAssertEqual(defaults.object(forKey: PreferencesKeys.showMenuBarIcon) as? Bool, false)
     
     // capture.screenshot
+    XCTAssertEqual((defaults.object(forKey: PreferencesKeys.screenshotLossyQuality) as? Double) ?? 0, 0.98, accuracy: 0.0001)
     XCTAssertEqual(defaults.object(forKey: PreferencesKeys.screenshotFreezeArea) as? Bool, true)
     XCTAssertEqual(defaults.object(forKey: PreferencesKeys.screenshotDelayedCaptureSeconds) as? Int, 5)
     XCTAssertEqual(defaults.object(forKey: PreferencesKeys.screenshotShowSelectionAreaOverlay) as? Bool, false)
@@ -580,7 +585,10 @@ final class RockshotConfigurationImporterTests: XCTestCase {
     XCTAssertEqual(defaults.object(forKey: PreferencesKeys.captureIncludeWindowShadow) as? Bool, false)
     
     // recording
-    XCTAssertEqual(defaults.object(forKey: PreferencesKeys.videoEditorZoomTransitionDuration) as? Double, 0.55)
+    XCTAssertEqual((defaults.object(forKey: PreferencesKeys.videoEditorZoomTransitionDuration) as? Double) ?? 0, 0.85, accuracy: 0.0001)
+    XCTAssertEqual((defaults.object(forKey: PreferencesKeys.videoEditorDefaultZoomLevel) as? Double) ?? 0, 1.45, accuracy: 0.0001)
+    XCTAssertEqual((defaults.object(forKey: PreferencesKeys.videoEditorDefaultFollowSpeed) as? Double) ?? 0, 0.60, accuracy: 0.0001)
+    XCTAssertEqual((defaults.object(forKey: PreferencesKeys.videoEditorDefaultFocusMargin) as? Double) ?? 0, 0.55, accuracy: 0.0001)
 
     // annotate
     XCTAssertEqual(defaults.object(forKey: PreferencesKeys.annotateCombineSaveAsEdit) as? Bool, false)

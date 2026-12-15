@@ -2,8 +2,12 @@
 //  RockshotConfigurationExporter.swift
 //  Rockshot
 //
-//  Builds deterministic TOML from current app configuration.
-//
+/**
+ * [INPUT]: Depends on SimpleTOMLWriter, PreferencesKeys, ImageEncoderSupport, VideoEditorAutoPreparationPreferences, and feature configuration stores.
+ * [OUTPUT]: Exports RockshotConfigurationExporter.exportTOML(defaults:) for deterministic config.toml serialization.
+ * [POS]: Outbound TOML serializer in Services/Configuration, paired with RockshotConfigurationImporter and RockshotConfigurationDefaultDocument.
+ * [PROTOCOL]: Update this header on change, then check CLAUDE.md
+ */
 
 import AppKit
 import Foundation
@@ -83,6 +87,7 @@ enum RockshotConfigurationExporter {
 
     writer.section("capture.screenshot")
     writer.value("format", defaults.string(forKey: PreferencesKeys.screenshotFormat) ?? ImageFormatOption.png.rawValue)
+    writer.value("lossy_quality", Double(ImageEncoderSupport.configuredLossyQuality(defaults: defaults)))
     writer.value("area_selection_style", AreaSelectionStyleOption.current(defaults: defaults).rawValue)
     writer.value("clipboard_content", ClipboardImageContentOption.current(defaults: defaults).rawValue)
     writer.value("include_rockshot", defaults.boolValue(PreferencesKeys.screenshotIncludeOwnApp, default: false))
@@ -148,9 +153,15 @@ enum RockshotConfigurationExporter {
     writer.value("dim_non_selected_area", RecordingToolbarPreferences.dimNonSelectedArea(defaults: defaults))
     writer.value("highlight_clicks", RecordingToolbarPreferences.highlightClicks(defaults: defaults))
     writer.value("show_keystrokes", RecordingToolbarPreferences.showKeystrokes(defaults: defaults))
-    writer.value("video_editor_zoom_transition_duration", defaults.doubleValue(PreferencesKeys.videoEditorZoomTransitionDuration, default: 0.4))
+    writer.value(
+      "video_editor_zoom_transition_duration",
+      defaults.doubleValue(PreferencesKeys.videoEditorZoomTransitionDuration, default: ZoomCalculator.defaultTransitionDuration)
+    )
     writer.value("video_editor_auto_zoom", VideoEditorAutoPreparationPreferences.isAutoZoomEnabled(defaults: defaults))
     writer.value("video_editor_auto_zoom_style", VideoEditorAutoPreparationPreferences.autoZoomStyle(defaults: defaults).rawValue)
+    writer.value("video_editor_default_zoom_level", Double(VideoEditorAutoPreparationPreferences.defaultZoomLevel(defaults: defaults)))
+    writer.value("video_editor_default_follow_speed", VideoEditorAutoPreparationPreferences.defaultFollowSpeed(defaults: defaults))
+    writer.value("video_editor_default_focus_margin", Double(VideoEditorAutoPreparationPreferences.defaultFocusMargin(defaults: defaults)))
     writer.value("video_editor_auto_captions", VideoEditorAutoPreparationPreferences.isAutoCaptionsEnabled(defaults: defaults))
     writer.value(
       "video_editor_caption_recognizer",

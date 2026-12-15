@@ -974,10 +974,10 @@ struct CaptureSettingsView: View {
                       ? (AreaSelectionStyleOption.prefersChinese ? "✓ 已恢复推荐默认" : "✓ Defaults Restored")
                       : (AreaSelectionStyleOption.prefersChinese ? "恢复推荐缩放参数" : "Reset Recommended Zoom Defaults")
                   )
-                  .font(.system(size: 11, weight: .medium))
-                  .foregroundColor(didResetAutoZoomDefaults ? .accentColor : .secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(didResetAutoZoomDefaults)
               }
             }
 
@@ -1274,6 +1274,9 @@ struct CaptureSettingsView: View {
       .onAppear {
         if let pane = PreferencesNavigationState.shared.revealRequest?.pane.flatMap(CaptureSettingsPane.init(rawValue:)) {
           selectedPane = pane
+        }
+        if UserDefaults.standard.object(forKey: PreferencesKeys.videoEditorDefaultZoomLevel) == nil {
+          videoEditorDefaultZoomLevel = Double(VideoEditorAutoPreparationPreferences.defaultZoomLevel())
         }
       }
       .onReceive(PreferencesNavigationState.shared.$revealRequest) { request in

@@ -2,8 +2,12 @@
 //  RockshotConfigurationImporter.swift
 //  Rockshot
 //
-//  Applies validated TOML config to Rockshot stores.
-//
+/**
+ * [INPUT]: Depends on RockshotConfigurationReader, PreferencesKeys, ImageEncoderSupport, ZoomCalculator, AutoFocusSettings, and feature configuration stores.
+ * [OUTPUT]: Exports RockshotConfigurationImporter.importTOML(...) for validated config.toml application into UserDefaults and stores.
+ * [POS]: Inbound TOML validator and applier in Services/Configuration, paired with RockshotConfigurationExporter.
+ * [PROTOCOL]: Update this header on change, then check CLAUDE.md
+ */
 
 import AppKit
 import Foundation
@@ -235,6 +239,13 @@ enum RockshotConfigurationImporter {
         reader.warning("capture.screenshot.format \(format) can't be encoded on this macOS; screenshots save as PNG")
       }
       mutations.append { defaults.set(format, forKey: PreferencesKeys.screenshotFormat) }
+    }
+    collectDouble(
+      &reader, "capture", "screenshot", "lossy_quality",
+      range: ImageEncoderSupport.lossyQualityRange,
+      mutations: &mutations
+    ) {
+      defaults.set($0, forKey: PreferencesKeys.screenshotLossyQuality)
     }
     collectEnumString(
       &reader, "capture", "screenshot", "clipboard_content",
@@ -475,7 +486,11 @@ enum RockshotConfigurationImporter {
       defaults.set($0, forKey: PreferencesKeys.annotationShortcutHoldDuration)
       RecordingAnnotationShortcutConfig.shared.holdDuration = $0
     }
-    collectDouble(&reader, "recording", "video_editor_zoom_transition_duration", range: 0.15...0.75, mutations: &mutations) {
+    collectDouble(
+      &reader, "recording", "video_editor_zoom_transition_duration",
+      range: ZoomCalculator.transitionDurationRange,
+      mutations: &mutations
+    ) {
       defaults.set($0, forKey: PreferencesKeys.videoEditorZoomTransitionDuration)
     }
     collectBool(&reader, "recording", "video_editor_auto_zoom", mutations: &mutations) {
@@ -483,6 +498,27 @@ enum RockshotConfigurationImporter {
     }
     collectEnumString(&reader, "recording", "video_editor_auto_zoom_style", allowed: SmartAutoZoomStyle.allCases.map(\.rawValue), mutations: &mutations) {
       defaults.set($0, forKey: PreferencesKeys.videoEditorAutoZoomStyle)
+    }
+    collectDouble(
+      &reader, "recording", "video_editor_default_zoom_level",
+      range: VideoEditorAutoPreparationPreferences.defaultZoomLevelRange.lowerBound ... Double(ZoomSegment.maxZoomLevel),
+      mutations: &mutations
+    ) {
+      VideoEditorAutoPreparationPreferences.setDefaultZoomLevel(CGFloat($0), defaults: defaults)
+    }
+    collectDouble(
+      &reader, "recording", "video_editor_default_follow_speed",
+      range: AutoFocusSettings.followSpeedRange,
+      mutations: &mutations
+    ) {
+      VideoEditorAutoPreparationPreferences.setDefaultFollowSpeed($0, defaults: defaults)
+    }
+    collectDouble(
+      &reader, "recording", "video_editor_default_focus_margin",
+      range: Double(AutoFocusSettings.focusMarginRange.lowerBound) ... Double(AutoFocusSettings.focusMarginRange.upperBound),
+      mutations: &mutations
+    ) {
+      VideoEditorAutoPreparationPreferences.setDefaultFocusMargin(CGFloat($0), defaults: defaults)
     }
     collectBool(&reader, "recording", "video_editor_auto_captions", mutations: &mutations) {
       defaults.set($0, forKey: PreferencesKeys.videoEditorAutoCaptionsEnabled)
