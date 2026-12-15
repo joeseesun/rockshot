@@ -111,6 +111,7 @@ extension RecordingCoordinator {
       guard let saveDirectory = self.resolveSaveDirectoryForOperation() else {
         DiagnosticLogger.shared.log(.warning, .recording, "Recording restart blocked: no save directory access")
         self.showNonBlockingToast(L10n.Recording.saveLocationAccessRequiredMessage, style: .warning)
+        self.cancel()
         return
       }
 
@@ -232,7 +233,12 @@ extension RecordingCoordinator {
         guard isCurrentRecordingStart(generation, window: window) else { return }
         DiagnosticLogger.shared.logError(.recording, error, "Recording setup failed")
         finishRecordingStartAttempt()
-        if case .alreadyActive = error { return }
+        if case .alreadyActive = error {
+          if recorder.state == .idle {
+            cancel()
+          }
+          return
+        }
         handleRecordingSetupFailure(error)
       } catch {
         guard isCurrentRecordingStart(generation, window: window) else { return }

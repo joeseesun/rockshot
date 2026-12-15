@@ -109,6 +109,11 @@ final class InlineAreaAnnotateCoordinator {
       return
     }
     let currentDisplayIDs = Set(NSScreen.screens.compactMap(\.displayID))
+    if activeWindows.contains(where: { !currentDisplayIDs.contains($0.displayID) }) {
+      cancelActiveSession()
+      trimIdleWindowPool()
+      return
+    }
     for displayID in Set(windowPool.keys).subtracting(currentDisplayIDs) {
       guard let panel = windowPool[displayID],
             !activeWindows.contains(where: { $0 === panel }) else { continue }
@@ -306,6 +311,7 @@ final class InlineAreaAnnotatePanel: NSPanel {
     isFloatingPanel = true
     isOpaque = false
     backgroundColor = .clear
+    CaptureChromeWindowRegistry.configure(self, role: .captureOverlay)
     level = .screenSaver
     ignoresMouseEvents = false
     acceptsMouseMovedEvents = true

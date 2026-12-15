@@ -376,6 +376,44 @@ final class InlineAreaAnnotateSessionTests: XCTestCase {
     XCTAssertTrue(InlineAreaAnnotateSession.matchesMoveModifierKey(spaceUp))
   }
 
+  func testGlobalEscapeCancelsEvenWhenOrphanedTextResponderRemainsAfterFocusLoss() throws {
+    let escapeKey = try makeKeyEvent(keyCode: 53, characters: "\u{1b}", flags: [])
+
+    // Local Escape while key window is editing text passes through to NSTextView.
+    XCTAssertEqual(
+      InlineAreaAnnotateSession.keyAction(
+        for: escapeKey,
+        source: .local,
+        phase: .annotating,
+        hasTextResponder: true,
+        hasKeyWindow: true
+      ),
+      .passThrough
+    )
+
+    // Global Escape (another app stole focus) or non-key panel must cancel the .screenSaver overlay.
+    XCTAssertEqual(
+      InlineAreaAnnotateSession.keyAction(
+        for: escapeKey,
+        source: .global,
+        phase: .annotating,
+        hasTextResponder: true,
+        hasKeyWindow: true
+      ),
+      .cancel
+    )
+    XCTAssertEqual(
+      InlineAreaAnnotateSession.keyAction(
+        for: escapeKey,
+        source: .local,
+        phase: .annotating,
+        hasTextResponder: true,
+        hasKeyWindow: false
+      ),
+      .cancel
+    )
+  }
+
   private func makeKeyEvent(
     type: NSEvent.EventType = .keyDown,
     keyCode: UInt16,

@@ -36,62 +36,116 @@ nonisolated struct ScrollingCaptureTravelBudget {
   }
 }
 
-@MainActor
-final class ScrollingCaptureSpeedGuard {
+private nonisolated final class ScrollingCaptureSpeedGuardWorker: @unchecked Sendable {
+  private let lock = NSLock()
   private var port: CFMachPort?
   private var source: CFRunLoopSource?
+  private var workerRunLoop: CFRunLoop?
+  private var workerThread: Thread?
   private var region = CGRect.zero
   private var budget = ScrollingCaptureTravelBudget()
-  var isAutomatic = false
+  private var isAutomatic = false
 
-  func start(region: CGRect) {
+  func start(region: CGRect, isAutomatic: Bool) {
     stop()
-    // This enhancement never prompts for access. Without it the frame
-    // history and overlap recovery still operate normally.
-    guard AXIsProcessTrusted(), region.height >= 48 else { return }
-    self.region = region
-    guard let tap = CGEvent.tapCreate(
-      tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .defaultTap,
-      eventsOfInterest: CGEventMask(1) << CGEventType.scrollWheel.rawValue,
-      callback: Self.callback, userInfo: Unmanaged.passUnretained(self).toOpaque()
-    ) else { return }
-    guard let source = CFMachPortCreateRunLoopSource(nil, tap, 0) else {
-      CFMachPortInvalidate(tap)
-      return
+    lock.withLock {
+      self.region = region
+      self.budget = ScrollingCaptureTravelBudget()
+      self.isAutomatic = isAutomatic
     }
-    port = tap
-    self.source = source
-    CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-    CGEvent.tapEnable(tap: tap, enable: true)
+
+    let ready = DispatchSemaphore(value: 0)
+    let thread = Thread { [weak self] in
+      guard let self else {
+        ready.signal()
+        return
+      }
+      let rl = CFRunLoopGetCurrent()
+      guard let tap = CGEvent.tapCreate(
+        tap: .cgSessionEventTap,
+        place: .tailAppendEventTap,
+        options: .defaultTap,
+        eventsOfInterest: CGEventMask(1) << CGEventType.scrollWheel.rawValue,
+        callback: Self.callback,
+        userInfo: Unmanaged.passUnretained(self).toOpaque()
+      ),
+      let src = CFMachPortCreateRunLoopSource(nil, tap, 0) else {
+        ready.signal()
+        return
+      }
+      self.lock.withLock {
+        self.port = tap
+        self.source = src
+        self.workerRunLoop = rl
+      }
+      CFRunLoopAddSource(rl, src, .commonModes)
+      CGEvent.tapEnable(tap: tap, enable: true)
+      ready.signal()
+      CFRunLoopRun()
+    }
+    thread.name = "ai.qiaomu.rockshot.scroll-speed-guard"
+    thread.qualityOfService = .userInteractive
+    workerThread = thread
+    thread.start()
+    _ = ready.wait(timeout: .now() + 0.1)
   }
 
   func stop() {
-    if let port { CGEvent.tapEnable(tap: port, enable: false) }
-    if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
-    if let port { CFMachPortInvalidate(port) }
-    port = nil
-    source = nil
-    budget = ScrollingCaptureTravelBudget()
-    isAutomatic = false
+    let (tap, src, rl) = lock.withLock { () -> (CFMachPort?, CFRunLoopSource?, CFRunLoop?) in
+      let current = (port, source, workerRunLoop)
+      port = nil
+      source = nil
+      workerRunLoop = nil
+      budget = ScrollingCaptureTravelBudget()
+      isAutomatic = false
+      return current
+    }
+    if let tap {
+      CGEvent.tapEnable(tap: tap, enable: false)
+    }
+    if let src, let rl {
+      CFRunLoopRemoveSource(rl, src, .commonModes)
+      CFRunLoopSourceInvalidate(src)
+    }
+    if let tap {
+      CFMachPortInvalidate(tap)
+    }
+    if let rl {
+      CFRunLoopStop(rl)
+    }
+    workerThread?.cancel()
+    workerThread = nil
+  }
+
+  func setAutomatic(_ automatic: Bool) {
+    lock.withLock {
+      isAutomatic = automatic
+    }
   }
 
   func observedFrame(at time: TimeInterval) {
-    budget.observedFrame(at: time)
+    lock.withLock {
+      budget.observedFrame(at: time)
+    }
   }
 
-  // Installed on the main run loop. The coordinator owns this object for the
-  // whole session and invalidates its port on Done, Cancel and replacement.
   private static let callback: CGEventTapCallBack = { _, type, event, context in
-    guard type == .scrollWheel, let context else { return Unmanaged.passUnretained(event) }
-    let owner = Unmanaged<ScrollingCaptureSpeedGuard>.fromOpaque(context).takeUnretainedValue()
+    guard let context else { return Unmanaged.passUnretained(event) }
+    let owner = Unmanaged<ScrollingCaptureSpeedGuardWorker>.fromOpaque(context).takeUnretainedValue()
+    if type == .tapDisabledByTimeout {
+      // Never re-enable on timeout (#690): leave disabled so system scroll never stalls.
+      return Unmanaged.passUnretained(event)
+    }
+    guard type == .scrollWheel else { return Unmanaged.passUnretained(event) }
     return owner.limit(event)
   }
 
   private func limit(_ event: CGEvent) -> Unmanaged<CGEvent>? {
     let pass = Unmanaged.passUnretained(event)
-    guard !isAutomatic, region.contains(event.location),
-          event.flags.intersection([.maskCommand, .maskControl, .maskShift, .maskAlternate]).isEmpty
-    else { return pass }
+    guard event.flags.intersection([.maskCommand, .maskControl, .maskShift, .maskAlternate]).isEmpty else {
+      return pass
+    }
+    let location = event.location
     let precise = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
     let points = event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)
     let lines = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
@@ -99,10 +153,13 @@ final class ScrollingCaptureSpeedGuard {
     let x = precise ? Double(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2))
       : Double(event.getIntegerValueField(.scrollWheelEventDeltaAxis2)) * 18
     guard y != 0, abs(y) > abs(x) else { return pass }
-    let allowed = budget.allowed(y, viewport: region.height, now: ProcessInfo.processInfo.systemUptime)
-    guard abs(allowed) < abs(y) else { return pass }
-    // Preserve gesture phase, device identity, natural direction and momentum
-    // metadata. Zero-distance phase transitions must still reach the client.
+
+    let now = ProcessInfo.processInfo.systemUptime
+    let allowed: Double? = lock.withLock {
+      guard !isAutomatic, region.contains(location) else { return nil }
+      return budget.allowed(y, viewport: region.height, now: now)
+    }
+    guard let allowed, abs(allowed) < abs(y) else { return pass }
     let ratio = allowed / y
     let scaledLines = Int64(Double(lines) * ratio)
     let fixed = event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1)
@@ -110,5 +167,35 @@ final class ScrollingCaptureSpeedGuard {
     event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: fixed * ratio)
     event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(Double(points) * ratio))
     return pass
+  }
+}
+
+@MainActor
+final class ScrollingCaptureSpeedGuard {
+  private var worker: ScrollingCaptureSpeedGuardWorker?
+  var isAutomatic = false {
+    didSet {
+      worker?.setAutomatic(isAutomatic)
+    }
+  }
+
+  func start(region: CGRect) {
+    stop()
+    // This enhancement never prompts for access. Without it the frame
+    // history and overlap recovery still operate normally.
+    guard AXIsProcessTrusted(), region.height >= 48 else { return }
+    let newWorker = ScrollingCaptureSpeedGuardWorker()
+    worker = newWorker
+    newWorker.start(region: region, isAutomatic: isAutomatic)
+  }
+
+  func stop() {
+    worker?.stop()
+    worker = nil
+    isAutomatic = false
+  }
+
+  func observedFrame(at time: TimeInterval) {
+    worker?.observedFrame(at: time)
   }
 }

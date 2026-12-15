@@ -25,7 +25,7 @@ struct KeystrokeMonitorServiceTests {
   func headSessionTapObservesShortcutWithoutConsumingIt() throws {
     #expect(KeystrokeMonitorService.tapLocation == .cgSessionEventTap)
     #expect(KeystrokeMonitorService.tapPlacement == .headInsertEventTap)
-    #expect(KeystrokeMonitorService.tapOptions == .defaultTap)
+    #expect(KeystrokeMonitorService.tapOptions == .listenOnly)
     #expect(KeystrokeMonitorService.eventMask & (CGEventMask(1) << CGEventType.flagsChanged.rawValue) != 0)
 
     let service = KeystrokeMonitorService()

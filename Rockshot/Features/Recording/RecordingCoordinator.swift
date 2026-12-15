@@ -164,7 +164,11 @@ final class RecordingCoordinator: ObservableObject {
       stopRecording()
     case .preparing:
       cancel()
-    case .idle, .stopping:
+    case .idle:
+      if isActive {
+        cancel()
+      }
+    case .stopping:
       break
     }
   }

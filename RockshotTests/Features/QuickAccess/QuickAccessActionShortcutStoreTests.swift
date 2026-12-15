@@ -194,6 +194,25 @@ final class QuickAccessActionShortcutStoreTests: XCTestCase {
     XCTAssertTrue(QuickAccessActionShortcutStore.hasRequiredModifier(control))
   }
 
+  @MainActor
+  func testTapDisabledByTimeout_neverReEnablesActiveTapSynchronously() throws {
+    let store = makeStore()
+    let registry = QuickAccessHoverShortcutRegistry(store: store)
+    let cgEvent = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 8, keyDown: true))
+    var reEnableCalls = 0
+
+    let forwarded = registry.handleTapEvent(
+      type: .tapDisabledByTimeout,
+      event: cgEvent,
+      setTapEnabled: { _, enabled in
+        if enabled { reEnableCalls += 1 }
+      }
+    )
+
+    XCTAssertEqual(reEnableCalls, 0)
+    XCTAssertTrue(forwarded?.takeUnretainedValue() === cgEvent)
+  }
+
   private func makeKeyEvent(
     for shortcut: ShortcutConfig,
     adding extraModifiers: NSEvent.ModifierFlags = [],

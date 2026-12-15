@@ -14,7 +14,7 @@ final class KeystrokeMonitorService {
 
   static let tapLocation: CGEventTapLocation = .cgSessionEventTap
   static let tapPlacement: CGEventTapPlacement = .headInsertEventTap
-  static let tapOptions: CGEventTapOptions = .defaultTap
+  static let tapOptions: CGEventTapOptions = .listenOnly
   static let eventMask = (CGEventMask(1) << CGEventType.keyDown.rawValue)
     | (CGEventMask(1) << CGEventType.flagsChanged.rawValue)
 

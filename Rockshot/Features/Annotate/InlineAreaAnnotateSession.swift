@@ -127,6 +127,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
   private var localKeyMonitor: Any?
   private var globalKeyMonitor: Any?
   private var selectionLocalMonitor: Any?
+  private var selectionGlobalMonitor: Any?
   private var magnifierScrollMonitor: Any?
   private let wheelStepper = AnnotateWheelStepper()
   private var magnifierHostViewBoxes: [CGDirectDisplayID: InlineAreaMagnifierHostViewBox] = [:]
@@ -606,8 +607,8 @@ final class InlineAreaAnnotateSession: ObservableObject {
       for: event,
       source: source,
       phase: phase,
-      hasTextResponder: windows.allObjects.contains { $0.firstResponder is NSTextView },
-      hasKeyWindow: windows.allObjects.contains { $0.isKeyWindow }
+      hasTextResponder: NSApp.isActive && windows.allObjects.contains { $0.isKeyWindow && ($0.firstResponder is NSTextView) },
+      hasKeyWindow: NSApp.isActive && windows.allObjects.contains { $0.isKeyWindow }
     )
 
     if phase != .annotating {
@@ -737,7 +738,11 @@ final class InlineAreaAnnotateSession: ObservableObject {
   /// Settings opens behind a `.screenSaver` overlay. Step down to a normal window so it
   /// can come forward; the overlay returns to its level when it is clicked again.
   private func yieldToSettingsWindow() {
-    guard !didComplete, phase == .annotating else { return }
+    guard !didComplete else { return }
+    if phase == .selecting {
+      cancel()
+      return
+    }
     for window in windows.allObjects {
       window.level = .normal
     }
@@ -1360,12 +1365,33 @@ final class InlineAreaAnnotateSession: ObservableObject {
         return event
       }
     }
+    selectionGlobalMonitor = NSEvent.addGlobalMonitorForEvents(
+      matching: [.leftMouseDragged, .leftMouseUp]
+    ) { [weak self] event in
+      let eventType = event.type
+      let point = NSEvent.mouseLocation
+      MainActor.assumeIsolated {
+        guard let self, self.phase == .selecting, self.selectionStartPoint != nil else { return }
+        switch eventType {
+        case .leftMouseDragged:
+          self.updateSelection(to: self.localDesktopPoint(for: point))
+        case .leftMouseUp:
+          self.endSelection(at: self.localDesktopPoint(for: point))
+        default:
+          break
+        }
+      }
+    }
   }
 
   private func removeSelectionMonitor() {
     if let selectionLocalMonitor {
       NSEvent.removeMonitor(selectionLocalMonitor)
       self.selectionLocalMonitor = nil
+    }
+    if let selectionGlobalMonitor {
+      NSEvent.removeMonitor(selectionGlobalMonitor)
+      self.selectionGlobalMonitor = nil
     }
   }
 
@@ -1479,11 +1505,13 @@ final class InlineAreaAnnotateSession: ObservableObject {
       return .finish
     }
 
-    if !hasTextResponder, matchesCommandPinShortcut(event) {
+    let activeLocalTextResponder = hasTextResponder && hasKeyWindow && source == .local
+
+    if !activeLocalTextResponder, matchesCommandPinShortcut(event) {
       return .finishAndPin
     }
 
-    if hasTextResponder {
+    if activeLocalTextResponder {
       return matchesMoveModifierKey(event) ? .resetMoveModifierAndPassThrough : .passThrough
     }
 

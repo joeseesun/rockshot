@@ -117,6 +117,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
   /// The running OCR capture's slow notice, so a repeated shortcut reports the same state.
   private var ocrSlowNotice: OCRSlowRunNotice?
   private var activeAreaSelectionSessionID: UUID?
+  private var activeSelectionShortcutAction: ShortcutAction?
   private var lazyAreaSnapshotTasks: [CGDirectDisplayID: Task<Void, Never>] = [:]
   private var lazyAreaSnapshotFailedDisplayIDs = Set<CGDirectDisplayID>()
   private var cancellables = Set<AnyCancellable>()
@@ -458,12 +459,30 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     if action != .measureScreen, ScreenRulerController.shared.isActive {
       ScreenRulerController.shared.cancel()
     }
+    if SmartElementCaptureController.shared.isActive {
+      SmartElementCaptureController.shared.cancel()
+      if action == .captureSmartElement {
+        return
+      }
+    }
+    if action != .pickColor, ColorPickerController.shared.isActive {
+      ColorPickerController.shared.cancel()
+    }
     if InlineAreaAnnotateCoordinator.shared.isActive {
       InlineAreaAnnotateCoordinator.shared.cancelActiveSession()
       if action == .captureAreaAnnotate {
         return
       }
     }
+    if AreaSelectionController.shared.isPresenting {
+      let previousAction = activeSelectionShortcutAction
+      activeSelectionShortcutAction = nil
+      AreaSelectionController.shared.cancelSelection()
+      if previousAction == action {
+        return
+      }
+    }
+    activeSelectionShortcutAction = Self.presentsAreaSelectionOverlay(action) ? action : nil
     switch action {
     case .captureFullscreen:
       captureFullscreen()
@@ -531,6 +550,17 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
       measureScreen()
     case .runAutomation(let id):
       runAutomation(id: id)
+    }
+  }
+
+  private static func presentsAreaSelectionOverlay(_ action: ShortcutAction) -> Bool {
+    switch action {
+    case .captureArea, .captureDelayed, .capturePin, .captureApplication,
+         .captureScrolling, .captureOCR, .captureTranslate, .captureObjectCutout,
+         .recordVideo, .recordApplication:
+      return true
+    default:
+      return false
     }
   }
 
@@ -2557,12 +2587,14 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     }
   }
 
-  private func cancelLazyAreaSnapshotTasks(clearFailures: Bool = true) {
+  private func cancelLazyAreaSnapshotTasks(clearFailures: Bool = true, keepSessionActive: Bool = false) {
     for task in lazyAreaSnapshotTasks.values {
       task.cancel()
     }
     lazyAreaSnapshotTasks.removeAll()
-    activeAreaSelectionSessionID = nil
+    if !keepSessionActive {
+      activeAreaSelectionSessionID = nil
+    }
     if clearFailures {
       lazyAreaSnapshotFailedDisplayIDs.removeAll()
     }
@@ -3107,7 +3139,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
   ) {
     guard activeAreaSelectionSessionID == sessionID else { return }
     if !wantsFrozen {
-      cancelLazyAreaSnapshotTasks()
+      cancelLazyAreaSnapshotTasks(keepSessionActive: true)
       sessionState.frozenSession?.invalidate()
       sessionState.frozenSession = nil
       AreaSelectionController.shared.setFrozenMode(false, backdrops: [:])

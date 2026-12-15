@@ -884,24 +884,21 @@ final class AreaSelectionController: NSObject {
       installPendingClickMonitor()
     }
 
-    if keyboardOwnerDisplayID == nil || isLivePassthroughInputActive {
-      // Set up session key monitoring when the overlay cannot own keyboard input directly —
-      // and in passthrough sessions as a fallback: the tap is the primary Esc path and
-      // consumes the event, so these monitors only ever fire if the tap is starved
-      // (Secure Event Input) or disabled.
-      localEscapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-        if self?.handleSessionKeyEvent(event) == true {
-          return nil
-        }
-        return event
+    // Always install both local and global session key monitors so Escape/Space/F/Return
+    // work deterministically even if a .nonactivatingPanel loses or never acquires key status
+    // (Secure Event Input, focus steal, or secondary-display hover in frozen sessions).
+    removeEscapeMonitors()
+    localEscapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+      if self?.handleSessionKeyEvent(event) == true {
+        return nil
       }
+      return event
+    }
 
-      // Global monitor for when app may not be fully active.
-      globalEscapeMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-        guard self?.isSessionKeyEvent(event) == true else { return }
-        DispatchQueue.main.async {
-          _ = self?.handleSessionKeyEvent(event)
-        }
+    globalEscapeMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+      guard self?.isSessionKeyEvent(event) == true else { return }
+      DispatchQueue.main.async {
+        _ = self?.handleSessionKeyEvent(event)
       }
     }
 
@@ -1396,6 +1393,8 @@ final class AreaSelectionController: NSObject {
     deferredBackdropDisplayIDs.removeAll()
 
     if frozen {
+      stopLivePassthroughInput()
+      stopPointerTracking()
       selectionBackdrops = backdrops
       for (displayID, window) in windowPool {
         if let backdrop = backdrops[displayID] {
@@ -1418,6 +1417,9 @@ final class AreaSelectionController: NSObject {
         window.overlayView.resetMagnifierZoomForNewSession()
         window.overlayView.setSelectionEnabled(selectionEnabled(for: displayID))
         window.overlayView.refreshCursor()
+      }
+      if !isLivePassthroughInputActive {
+        startPointerTrackingIfNeeded()
       }
       seedInvisibleBackdropsForMagnifierIfNeeded()
     }
@@ -1765,6 +1767,7 @@ final class AreaSelectionController: NSObject {
         "target": targetKind,
       ]
     )
+    stopLivePassthroughInput()
     removeManualSelectionMonitor()
     removeEscapeMonitors()
     cancelWindowSelectionTask()
@@ -1843,6 +1846,7 @@ final class AreaSelectionController: NSObject {
     pinToScreenRequestedForSession = false
     QuickAccessManager.shared.resumeAfterCapture()
     DiagnosticLogger.shared.log(.info, .capture, "Area selection cancelled", context: ["mode": "\(selectionMode)"])
+    stopLivePassthroughInput()
     clearManualSelectionTracking(render: false)
     removeEscapeMonitors()
     cancelWindowSelectionTask()
@@ -1888,9 +1892,10 @@ final class AreaSelectionController: NSObject {
       DiagnosticLogger.shared.log(
         .warning,
         .capture,
-        "Display selection ignored: no display under the release point",
+        "Display selection cancelled: no display under the release point",
         context: ["screenPoint": "\(screenPoint)"]
       )
+      cancelSelection()
       return
     }
     completeSelection(target: .display(resolved.id, frame: resolved.frame), from: window)
@@ -2547,6 +2552,7 @@ final class AreaSelectionController: NSObject {
       ?? window(containing: rect.origin)
     guard let sourceWindow else {
       clearManualSelectionTracking(render: true)
+      cancelSelection()
       return
     }
 
@@ -2836,7 +2842,9 @@ extension AreaSelectionController: AreaSelectionWindowDelegate {
   }
 
   func areaSelectionWindow(_ window: AreaSelectionWindow, didReceiveKeyEvent event: NSEvent) -> Bool {
-    guard window.displayID == keyboardOwnerDisplayID else { return false }
+    guard keyboardOwnerDisplayID == nil || window.displayID == keyboardOwnerDisplayID || window.isKeyWindow else {
+      return false
+    }
     if window.overlayView.toggleMagnifierColorFormatIfActive(for: event) {
       return true
     }

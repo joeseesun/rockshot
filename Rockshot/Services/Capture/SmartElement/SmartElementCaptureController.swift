@@ -24,7 +24,7 @@ final class SmartElementCaptureController: NSObject {
   private var localKeyMonitor: Any?
   private var globalKeyMonitor: Any?
   private var previouslyActiveApplication: NSRunningApplication?
-  private var isActive = false
+  private(set) var isActive = false
   private var isCommitting = false
 
   init(

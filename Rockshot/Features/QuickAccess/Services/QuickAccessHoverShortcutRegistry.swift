@@ -206,6 +206,22 @@ final class QuickAccessHoverShortcutRegistry {
     }
   }
 
+  private func fallbackToPassiveMonitorsAfterTapTimeout() {
+    if let runLoopSource {
+      CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+      CFRunLoopSourceInvalidate(runLoopSource)
+    }
+    if let eventTap {
+      CGEvent.tapEnable(tap: eventTap, enable: false)
+      CFMachPortInvalidate(eventTap)
+    }
+    runLoopSource = nil
+    eventTap = nil
+    guard isHoverActive, globalKeyMonitor == nil, localKeyMonitor == nil else { return }
+    installMonitorFallback()
+    isRegistered = true
+  }
+
   private static let tapCallback: CGEventTapCallBack = { _, type, event, userInfo in
     guard let userInfo else { return Unmanaged.passUnretained(event) }
     let registry = Unmanaged<QuickAccessHoverShortcutRegistry>
@@ -218,10 +234,26 @@ final class QuickAccessHoverShortcutRegistry {
 
   /// Routes an event from the session tap. Returning the original event keeps
   /// every unregistered combination flowing to the focused application.
-  private func handleTapEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+  func handleTapEvent(type: CGEventType, event: CGEvent, setTapEnabled: ((CFMachPort, Bool) -> Void)? = nil) -> Unmanaged<CGEvent>? {
+    if type == .tapDisabledByTimeout {
+      // Never re-enable an active .defaultTap when WindowServer timed out waiting on the main
+      // run loop (#690): doing so immediately re-locks system-wide typing onto the stalled
+      // thread. Leave the tap disabled so keys flow normally, then switch to passive monitors.
+      DispatchQueue.main.async { [weak self] in
+        MainActor.assumeIsolated {
+          self?.fallbackToPassiveMonitorsAfterTapTimeout()
+        }
+      }
+      return Unmanaged.passUnretained(event)
+    }
+
+    if type == .tapDisabledByUserInput {
       if let eventTap {
-        CGEvent.tapEnable(tap: eventTap, enable: true)
+        if let setTapEnabled {
+          setTapEnabled(eventTap, true)
+        } else {
+          CGEvent.tapEnable(tap: eventTap, enable: true)
+        }
       }
       return Unmanaged.passUnretained(event)
     }
