@@ -18,8 +18,16 @@ nonisolated enum ImageEncoderSupport {
   static let heicType = "public.heic"
   static let avifType = "public.avif"
 
-  /// Default lossy quality for JPEG, HEIC and AVIF screenshots.
-  static let defaultLossyQuality: CGFloat = 0.9
+  /// Default lossy quality for JPEG, HEIC, AVIF and WebP screenshots (95% crisp UI text default).
+  static let defaultLossyQuality: CGFloat = 0.95
+  static let lossyQualityRange: ClosedRange<Double> = 0.70 ... 1.0
+
+  static func configuredLossyQuality(defaults: UserDefaults = .standard) -> CGFloat {
+    let raw = (defaults.object(forKey: PreferencesKeys.screenshotLossyQuality) as? NSNumber)?.doubleValue
+      ?? Double(defaultLossyQuality)
+    let clamped = min(max(raw, lossyQualityRange.lowerBound), lossyQualityRange.upperBound)
+    return CGFloat(clamped)
+  }
 
   /// Read once: the system encoder list does not change while the app runs.
   private static let encodableTypes: Set<String> = {

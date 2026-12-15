@@ -39,6 +39,8 @@ final class RecordingCoordinator: ObservableObject {
   var onSessionEnded: (@MainActor () -> Void)?
   /// `.automation` when an automation started this session; its run gets the file.
   var routing: PostCaptureRouting = .standard
+  /// Set when handing off from a selection flow (`⇧⌘7`) where Rockshot windows were purposefully kept visible.
+  var sessionForceIncludeOwnApp = false
 
   // Inline two-click confirmation state (replaces blocking modal dialogs)
   var discardGuard = RecordingInlineDiscardGuard()
@@ -104,7 +106,8 @@ final class RecordingCoordinator: ObservableObject {
 
   func recordingCaptureExclusionConfiguration()
     -> (excludeOwnApplication: Bool, excludedWindowIDs: [CGWindowID]) {
-    let excludeOwnApplication = !includeOwnAppInRecordings
+    let targetIsOwnWindow = selectedWindowTarget?.bundleIdentifier == Bundle.main.bundleIdentifier
+    let excludeOwnApplication = !(includeOwnAppInRecordings || sessionForceIncludeOwnApp || targetIsOwnWindow)
     if excludeOwnApplication {
       return (true, [])
     }
@@ -195,6 +198,7 @@ final class RecordingCoordinator: ObservableObject {
     routing: PostCaptureRouting = .standard,
     preferredOutputMode: RecordingOutputMode? = nil,
     autoStart: Bool = false,
+    forceIncludeOwnApp: Bool = false,
     onSessionEnded: (@MainActor () -> Void)? = nil
   ) {
     guard !isActive else {
@@ -206,6 +210,7 @@ final class RecordingCoordinator: ObservableObject {
     isActive = true
     self.onSessionEnded = onSessionEnded
     self.routing = routing
+    self.sessionForceIncludeOwnApp = forceIncludeOwnApp || (windowTarget?.bundleIdentifier == Bundle.main.bundleIdentifier)
     presentToolbar(
       for: rect,
       captureMode: captureMode,
@@ -594,7 +599,7 @@ final class RecordingCoordinator: ObservableObject {
 
     let applicationConfiguration = AreaSelectionApplicationConfiguration(
       prefetchedContentTask: captureManager.prefetchShareableContent(),
-      excludeOwnApplication: !includeOwnAppInRecordings
+      excludeOwnApplication: !(includeOwnAppInRecordings || sessionForceIncludeOwnApp)
     )
 
     if mode == .fullscreen {

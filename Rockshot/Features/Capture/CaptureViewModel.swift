@@ -25,10 +25,10 @@ enum ImageFormatOption: String, CaseIterable {
   var format: ImageFormat {
     switch self {
     case .png: .png
-    case .jpeg: .jpeg(quality: ImageEncoderSupport.defaultLossyQuality)
+    case .jpeg: .jpeg(quality: ImageEncoderSupport.configuredLossyQuality())
     case .webp: .webp
-    case .heic: .heic(quality: ImageEncoderSupport.defaultLossyQuality)
-    case .avif: .avif(quality: ImageEncoderSupport.defaultLossyQuality)
+    case .heic: .heic(quality: ImageEncoderSupport.configuredLossyQuality())
+    case .avif: .avif(quality: ImageEncoderSupport.configuredLossyQuality())
     }
   }
 
@@ -217,7 +217,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
   }
 
   private var shouldHideOwnWindowsForRecordingToolbarFlow: Bool {
-    !includesOwnAppInScreenshots && !includesOwnAppInRecordings
+    !includesOwnAppInRecordings
   }
 
   // Two 60Hz frames (~33ms) give WindowServer time to composite the instant
@@ -840,6 +840,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
       captureMode: .area,
       preferredOutputMode: outputMode,
       autoStart: autoStart,
+      forceIncludeOwnApp: includesOwnAppInScreenshots || includesOwnAppInRecordings,
       onSessionEnded: {
         hiddenWindowSession.restore()
       }

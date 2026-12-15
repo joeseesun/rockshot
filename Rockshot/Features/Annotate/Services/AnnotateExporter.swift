@@ -277,7 +277,7 @@ final class AnnotateExporter {
         kCGImagePropertyPNGYPixelsPerMeter: pixelsPerMeter
       ] as CFDictionary
     case "jpg", "jpeg", "heic", "heif", "avif":
-      properties[kCGImageDestinationLossyCompressionQuality] = ImageEncoderSupport.defaultLossyQuality
+      properties[kCGImageDestinationLossyCompressionQuality] = ImageEncoderSupport.configuredLossyQuality()
     default:
       break
     }

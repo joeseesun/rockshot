@@ -643,13 +643,14 @@ final class ScrollingCaptureCoordinator {
     ) as? [[String: Any]] else { return }
 
     let excludedIDs = CaptureChromeWindowRegistry.shared.screenshotExcludedWindowIDs()
+    let includeOwnApp = UserDefaults.standard.bool(forKey: PreferencesKeys.screenshotIncludeOwnApp)
     let ownPID = ProcessInfo.processInfo.processIdentifier
     for info in windowList {
       guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
             let winID = info[kCGWindowNumber as String] as? Int,
             !excludedIDs.contains(CGWindowID(winID)),
             let pid = info[kCGWindowOwnerPID as String] as? pid_t,
-            pid != ownPID,
+            (includeOwnApp || pid != ownPID),
             let boundsDict = info[kCGWindowBounds as String] as? [String: CGFloat],
             let x = boundsDict["X"], let y = boundsDict["Y"],
             let w = boundsDict["Width"], let h = boundsDict["Height"] else {
@@ -1335,11 +1336,12 @@ final class ScrollingCaptureCoordinator {
       guard let self else { return }
 
       do {
+        let includeOwnApp = UserDefaults.standard.bool(forKey: PreferencesKeys.screenshotIncludeOwnApp)
         let context = try await self.captureManager.prepareAreaCapture(
           rect: rect,
           excludeDesktopIcons: DesktopIconManager.shared.isIconHidingEnabled,
           excludeDesktopWidgets: DesktopIconManager.shared.isWidgetHidingEnabled,
-          excludeOwnApplication: true,
+          excludeOwnApplication: !includeOwnApp,
           prefetchedContentTask: self.prefetchedContentTask
         )
 
@@ -1375,11 +1377,12 @@ final class ScrollingCaptureCoordinator {
       throw CaptureError.cancelled
     }
 
+    let includeOwnApp = UserDefaults.standard.bool(forKey: PreferencesKeys.screenshotIncludeOwnApp)
     let context = try await captureManager.prepareAreaCapture(
       rect: selectedRect,
       excludeDesktopIcons: DesktopIconManager.shared.isIconHidingEnabled,
       excludeDesktopWidgets: DesktopIconManager.shared.isWidgetHidingEnabled,
-      excludeOwnApplication: true,
+      excludeOwnApplication: !includeOwnApp,
       prefetchedContentTask: prefetchedContentTask
     )
     preparedCaptureContext = context

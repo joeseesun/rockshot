@@ -80,6 +80,7 @@ enum PreferencesKeys {
 
   // Screenshot
   static let screenshotFormat = "screenshot.format"
+  nonisolated static let screenshotLossyQuality = "screenshot.lossyQuality"
   /// Area capture workflow style (`AreaSelectionStyleOption` rawValue: floating capsule toolbar vs instant capture).
   nonisolated static let screenshotAreaSelectionStyle = "screenshot.areaSelectionStyle"
   /// `ClipboardImageContentOption` raw value: image copies with or without a file reference.

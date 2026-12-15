@@ -2175,8 +2175,9 @@ final class ScreenRecordingManager: NSObject, ObservableObject {
       )
     }
 
-    // When own-app capture is enabled, desktop icons/widgets still need app-level filtering.
-    // Window-level filtering is unreliable for Finder desktop icons on some macOS setups.
+    // When own-app capture is enabled, desktop icons/widgets still need app-level filtering,
+    // while Rockshot's own `.recordingControls` (red region border, toolbar, countdown) must
+    // still stay excluded via app exclusion + excepting non-control Rockshot windows.
     if excludeDesktopIconsFromCapture || excludeDesktopWidgetsFromCapture {
       var excludedApps: [SCRunningApplication] = []
       var exceptedWindows: [SCWindow] = []
@@ -2187,6 +2188,18 @@ final class ScreenRecordingManager: NSObject, ObservableObject {
       }
       if excludeDesktopWidgetsFromCapture {
         excludedApps += iconManager.getWidgetApps(from: content)
+      }
+
+      let effectiveExcludedControls = excludedWindowIDs.subtracting(exceptedWindowIDs)
+      if !effectiveExcludedControls.isEmpty, let bundleID = Bundle.main.bundleIdentifier {
+        let ownApps = content.applications.filter { $0.bundleIdentifier == bundleID }
+        if !ownApps.isEmpty {
+          excludedApps += ownApps
+          exceptedWindows += content.windows.filter {
+            $0.owningApplication?.bundleIdentifier == bundleID
+              && !effectiveExcludedControls.contains($0.windowID)
+          }
+        }
       }
 
       if !excludedApps.isEmpty {

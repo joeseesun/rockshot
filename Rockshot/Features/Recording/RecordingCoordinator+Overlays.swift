@@ -79,6 +79,7 @@ extension RecordingCoordinator {
     closePreRecordUI()
     selectedRect = nil
     selectedWindowTarget = nil
+    sessionForceIncludeOwnApp = false
     setActive(false)
     AutomationRunner.shared.abandon(routing: routing)
     routing = .standard

@@ -460,4 +460,65 @@ final class ScreenCaptureAreaCropTests: XCTestCase {
     XCTAssertEqual(intersecting.count, 2, "Selection only spans first two displays")
     XCTAssertTrue(intersecting.count > 1, "Composite path should activate")
   }
+
+  func test_effectiveDisplayOutputScaleFactor_preservesScaledHiDPIWithoutFractionalResampling() {
+    // 4K 3840x2160 monitor scaled to 2560x1440 logical desktop (1.5x native framebuffer vs 2.0 backingScale)
+    XCTAssertEqual(
+      ScreenCaptureManager.effectiveDisplayOutputScaleFactor(imageScaleFactor: 1.5, requestedScaleFactor: 2.0),
+      1.5,
+      accuracy: 0.0001
+    )
+    // 1.0x point-sized fallback buffer on 2.0x Retina still promotes to 2.0x
+    XCTAssertEqual(
+      ScreenCaptureManager.effectiveDisplayOutputScaleFactor(imageScaleFactor: 1.0, requestedScaleFactor: 2.0),
+      2.0,
+      accuracy: 0.0001
+    )
+    // Native 1.0x display stays 1.0x
+    XCTAssertEqual(
+      ScreenCaptureManager.effectiveDisplayOutputScaleFactor(imageScaleFactor: 1.0, requestedScaleFactor: 1.0),
+      1.0,
+      accuracy: 0.0001
+    )
+  }
+
+  func test_configuredLossyQuality_defaultsTo95PercentAndClampsToSupportedRange() throws {
+    let suiteName = "RockshotTests-LossyQuality-\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+
+    XCTAssertEqual(ImageEncoderSupport.configuredLossyQuality(defaults: defaults), 0.95, accuracy: 0.0001)
+
+    defaults.set(0.40, forKey: PreferencesKeys.screenshotLossyQuality)
+    XCTAssertEqual(ImageEncoderSupport.configuredLossyQuality(defaults: defaults), 0.70, accuracy: 0.0001)
+
+    defaults.set(1.20, forKey: PreferencesKeys.screenshotLossyQuality)
+    XCTAssertEqual(ImageEncoderSupport.configuredLossyQuality(defaults: defaults), 1.0, accuracy: 0.0001)
+
+    let sample = try XCTUnwrap(TestImageFactory.solidColor(width: 32, height: 32, red: 20, green: 140, blue: 240))
+    XCTAssertNotNil(WebPEncoderService.encode(sample, quality: 1.0))
+  }
+
+  @MainActor
+  func test_recordingExclusion_inlineHandoffIncludesOwnAppWhileKeepingControlsExcluded() {
+    let coordinator = RecordingCoordinator.shared
+    let previousForce = coordinator.sessionForceIncludeOwnApp
+    defer { coordinator.sessionForceIncludeOwnApp = previousForce }
+
+    let savedPref = UserDefaults.standard.object(forKey: PreferencesKeys.recordingIncludeOwnApp)
+    UserDefaults.standard.set(false, forKey: PreferencesKeys.recordingIncludeOwnApp)
+    defer {
+      if let savedPref {
+        UserDefaults.standard.set(savedPref, forKey: PreferencesKeys.recordingIncludeOwnApp)
+      } else {
+        UserDefaults.standard.removeObject(forKey: PreferencesKeys.recordingIncludeOwnApp)
+      }
+    }
+
+    coordinator.sessionForceIncludeOwnApp = false
+    XCTAssertTrue(coordinator.recordingCaptureExclusionConfiguration().excludeOwnApplication)
+
+    coordinator.sessionForceIncludeOwnApp = true
+    XCTAssertFalse(coordinator.recordingCaptureExclusionConfiguration().excludeOwnApplication)
+  }
 }

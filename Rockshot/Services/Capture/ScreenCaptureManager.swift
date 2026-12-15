@@ -708,7 +708,10 @@ final class ScreenCaptureManager: ObservableObject {
         image,
         logicalSize: captureFrame.size,
         sourceScaleFactor: imageScaleFactor,
-        minimumOutputScaleFactor: outputScaleFactor,
+        minimumOutputScaleFactor: Self.effectiveDisplayOutputScaleFactor(
+          imageScaleFactor: imageScaleFactor,
+          requestedScaleFactor: outputScaleFactor
+        ),
         colorSpaceName: config.colorSpaceName
       )
 
@@ -1009,7 +1012,10 @@ final class ScreenCaptureManager: ObservableObject {
               restoredImage,
               logicalSize: request.screenFrame.size,
               sourceScaleFactor: imageScaleFactor,
-              minimumOutputScaleFactor: request.outputScale,
+              minimumOutputScaleFactor: Self.effectiveDisplayOutputScaleFactor(
+                imageScaleFactor: imageScaleFactor,
+                requestedScaleFactor: request.outputScale
+              ),
               colorSpaceName: request.configuration.colorSpaceName
             )
             return .success(
@@ -1066,9 +1072,9 @@ final class ScreenCaptureManager: ObservableObject {
             image,
             logicalSize: request.screenFrame.size,
             sourceScaleFactor: imageScaleFactor,
-            minimumOutputScaleFactor: max(
-              request.scaleFactor,
-              Self.minimumScreenshotOutputScaleFactor
+            minimumOutputScaleFactor: Self.effectiveDisplayOutputScaleFactor(
+              imageScaleFactor: imageScaleFactor,
+              requestedScaleFactor: request.scaleFactor
             ),
             colorSpaceName: nil
           )
@@ -2670,6 +2676,18 @@ final class ScreenCaptureManager: ObservableObject {
       pixelHeight: image.height,
       frame: screenFrame
     ) ?? max(fallback, 1)
+  }
+
+  /// Prevents blurry non-integer resampling (e.g. 1.5× native 3840×2160 -> 2.0× 5120×2880) on scaled
+  /// HiDPI external displays while still promoting 1.0× nominal fallback captures on Retina displays.
+  nonisolated static func effectiveDisplayOutputScaleFactor(
+    imageScaleFactor: CGFloat,
+    requestedScaleFactor: CGFloat
+  ) -> CGFloat {
+    if imageScaleFactor > 1.05 {
+      return imageScaleFactor
+    }
+    return max(requestedScaleFactor, Self.minimumScreenshotOutputScaleFactor)
   }
 
   private nonisolated static func promoteScreenshotImageIfNeeded(

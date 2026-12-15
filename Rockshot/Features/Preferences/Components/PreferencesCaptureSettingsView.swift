@@ -64,6 +64,8 @@ struct CaptureSettingsView: View {
   @ObservedObject private var quickAccessManager = QuickAccessManager.shared
 
   @AppStorage(PreferencesKeys.screenshotFormat) private var screenshotFormat = "png"
+  @AppStorage(PreferencesKeys.screenshotLossyQuality)
+  private var screenshotLossyQuality: Double = Double(ImageEncoderSupport.defaultLossyQuality)
   @AppStorage(PreferencesKeys.screenshotAreaSelectionStyle)
   private var areaSelectionStyle = AreaSelectionStyleOption.defaultValue.rawValue
   @AppStorage(PreferencesKeys.clipboardImageContent)
@@ -415,6 +417,28 @@ struct CaptureSettingsView: View {
                   .fixedSize(horizontal: false, vertical: true)
               }
               .padding(.vertical, 4)
+            }
+
+            if screenshotFormat != ImageFormatOption.png.rawValue {
+              SettingRow(
+                title: AreaSelectionStyleOption.prefersChinese ? "图像压缩质量" : "Image Quality",
+                description: AreaSelectionStyleOption.prefersChinese
+                  ? "控制 JPEG / WebP / HEIC / AVIF 截图的清晰度与体积平衡（PNG 固定为原生 Retina 无损原图；WebP 设为 100% 时启用真无损）"
+                  : "Balance sharpness and file size for JPEG / WebP / HEIC / AVIF captures (PNG is always native Retina lossless; WebP at 100% uses lossless encoding)"
+              ) {
+                HStack(spacing: 10) {
+                  Slider(
+                    value: $screenshotLossyQuality,
+                    in: ImageEncoderSupport.lossyQualityRange,
+                    step: 0.05
+                  )
+                  .frame(width: 140)
+                  Text("\(Int((screenshotLossyQuality * 100).rounded()))%")
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundColor(.secondary)
+                    .frame(width: 40, alignment: .trailing)
+                }
+              }
             }
 
             if screenshotFormat == ImageFormatOption.webp.rawValue {
@@ -810,6 +834,14 @@ struct CaptureSettingsView: View {
               description: L10n.RecordingUX.hideDesktopIconsDescription
             ) {
               Toggle("", isOn: $recordingHideDesktopIcons)
+                .labelsHidden()
+            }
+
+            SettingRow(
+              title: L10n.PreferencesCapture.includeInRecordingsTitle,
+              description: L10n.PreferencesCapture.includeInRecordingsDescription
+            ) {
+              Toggle("", isOn: $includeOwnAppInRecordings)
                 .labelsHidden()
             }
           }

@@ -25,7 +25,7 @@ nonisolated enum WebPEncoderService {
   ///   - image: The source image
   ///   - quality: Compression quality (0.0–1.0, default 0.85)
   /// - Returns: WebP data, or nil if encoding fails
-  static func encode(_ image: NSImage, quality: CGFloat = 0.85) -> Data? {
+  static func encode(_ image: NSImage, quality: CGFloat = ImageEncoderSupport.configuredLossyQuality()) -> Data? {
     guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
       return nil
     }
@@ -35,15 +35,18 @@ nonisolated enum WebPEncoderService {
   /// Encode a CGImage to WebP data using raw pixel pointer for maximum performance
   /// - Parameters:
   ///   - image: The source CGImage
-  ///   - quality: Compression quality (0.0–1.0, default 0.85)
+  ///   - quality: Compression quality (0.0–1.0, defaults to configured screenshot lossy quality; >= 0.995 uses lossless WebP)
   /// - Returns: WebP data, or nil if encoding fails
-  static func encode(_ image: CGImage, quality: CGFloat = 0.85) -> Data? {
+  static func encode(_ image: CGImage, quality: CGFloat = ImageEncoderSupport.configuredLossyQuality()) -> Data? {
     let width = image.width
     let height = image.height
 
-    // Re-render into a known RGBA layout so the pointer is always valid
+    // Re-render into a known RGBA layout preserving the source RGB color space
     let bytesPerRow = width * 4
     let totalBytes = bytesPerRow * height
+    let colorSpace = (image.colorSpace?.model == .rgb ? image.colorSpace : nil)
+      ?? CGColorSpace(name: CGColorSpace.sRGB)
+      ?? CGColorSpaceCreateDeviceRGB()
 
     guard let context = CGContext(
       data: nil,
@@ -51,7 +54,7 @@ nonisolated enum WebPEncoderService {
       height: height,
       bitsPerComponent: 8,
       bytesPerRow: bytesPerRow,
-      space: CGColorSpaceCreateDeviceRGB(),
+      space: colorSpace,
       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue  // RGBA
     ) else {
       DiagnosticLogger.shared.log(.error, .export, "WebP: failed to create bitmap context", context: ["width": "\(width)", "height": "\(height)"])
@@ -65,8 +68,12 @@ nonisolated enum WebPEncoderService {
       return nil
     }
 
-    // Configure encoder for speed
-    var config = WebPEncoderConfig.preset(.photo, quality: Float(quality * 100))
+    // Configure encoder for sharp UI text & edges; 100% quality switches to true lossless WebP.
+    let clampedQuality = min(max(quality, 0.1), 1.0)
+    var config = WebPEncoderConfig.preset(.drawing, quality: Float(clampedQuality * 100))
+    if clampedQuality >= 0.995 {
+      config.lossless = 1
+    }
     config.method = 1         // 0=fastest, 6=best compression. 1 = great speed/quality tradeoff
     config.threadLevel = 1    // Enable multi-threaded encoding
 
@@ -96,7 +103,7 @@ nonisolated enum WebPEncoderService {
   ///   - quality: Compression quality (0.0–1.0, default 0.85)
   /// - Returns: true if successful
   @discardableResult
-  static func write(_ image: CGImage, to url: URL, quality: CGFloat = 0.85) -> Bool {
+  static func write(_ image: CGImage, to url: URL, quality: CGFloat = ImageEncoderSupport.configuredLossyQuality()) -> Bool {
     guard let data = encode(image, quality: quality) else {
       DiagnosticLogger.shared.log(.error, .export, "WebP: failed to encode data")
       return false
