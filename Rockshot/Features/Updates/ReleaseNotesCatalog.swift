@@ -59,6 +59,17 @@ enum ReleaseNotesCatalog {
 
   nonisolated static let bundledEntries: [ReleaseNoteEntry] = [
     ReleaseNoteEntry(
+      version: "2.9.16",
+      build: "279",
+      date: "2026-12-15",
+      headline: "全面根治卡死 · 录屏可包含 Rockshot 自身 · 截图质量可调 · 更轻的 ⇧⌘7 工具条",
+      highlights: [
+        "全面根治卡死：按键监听不再拦截系统键盘，遮罩任意时刻 Esc 必退；iPhone 接力剪贴板、离线网络盘、无响应 App 不再让 Rockshot 卡住数秒；剪贴板连续搜索每键约 5ms。Windows v0.6.12 与 Linux v0.6.13 同步修复卡死。",
+        "录屏、GIF 与滚动截图可包含 Rockshot 自身界面，⇧⌘7 框选 Rockshot 窗口录制不再穿透；截图压缩质量可调（默认 95%，WebP 100% 无损），外接缩放 4K 屏不再发虚。",
+        "⇧⌘7 工具条瘦身：同类工具合并，默认常驻钉图、识别文字、录视频、美化，全部操作可自定义；悬停虚线框与手型、⌘ 拖动任意标注；翻译/OCR 窗自动长高，标注默认展开美化栏，录屏智能缩放默认更舒适且参数自动记住。"
+      ]
+    ),
+    ReleaseNoteEntry(
       version: "2.9.15",
       build: "278",
       date: "2026-12-15",
