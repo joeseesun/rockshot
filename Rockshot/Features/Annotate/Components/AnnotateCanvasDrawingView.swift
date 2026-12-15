@@ -277,6 +277,16 @@ enum DrawingToolPressIntent: Equatable {
   /// Draw or place a new annotation (no edge hit, or Option held).
   case draw
 
+  /// Item the press acts on instead of drawing, if any.
+  var grabbedItemId: UUID? {
+    switch self {
+    case .moveSelection(let item, _), .selectNow(let item, _), .drawThenMaybeSelect(let item):
+      return item.id
+    case .draw:
+      return nil
+    }
+  }
+
   /// Text annotation that a click (a press that never became a drag) edits.
   var textEditOnClickId: UUID? {
     switch self {
@@ -366,11 +376,11 @@ final class DrawingCanvasNSView: NSView {
   /// The drawing-tool press in progress: set once on mouseDown, cleared once
   /// when the gesture ends on mouseUp. The Selection tool never sets it.
   private var drawingToolGesture: DrawingToolGesture?
-  /// Item selected only because it was just drawn (so the quick properties
-  /// bar edits it). Drawing-tool routing ignores that selection, so the next
-  /// stroke may start on the new item; the next press or any selection
-  /// change clears the marker and the selection then counts as the user's.
-  private var autoSelectedAnnotationId: UUID?
+  /// Item a drawing-tool press would grab at the pointer; outlined on hover
+  /// so "this can be moved" is visible before the click.
+  private var hoveredGrabAnnotationId: UUID? {
+    didSet { if hoveredGrabAnnotationId != oldValue { invalidateSelectionChrome() } }
+  }
   private var drawingCounterValue: Int?
 
   /// Captures a stationary first click inside Capture Markup so a same-point double-click
@@ -603,11 +613,6 @@ final class DrawingCanvasNSView: NSView {
       .store(in: &stateObservers)
     state.$selectedAnnotationIds
       .sink { [weak self] _ in self?.invalidateSelectionChrome() }
-      .store(in: &stateObservers)
-    // Any selection change after an auto-select (an explicit click, select
-    // all, undo, …) makes the selection the user's own.
-    state.$selectedAnnotationIds
-      .sink { [weak self] _ in self?.autoSelectedAnnotationId = nil }
       .store(in: &stateObservers)
     state.$selectedAnnotationId
       .sink { [weak self] _ in self?.invalidateSelectionChrome() }
@@ -986,14 +991,27 @@ final class DrawingCanvasNSView: NSView {
     return hit
   }
 
-  /// Selection that drawing-tool routing honours: an item selected only
-  /// because it was just drawn does not count (`autoSelectedAnnotationId`).
-  private var userSelectedAnnotationIds: Set<UUID> {
-    let selectedIds = state.selectedAnnotationIds
-    if let autoSelectedAnnotationId, selectedIds == [autoSelectedAnnotationId] {
-      return []
+  /// Item a drawing-tool press grabs: the topmost visible edge, or the body of
+  /// a selected solid item (blur, filled block, text, counter, stamp). The
+  /// just-drawn item stays selected, so it is grabbable at once; hollow shapes
+  /// keep their interior for drawing (#535).
+  private func drawingToolGrabHit(atDisplayPoint displayPoint: CGPoint) -> AnnotationItem? {
+    if let edge = drawingToolEdgeHit(atDisplayPoint: displayPoint) { return edge }
+    let rawImagePoint = displayToImage(displayPoint)
+    guard activeDrawingBounds.contains(rawImagePoint),
+          let hit = hitTestAnnotation(at: rawImagePoint),
+          state.isAnnotationSelected(hit.id),
+          Self.isSolidBodyGrabbable(hit.type) else { return nil }
+    return hit
+  }
+
+  static func isSolidBodyGrabbable(_ type: AnnotationType) -> Bool {
+    switch type {
+    case .blur, .filledRectangle, .text, .counter, .stamp, .watermark:
+      return true
+    default:
+      return false
     }
-    return selectedIds
   }
 
   private func hitTestHandle(
@@ -1640,10 +1658,8 @@ final class DrawingCanvasNSView: NSView {
       return
     }
     dragStart = imagePoint // Store in image coords
-    // The just-drawn marker lasts until the next press: read the selection
-    // drawing-tool routing honours first, then drop the marker.
-    let routingSelectedIds = userSelectedAnnotationIds
-    autoSelectedAnnotationId = nil
+    let routingSelectedIds = state.selectedAnnotationIds
+    hoveredGrabAnnotationId = nil
     drawingToolGesture = nil
 
     // Multi-segment polyline arrow placement: click adds vertices, double-click finalizes.
@@ -1839,7 +1855,7 @@ final class DrawingCanvasNSView: NSView {
     // synchronous so mouseDragged/mouseUp see them.
     let pressIntent = Self.drawingToolPressIntent(
       tool: state.selectedTool,
-      edgeHit: drawingToolEdgeHit(atDisplayPoint: displayPoint),
+      edgeHit: drawingToolGrabHit(atDisplayPoint: displayPoint),
       selectedIds: routingSelectedIds,
       optionHeld: event.modifierFlags.contains(.option)
     )
@@ -3061,8 +3077,6 @@ final class DrawingCanvasNSView: NSView {
         state.deselectAnnotation()
       } else {
         state.selectedAnnotationId = item.id
-        // After the selection publish above, which clears the marker.
-        autoSelectedAnnotationId = item.id
       }
     }
   }
@@ -3386,6 +3400,7 @@ final class DrawingCanvasNSView: NSView {
   }
 
   private func drawSelectionChrome(dirtyRect: NSRect) {
+    drawHoverGrabOutline()
     drawSelectionItems(dirtyRect: dirtyRect) { [self] annotation, context in
       drawSelectionAffordance(
         for: annotation,
@@ -3394,6 +3409,28 @@ final class DrawingCanvasNSView: NSView {
       )
     }
     drawRotationAngleLabel()
+  }
+
+  /// Thin accent outline around the unselected item a press would grab, so
+  /// the hand cursor has a visible target (selected items show handles).
+  private func drawHoverGrabOutline() {
+    guard let id = hoveredGrabAnnotationId,
+          !state.isAnnotationSelected(id),
+          let item = state.annotations.first(where: { $0.id == id }),
+          let context = NSGraphicsContext.current?.cgContext else { return }
+    let metrics = selectionChromeMetrics
+    let pad = metrics.imageLength(forScreenPoints: 3)
+    let rect = item.renderBounds.insetBy(dx: -pad, dy: -pad)
+    let radius = metrics.imageLength(forScreenPoints: 4)
+    context.saveGState()
+    context.scaleBy(x: displayScale, y: displayScale)
+    context.translateBy(x: -effectiveCanvasBounds.minX, y: -effectiveCanvasBounds.minY)
+    context.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
+    context.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor)
+    context.setLineWidth(metrics.imageLength(forScreenPoints: 1.5))
+    context.setLineDash(phase: 0, lengths: [metrics.imageLength(forScreenPoints: 4), metrics.imageLength(forScreenPoints: 3)])
+    context.strokePath()
+    context.restoreGState()
   }
 
   /// While the rotation handle is dragged, shows the angle next to the pointer.
@@ -3962,6 +3999,7 @@ final class DrawingCanvasNSView: NSView {
 
   override func mouseExited(with _: NSEvent) {
     state.updateCanvasMouseLocation(nil)
+    hoveredGrabAnnotationId = nil
     NSCursor.arrow.set()
     updateMeasureHover(at: nil)
     updateMagnifierHover(at: nil)
@@ -4053,7 +4091,6 @@ final class DrawingCanvasNSView: NSView {
     guard let result else { return }
     let item = state.addMeasurement(geometry: result.geometry, bounds: result.bounds)
     state.selectedAnnotationId = item.id
-    autoSelectedAnnotationId = item.id
   }
 
   /// The dragged box before it snaps, drawn dashed.
@@ -4140,6 +4177,7 @@ final class DrawingCanvasNSView: NSView {
     // Cut out always draws a full-crossing strip, and Translate Area draws a
     // marquee — crosshair everywhere, no annotation affordances.
     if state.selectedTool == .cutOut || state.isTranslateAreaSelecting || state.isInPlaceTextSelecting {
+      hoveredGrabAnnotationId = nil
       NSCursor.crosshair.set()
       return
     }
@@ -4147,6 +4185,7 @@ final class DrawingCanvasNSView: NSView {
     // A click while editing text only commits the edit (mouseDown checks this
     // before resize handles, for every tool), so promise nothing else.
     if state.editingTextAnnotationId != nil {
+      hoveredGrabAnnotationId = nil
       NSCursor.arrow.set()
       return
     }
@@ -4161,6 +4200,7 @@ final class DrawingCanvasNSView: NSView {
       if annotation.supportsResize,
          canResizeAnnotation(annotation),
          let handle = hitTestHandle(at: displayPoint, for: annotation, in: .canvas) {
+        hoveredGrabAnnotationId = nil
         setCursorForHandle(handle, rotationDegrees: annotation.properties.rotationDegrees)
         return
       }
@@ -4172,20 +4212,23 @@ final class DrawingCanvasNSView: NSView {
     // cursor everywhere else, including shape interiors.
     if isDrawingTool {
       if let hit = momentarySelectionHit(atDisplayPoint: displayPoint, commandHeld: commandHeld) {
+        hoveredGrabAnnotationId = hit.id
         (state.isAnnotationSelected(hit.id) ? NSCursor.openHand : NSCursor.pointingHand).set()
         return
       }
-      // Same edge hit and selection mouseDown routes with, so hover and click
+      // Same grab hit and selection mouseDown routes with, so hover and click
       // agree, including in the margin outside the canvas.
       let intent = Self.drawingToolPressIntent(
         tool: state.selectedTool,
-        edgeHit: drawingToolEdgeHit(atDisplayPoint: displayPoint),
-        selectedIds: userSelectedAnnotationIds,
+        edgeHit: drawingToolGrabHit(atDisplayPoint: displayPoint),
+        selectedIds: state.selectedAnnotationIds,
         optionHeld: optionHeld
       )
+      hoveredGrabAnnotationId = intent.grabbedItemId
       Self.drawingToolHoverCursor(for: intent).set()
       return
     }
+    hoveredGrabAnnotationId = nil
 
     // Check if over a selected annotation body
     if state.selectedAnnotations.contains(where: {

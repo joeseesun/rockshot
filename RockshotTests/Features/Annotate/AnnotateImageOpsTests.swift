@@ -474,4 +474,20 @@ final class AnnotateImageOpsTests: XCTestCase {
     XCTAssertTrue(accepted)
     XCTAssertEqual(state.annotations.count, 1)
   }
+
+  func testJustDrawnSolidItemsAreGrabbableByBodyWhileHollowShapesKeepInteriorForDrawing() {
+    XCTAssertTrue(DrawingCanvasNSView.isSolidBodyGrabbable(.blur(.pixelated)))
+    XCTAssertTrue(DrawingCanvasNSView.isSolidBodyGrabbable(.text("Hi")))
+    XCTAssertTrue(DrawingCanvasNSView.isSolidBodyGrabbable(.filledRectangle))
+    XCTAssertTrue(DrawingCanvasNSView.isSolidBodyGrabbable(.counter(1)))
+    XCTAssertFalse(DrawingCanvasNSView.isSolidBodyGrabbable(.rectangle))
+    XCTAssertFalse(DrawingCanvasNSView.isSolidBodyGrabbable(.oval))
+
+    let shape = AnnotationItem(type: .rectangle, bounds: CGRect(x: 0, y: 0, width: 40, height: 40), properties: AnnotationProperties())
+    // A just-drawn item stays selected, so a press on it moves it instead of drawing anew.
+    let intent = DrawingCanvasNSView.drawingToolPressIntent(tool: .arrow, edgeHit: shape, selectedIds: [shape.id], optionHeld: false)
+    XCTAssertEqual(intent.grabbedItemId, shape.id)
+    XCTAssertEqual(DrawingCanvasNSView.drawingToolHoverCursor(for: intent), .openHand)
+    XCTAssertNil(DrawingCanvasNSView.drawingToolPressIntent(tool: .arrow, edgeHit: shape, selectedIds: [shape.id], optionHeld: true).grabbedItemId)
+  }
 }
