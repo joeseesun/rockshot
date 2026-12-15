@@ -183,8 +183,8 @@ enum CaptureShortcutTipsStore {
         [
           CaptureShortcutTip(
             id: "annotating.dragAnnotation",
-            keys: [l("手型时拖动", "手型時拖曳", "Drag on hand")],
-            label: l("移动标注", "移動標註", "Move annotation")
+            keys: [l("点标注", "點標註", "Click mark")],
+            label: l("选中后拖动", "選取後拖曳", "Select, then drag")
           ),
           CaptureShortcutTip(
             id: "annotating.commandSelect",

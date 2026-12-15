@@ -378,6 +378,11 @@ final class DrawingCanvasNSView: NSView {
   private var drawingToolGesture: DrawingToolGesture?
   /// Item a drawing-tool press would grab at the pointer; outlined on hover
   /// so "this can be moved" is visible before the click.
+  /// Item selected only because it was just drawn (so the quick properties
+  /// bar edits it). A drag starting on it still draws (connected lines,
+  /// overlapping pencil strokes); a click selects it, and then it moves.
+  /// The next press or any selection change clears the marker.
+  private var autoSelectedAnnotationId: UUID?
   private var hoveredGrabAnnotationId: UUID? {
     didSet { if hoveredGrabAnnotationId != oldValue { invalidateSelectionChrome() } }
   }
@@ -607,6 +612,11 @@ final class DrawingCanvasNSView: NSView {
 
   private func observeStateChanges() {
     stateObservers.removeAll()
+    // Any selection change after an auto-select (an explicit click, select
+    // all, undo, …) makes the selection the user's own.
+    state.$selectedAnnotationIds
+      .sink { [weak self] _ in self?.autoSelectedAnnotationId = nil }
+      .store(in: &stateObservers)
     // Content-driving publishers: redraw every layer.
     state.$annotations
       .sink { [weak self] _ in self?.scheduleAnnotationsInvalidation() }
@@ -991,10 +1001,19 @@ final class DrawingCanvasNSView: NSView {
     return hit
   }
 
+  /// Selection that drawing-tool routing honours: an item selected only
+  /// because it was just drawn does not count (`autoSelectedAnnotationId`).
+  private var userSelectedAnnotationIds: Set<UUID> {
+    let selectedIds = state.selectedAnnotationIds
+    if let autoSelectedAnnotationId, selectedIds == [autoSelectedAnnotationId] {
+      return []
+    }
+    return selectedIds
+  }
+
   /// Item a drawing-tool press grabs: the topmost visible edge, or the body of
-  /// a selected solid item (blur, filled block, text, counter, stamp). The
-  /// just-drawn item stays selected, so it is grabbable at once; hollow shapes
-  /// keep their interior for drawing (#535).
+  /// a selected solid item (blur, filled block, text, counter, stamp). Hollow
+  /// shapes keep their interior for drawing (#535).
   private func drawingToolGrabHit(atDisplayPoint displayPoint: CGPoint) -> AnnotationItem? {
     if let edge = drawingToolEdgeHit(atDisplayPoint: displayPoint) { return edge }
     let rawImagePoint = displayToImage(displayPoint)
@@ -1658,7 +1677,8 @@ final class DrawingCanvasNSView: NSView {
       return
     }
     dragStart = imagePoint // Store in image coords
-    let routingSelectedIds = state.selectedAnnotationIds
+    let routingSelectedIds = userSelectedAnnotationIds
+    autoSelectedAnnotationId = nil
     hoveredGrabAnnotationId = nil
     drawingToolGesture = nil
 
@@ -3077,6 +3097,8 @@ final class DrawingCanvasNSView: NSView {
         state.deselectAnnotation()
       } else {
         state.selectedAnnotationId = item.id
+        // After the selection publish above, which clears the marker.
+        autoSelectedAnnotationId = item.id
       }
     }
   }
@@ -4091,6 +4113,7 @@ final class DrawingCanvasNSView: NSView {
     guard let result else { return }
     let item = state.addMeasurement(geometry: result.geometry, bounds: result.bounds)
     state.selectedAnnotationId = item.id
+    autoSelectedAnnotationId = item.id
   }
 
   /// The dragged box before it snaps, drawn dashed.
@@ -4221,7 +4244,7 @@ final class DrawingCanvasNSView: NSView {
       let intent = Self.drawingToolPressIntent(
         tool: state.selectedTool,
         edgeHit: drawingToolGrabHit(atDisplayPoint: displayPoint),
-        selectedIds: state.selectedAnnotationIds,
+        selectedIds: userSelectedAnnotationIds,
         optionHeld: optionHeld
       )
       hoveredGrabAnnotationId = intent.grabbedItemId

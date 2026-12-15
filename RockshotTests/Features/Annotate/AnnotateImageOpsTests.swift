@@ -484,7 +484,7 @@ final class AnnotateImageOpsTests: XCTestCase {
     XCTAssertFalse(DrawingCanvasNSView.isSolidBodyGrabbable(.oval))
 
     let shape = AnnotationItem(type: .rectangle, bounds: CGRect(x: 0, y: 0, width: 40, height: 40), properties: AnnotationProperties())
-    // A just-drawn item stays selected, so a press on it moves it instead of drawing anew.
+    // A user-selected item moves under a drawing tool; Option still draws.
     let intent = DrawingCanvasNSView.drawingToolPressIntent(tool: .arrow, edgeHit: shape, selectedIds: [shape.id], optionHeld: false)
     XCTAssertEqual(intent.grabbedItemId, shape.id)
     XCTAssertEqual(DrawingCanvasNSView.drawingToolHoverCursor(for: intent), .openHand)
