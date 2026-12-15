@@ -28,6 +28,7 @@ extension InlineAreaAnnotateSession {
   /// directly into recording (immediately starting by default, or opening the
   /// pre-record setup toolbar when `autoStart` is false).
   func startRecording(outputMode: RecordingOutputMode, autoStart: Bool = true) {
+    state.flushPendingWheelTransaction()
     guard canStartRecording,
           let localRect = selectionRect,
           let handoff = onStartRecording else { return }
@@ -40,6 +41,7 @@ extension InlineAreaAnnotateSession {
   /// the desktop Annotate window with the backdrop beautify studio expanded.
   func openInStudioEditor() async {
     guard phase == .annotating, !isIntelligenceBusy else { return }
+    state.flushPendingWheelTransaction()
     state.commitTextEditing()
     stopIntelligence()
 

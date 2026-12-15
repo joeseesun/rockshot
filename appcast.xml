@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.9.15</title>
+      <sparkle:version>278</sparkle:version>
+      <sparkle:shortVersionString>2.9.15</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Tue, 15 Dec 2026 12:00:31 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>多屏零拷贝显存极速响应 · 小巧自适应 OCR 卡片 · 滚轮直调参数与文本框四边缩放（v2.9.15）</h3><ul><li><strong>多屏 <code>⇧⌘7</code> 与 <code>⇧⌘4</code> 零拷贝显存提速与暖面板复用（修复 #23）</strong>：全屏冻结底图重构为后台并行构造带原色域的 <code>IOSurface</code> + AppKit 原生 <code>CALayer</code> 直出，彻底绕开 SwiftUI <code>_SwiftUIProxyImage</code> 主线程双遍 CPU 色域转换，配合 45 秒面板暖池复用与非交集副屏裁剪显著消除多屏唤起与松手卡顿。</li><li><strong>小巧自适应 OCR 结果窗（<code>⇧⌘2</code>）</strong>：默认收起左栏以 <code>440pt</code> 紧凑卡片呈现并按文本行数自适应高度，分别记住单栏与双栏手调尺寸，需要对照原图或划词时右上角一键展开。</li><li><strong>鼠标滚轮双层直调参数 &amp; 文本框四边自由调整（三端同步）</strong>：画布支持直滚调节线宽/圆角/马赛克/字号/缩放/透明度，<code>⌥ + 滚轮</code>或横向滚轮调节圆角/角度并附轻量光标 HUD；文本框支持拖拽四边独立调节换行宽与最小高度；Windows <code>v0.6.11</code> 与 Linux <code>v0.6.12</code> 同步上线。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.9.15/Rockshot-v2.9.15.dmg"
+        sparkle:edSignature="kaQGvx5tmvMSBZUWgXyjuBRYUSg/TGSH9D6juFFicgW9jmQLIuOwLalTPK76VC013sY8cynqLaiLgxUwnH3xDg=="
+        length="97983553"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.9.15/Rockshot-277-to-278.delta"
+          sparkle:deltaFrom="277"
+          length="5148218"
+          type="application/octet-stream"
+          sparkle:edSignature="7/7U7cDud0+QMEIW59+cU2Xo9OyiOeDkShtx8Y91IVs+b0W4TU7XvUiDi/xZ0ZuH7BwzeVMcKb0XxKjGFOmbAQ=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.9.14</title>
       <sparkle:version>277</sparkle:version>
       <sparkle:shortVersionString>2.9.14</sparkle:shortVersionString>

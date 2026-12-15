@@ -19,8 +19,8 @@ Services/AnnotateCanvasFrameRenderer.swift: 细线 / 玻璃边框及 macOS 浅�
 Services/AnnotateBeautifyStyle.swift: 「美化」样式唯一来源。记住最近用过的背景（含纯色与补边独立颜色记忆 annotate.lastSolidColor.v1 / annotate.lastInsetColor.v1，不回退纯白底）及当时截图尺寸，按新尺寸缩放边距与圆角；编辑器首次背景、快捷访问「美化」、「最近使用的背景」与 AnnotateState+BackdropMemory 共用
 AnnotateState+BackdropMemory.swift: 拖动边距/补边滑杆或切换纯色/补边颜色时的背景唤醒与持久记忆扩展，未配置过样式时回退默认渐变而非白底
 InlineAreaSelectionResizeOverlay.swift: 选区框四角（24×24pt 优先命中）、整条四边（14pt 热区）与空框平移的 AppKit NSTrackingArea 悬停指针映射层（macOS 15+ 原生 frameResize 对角/横竖双向光标 + 自定义兜底）与实时拖放手势
-InlineAreaAnnotateSession.swift / InlineAreaAnnotateSession+Handoffs.swift: 截图选区会话编排及向「同区录视频 / 录 GIF」与「桌面美化编辑器（展开背景侧栏）」跨能力接力
-InlineAreaAnnotateWindow.swift / Components/InlineAreaUnifiedFloatingBar.swift: QQ/PixPin 风格选区单行统一悬浮胶囊控制条（默认下沿，集成标注、录屏、长截图、OCR、翻译、贴图、美化入口与复制/完成）、属性条、AI 停靠区与避让碰撞几何
+InlineAreaAnnotateSession.swift / InlineAreaAnnotateSession+Handoffs.swift: 截图选区会话编排（含状态发布合并、非交集屏幕裁剪门控与原始底图零重复叠层判定）及向「同区录视频 / 录 GIF」与「桌面美化编辑器（展开背景侧栏）」跨能力接力
+InlineAreaAnnotateWindow.swift / Components/InlineAreaUnifiedFloatingBar.swift: QQ/PixPin 风格选区单行统一悬浮胶囊控制条（默认下沿，集成标注、录屏、长截图、OCR、翻译、贴图、美化入口与复制/完成）、属性条、AI 停靠区与避让碰撞几何；全屏冻结底图由 AppKit 原生 CALayer 承载并复用 45s 暖面板池（随 Space/屏幕变更/内存压力淘汰），绕开 SwiftUI `_SwiftUIProxyImage` 主线程同步 CPU 色域转换
 Models/AnnotateOuterCorner.swift: 外框圆角公式与 CG 裁切。nil 为自动：截图圆角 + 边距 × 0.5，上限 80。导出器与画布预览共用
 Components/AnnotateBackdropView.swift: SwiftUI 背景视图与侧栏色块（导出路径默认 `.synchronous`，交互画布 `.asynchronous(priority: .userInitiated)`，侧栏色块 `.asynchronous(priority: .background)`，缓存命中 0ms 直出、未命中先出代表色渐变占位不阻塞开窗）
 Components/AnnotateBackdropStudioPopovers.swift: 渐进式披露精调浮层集合（自定义渐变/丝绸工坊、纹理调色疏密、壁纸模糊压暗填充、补边颜色选择器）与枚举显示名
@@ -40,7 +40,9 @@ AnnotateState+Inspector.swift: 浮动检查器与选区即时标注栏的共享�
 Components/AnnotateQuickPropertiesBar.swift: 检查器内容与玻璃胶囊外观（含尾部顶/底切换钮、窄窗下紧凑横向滚动兜底不裁切控件、聚光灯暗度全画布同步与单步撤销合并、4 款主力马赛克直出无溢出菜单、自动打码精简为「一键隐私脱敏（含人名/网址/人脸/人物轮廓下拉）」+「一键聊天头像昵称打码」与箭头路径/样式/描边紧凑控件）。ViewThatFits 按宽度降级：常规 → 紧凑 → 去提示 → 横向滚动。文字不提供「文本样式」切换：选了背景色即自动切为标签样式（精简标注栏同样处理）
 Components/BlurStyleGlyphView.swift: 10 款马赛克与脱敏样式的 14×14pt 光学矢量图标（像素格、高斯雾化、骨架条、实心遮挡、撕边胶带、日式斜纹和纸、蜂窝、晶格、点彩、半调网点）、聊天双气泡隐私图标及 BlurOverflowMenuButton 溢出菜单按钮
 AnnotateState.isCanvasPointerActive: 画布按下期间为 true，检查器淡出让位；由 AnnotateCanvasDrawingView 的 mouseDown / mouseUp 维护
-Components/AnnotateCanvasDrawingView.swift: 画布绘制与点击命中。除序号（.counter）保持空白处连续点选落号外，其余绘制工具（含贴纸）在已有选中项时点空白画布或外围背景区均取消选中；绘图工具在画布外工作台起笔时，自动扩画布开启则实时扩展画布（轻点不扩），关闭则支持拖拽跨边吸附到画布边缘；文本支持左右边柄调换行宽度与四角等比缩放、真粗体与高对比外描边；序号大小与马赛克强度与线条粗细隔离且选中调整立即持久化为默认；多段折线箭头支持逐点单击落点、Shift 角度吸附与双击/回车落定；双击贴图进入 8 手柄非破坏局部裁剪模式
+Components/AnnotateCanvasDrawingView.swift: 画布绘制与点击命中。除序号（.counter）保持空白处连续点选落号外，其余绘制工具（含贴纸）在已有选中项时点空白画布或外围背景区均取消选中；绘图工具在画布外工作台起笔时，自动扩画布开启则实时扩展画布（轻点不扩），关闭则支持拖拽跨边吸附到画布边缘；文本支持左右边调换行宽度、上下边调显式最小高度（居中排版、压近自然高清回 nil）与四角等比缩放，经 Services/AnnotateTextResizeHitTest.swift 在本地未旋转坐标系命中防吞边；序号大小与马赛克强度与线条粗细隔离且选中调整立即持久化为默认；多段折线箭头支持逐点单击落点、Shift 角度吸附与双击/回车落定；双击贴图进入 8 手柄非破坏局部裁剪模式
+Services/AnnotateTextResizeHitTest.swift: 文本框四边与四角热区优先级判定（outward=6、inward=clamp(min(w,h)/4,2,4)、单行窄框禁用上下边防吞左右边，返回对应旋转感知双向光标类型）
+Services/AnnotateWheelController.swift / AnnotateState+WheelAdjust.swift / Components/AnnotateWheelHudView.swift: 标注画布鼠标滚轮/触控板调参路由器、450ms 合并撤销事务与 0.8s 紧凑胶囊 HUD（主滚轮调线宽/实心圆角/模糊强度/聚光灯暗度/序号/字号/放大倍率/贴纸缩放/水印透明度；Option/Shift 或横向滚轮调矩形与聚光灯圆角、放大镜线宽或旋转角度；⌘+滚轮缩放画布、放大后空白触控板优先平移）
 Models/AnnotateStamp.swift / Components/AnnotateStampPicker.swift: 贴纸库包含 12 枚中文常用/标注徽章（zh-*，思源黑体排版）与方向/指引路标贴纸（arrow-up/down/left/right、no-entry、flag-start）；中文界面优先展示中文贴纸分组
 Managers/AnnotateWindow.swift: Esc 阶梯。先取消选中，再关窗
 Managers/AnnotateWindowController.swift: 默认按 annotate.showsSidebarOnOpen（默认关闭）并以 preferredWindowSize(for:visibleScreenSize:showsSidebar:) 按图幅自适应开窗（支持 revealBackdropStudio() 展开侧栏）；AnnotateSaveClosePolicy 在磁盘文件已与画布一致且无修改时让完成/⌘S 零重渲染直接关窗、复制并关闭直接复用原文件不覆写磁盘

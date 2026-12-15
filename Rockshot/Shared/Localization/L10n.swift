@@ -6227,6 +6227,20 @@ nonisolated enum L10n {
         comment: "Annotate preferences setting description for activating Annotate after drag-to-app"
       )
     }
+    static var scrollWheelAdjustTitle: String {
+      string(
+        "preferences-capture.annotate-scroll-wheel-adjust-title",
+        defaultValue: "Adjust properties with scroll wheel",
+        comment: "Annotate preferences setting title for using the scroll wheel to adjust stroke width, font size, blur, etc."
+      )
+    }
+    static var scrollWheelAdjustDescription: String {
+      string(
+        "preferences-capture.annotate-scroll-wheel-adjust-description",
+        defaultValue: "Scroll to change stroke width, font size, blur intensity, or opacity (hold Option or scroll horizontally for secondary property; Cmd+scroll always zooms)",
+        comment: "Annotate preferences setting description for scroll wheel property adjustment"
+      )
+    }
   }
 
   enum PreferencesShortcuts {
@@ -8937,6 +8951,36 @@ nonisolated enum L10n {
         defaultValue: "Arrange",
         comment: "Context-menu submenu for changing layer stacking order"
       )
+    }
+    static var wheelHudStroke: String {
+      string("annotate.wheel-hud.stroke", defaultValue: "Stroke", comment: "HUD label for stroke width")
+    }
+    static var wheelHudBlur: String {
+      string("annotate.wheel-hud.blur", defaultValue: "Blur", comment: "HUD label for blur intensity")
+    }
+    static var wheelHudDim: String {
+      string("annotate.wheel-hud.dim", defaultValue: "Dim", comment: "HUD label for spotlight dim opacity")
+    }
+    static var wheelHudCounterSize: String {
+      string("annotate.wheel-hud.counter-size", defaultValue: "Size", comment: "HUD label for counter size")
+    }
+    static var wheelHudFontSize: String {
+      string("annotate.wheel-hud.font-size", defaultValue: "Font", comment: "HUD label for text font size")
+    }
+    static var wheelHudZoom: String {
+      string("annotate.wheel-hud.zoom", defaultValue: "Zoom", comment: "HUD label for magnifier zoom")
+    }
+    static var wheelHudCornerRadius: String {
+      string("annotate.wheel-hud.corner-radius", defaultValue: "Radius", comment: "HUD label for corner radius")
+    }
+    static var wheelHudScale: String {
+      string("annotate.wheel-hud.scale", defaultValue: "Size", comment: "HUD label for uniform scale")
+    }
+    static var wheelHudOpacity: String {
+      string("annotate.wheel-hud.opacity", defaultValue: "Opacity", comment: "HUD label for watermark opacity")
+    }
+    static var wheelHudRotate: String {
+      string("annotate.wheel-hud.rotate", defaultValue: "Rotate", comment: "HUD label for rotation degrees")
     }
     static var bringToFront: String {
       string(

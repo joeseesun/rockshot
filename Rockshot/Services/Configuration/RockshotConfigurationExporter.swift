@@ -283,6 +283,10 @@ enum RockshotConfigurationExporter {
       defaults.boolValue(PreferencesKeys.annotateHighlighterTextSnappingEnabled, default: true)
     )
     writer.value(
+      "scroll_wheel_adjust_enabled",
+      AnnotateScrollWheelAdjustPreference.isEnabled(userDefaults: defaults)
+    )
+    writer.value(
       "measure_unit",
       defaults.string(forKey: PreferencesKeys.annotateMeasureUnit).flatMap(MeasureUnit.init(rawValue:))?.rawValue
         ?? MeasureUnit.points.rawValue

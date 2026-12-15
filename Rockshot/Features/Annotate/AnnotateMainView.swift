@@ -67,6 +67,10 @@ struct AnnotateMainView: View {
           .contentShape(Rectangle()) // Constrain hit-test area to frame bounds
           .clipped() // Prevent canvas content from overlapping toolbar/bottombar
           .overlay(alignment: inspectorPlacement == .top ? .top : .bottom) { floatingInspector }
+          .overlay(alignment: inspectorPlacement == .top ? .bottom : .top) {
+            AnnotateWheelHudView(hud: state.wheelHud)
+              .padding(.vertical, 16)
+          }
       }
 
       Divider()

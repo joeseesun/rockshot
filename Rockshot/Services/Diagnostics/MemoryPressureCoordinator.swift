@@ -78,6 +78,7 @@ final class MemoryPressureCoordinator {
     // not 15s after switching back to another app between screenshots.
     if fromSystemPressure || aggressive {
       AreaSelectionController.shared.trimIdleWindowPool()
+      InlineAreaAnnotateCoordinator.shared.trimIdleWindowPool()
       SystemWallpaperManager.shared.clearMemoryCaches(aggressive: aggressive)
       AnnotateExporter.clearWallpaperBlurCache()
       AnnotateBackdropRenderer.clearCache()

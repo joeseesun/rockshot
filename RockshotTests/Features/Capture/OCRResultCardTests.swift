@@ -330,18 +330,61 @@ final class OCRResultCardTests: XCTestCase {
 
   func testComparisonWindowCollapsedFrameUsesCompactWidthAndPersistsPreference() {
     let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
-    let anchor = CGRect(x: 120, y: 120, width: 520, height: 340)
+    let anchor = CGRect(x: 120, y: 120, width: 795, height: 155)
+    let sampleText = "Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6"
 
     let expanded = OCRResultCardManager.initialFrame(for: anchor, visible: screen, showsImagePane: true)
-    let compact = OCRResultCardManager.initialFrame(for: anchor, visible: screen, showsImagePane: false)
+    let compact = OCRResultCardManager.initialFrame(
+      for: anchor,
+      visible: screen,
+      showsImagePane: false,
+      recognizedText: sampleText
+    )
 
-    XCTAssertGreaterThanOrEqual(expanded.width, 920)
+    XCTAssertGreaterThanOrEqual(expanded.width, 740)
+    XCTAssertLessThanOrEqual(expanded.width, 980)
+    XCTAssertGreaterThanOrEqual(expanded.height, 380)
+    XCTAssertLessThanOrEqual(expanded.height, 640)
     XCTAssertEqual(compact.width, TranslationCardManager.cardWidth, accuracy: 0.5)
+    XCTAssertLessThan(compact.height, 380)
     XCTAssertTrue(screen.contains(compact))
 
     let defaults = UserDefaultsFactory.make()
-    XCTAssertTrue(OCRResultCardManager.storedShowsImagePane(defaults: defaults))
-    defaults.set(false, forKey: PreferencesKeys.comparisonWindowShowsImagePane)
     XCTAssertFalse(OCRResultCardManager.storedShowsImagePane(defaults: defaults))
+    defaults.set(true, forKey: PreferencesKeys.comparisonWindowShowsImagePane)
+    XCTAssertTrue(OCRResultCardManager.storedShowsImagePane(defaults: defaults))
+  }
+
+  func testComparisonWindowRememberedSizesRoundTripPerModeAndClampToScreen() {
+    let defaults = UserDefaultsFactory.make()
+    XCTAssertNil(OCRResultCardManager.storedSize(showsImagePane: false, defaults: defaults))
+    XCTAssertNil(OCRResultCardManager.storedSize(showsImagePane: true, defaults: defaults))
+
+    OCRResultCardManager.storeSize(CGSize(width: 480, height: 310), showsImagePane: false, defaults: defaults)
+    OCRResultCardManager.storeSize(CGSize(width: 860, height: 500), showsImagePane: true, defaults: defaults)
+
+    XCTAssertEqual(OCRResultCardManager.storedSize(showsImagePane: false, defaults: defaults), CGSize(width: 480, height: 310))
+    XCTAssertEqual(OCRResultCardManager.storedSize(showsImagePane: true, defaults: defaults), CGSize(width: 860, height: 500))
+
+    let smallScreen = CGRect(x: 0, y: 0, width: 720, height: 420)
+    let anchor = CGRect(x: 50, y: 50, width: 300, height: 200)
+    let restoredCompact = OCRResultCardManager.initialFrame(
+      for: anchor,
+      visible: smallScreen,
+      showsImagePane: false,
+      preferredSize: OCRResultCardManager.storedSize(showsImagePane: false, defaults: defaults)
+    )
+    XCTAssertEqual(restoredCompact.width, 480, accuracy: 0.5)
+    XCTAssertEqual(restoredCompact.height, 310, accuracy: 0.5)
+
+    let clampedExpanded = OCRResultCardManager.initialFrame(
+      for: anchor,
+      visible: smallScreen,
+      showsImagePane: true,
+      preferredSize: OCRResultCardManager.storedSize(showsImagePane: true, defaults: defaults)
+    )
+    XCTAssertTrue(smallScreen.contains(clampedExpanded))
+    XCTAssertEqual(clampedExpanded.width, 720 - 28, accuracy: 0.5)
+    XCTAssertEqual(clampedExpanded.height, 420 - 28, accuracy: 0.5)
   }
 }

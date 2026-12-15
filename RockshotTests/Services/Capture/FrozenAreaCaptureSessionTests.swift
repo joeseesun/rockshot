@@ -6,6 +6,7 @@
 //
 
 import CoreGraphics
+import IOSurface
 import XCTest
 @testable import Rockshot
 
@@ -904,5 +905,98 @@ final class FrozenAreaCaptureSessionTests: XCTestCase {
                   "Re-freezing display 1 must not affect display 2's snapshot")
     XCTAssertTrue((session.backdrop(for: 1)?.image as AnyObject) === (blueImage as AnyObject),
                   "Display 1 must reflect the re-frozen blue snapshot")
+  }
+
+  // MARK: - BackdropIOSurfaceBuilder
+
+  func testBackdropIOSurfaceBuilder_preservesOrientationAndMatchesFallback() throws {
+    let displayP3 = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
+
+    func makeTopRedBottomBlueImage(bitmapInfo: UInt32) throws -> CGImage {
+      let ctx = try XCTUnwrap(CGContext(
+        data: nil,
+        width: 4,
+        height: 4,
+        bitsPerComponent: 8,
+        bytesPerRow: 16,
+        space: displayP3,
+        bitmapInfo: bitmapInfo
+      ))
+      ctx.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+      ctx.fill(CGRect(x: 0, y: 2, width: 4, height: 2)) // top half in CG bottom-left coordinates
+      ctx.setFillColor(red: 0, green: 0, blue: 1, alpha: 1)
+      ctx.fill(CGRect(x: 0, y: 0, width: 4, height: 2)) // bottom half in CG bottom-left coordinates
+      return try XCTUnwrap(ctx.makeImage())
+    }
+
+    let bgraImage = try makeTopRedBottomBlueImage(
+      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+    )
+    let rgbaImage = try makeTopRedBottomBlueImage(
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+    )
+
+    let bgraSurface = try XCTUnwrap(BackdropIOSurfaceBuilder.makeSurface(from: bgraImage))
+    let rgbaSurface = try XCTUnwrap(BackdropIOSurfaceBuilder.makeSurface(from: rgbaImage))
+
+    XCTAssertEqual(bgraSurface.width, 4)
+    XCTAssertEqual(bgraSurface.height, 4)
+    XCTAssertEqual(IOSurfaceCopyValue(bgraSurface, kIOSurfaceColorSpace) as? String, CGColorSpace.displayP3 as String)
+
+    func topAndBottomBGRA(of surface: IOSurface) -> ([UInt8], [UInt8]) {
+      surface.lock(options: .readOnly, seed: nil)
+      defer { surface.unlock(options: .readOnly, seed: nil) }
+      let ptr = surface.baseAddress.assumingMemoryBound(to: UInt8.self)
+      let bpr = surface.bytesPerRow
+      let top = [ptr[0], ptr[1], ptr[2], ptr[3]]
+      let botOffset = 3 * bpr
+      let bot = [ptr[botOffset], ptr[botOffset + 1], ptr[botOffset + 2], ptr[botOffset + 3]]
+      return (top, bot)
+    }
+
+    let bgraPixels = topAndBottomBGRA(of: bgraSurface)
+    let rgbaPixels = topAndBottomBGRA(of: rgbaSurface)
+    XCTAssertEqual(bgraPixels.0, rgbaPixels.0)
+    XCTAssertEqual(bgraPixels.1, rgbaPixels.1)
+    // Top row is red (high R at index 2 in 32BGRA), bottom row is blue (high B at index 0 in 32BGRA).
+    XCTAssertGreaterThan(bgraPixels.0[2], bgraPixels.0[0])
+    XCTAssertGreaterThan(bgraPixels.1[0], bgraPixels.1[2])
+  }
+
+  func testBackdropIOSurfaceBuilder_attachesCustomICCColorSpaceAndForwardsThroughSession() throws {
+    let iccURL = URL(fileURLWithPath: "/System/Library/ColorSync/Profiles/AdobeRGB1998.icc")
+    let iccData = try? Data(contentsOf: iccURL)
+    let customCS = iccData.flatMap { CGColorSpace(iccData: $0 as CFData) }
+      ?? CGColorSpaceCreateDeviceRGB()
+    let ctx = try XCTUnwrap(CGContext(
+      data: nil,
+      width: 8,
+      height: 8,
+      bitsPerComponent: 8,
+      bytesPerRow: 32,
+      space: customCS,
+      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+    ))
+    ctx.setFillColor(red: 0.2, green: 0.7, blue: 0.3, alpha: 1)
+    ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+    let image = try XCTUnwrap(ctx.makeImage())
+    let surface = try XCTUnwrap(BackdropIOSurfaceBuilder.makeSurface(from: image))
+
+    if iccData != nil, customCS.name == nil {
+      let attached = IOSurfaceCopyValue(surface, kIOSurfaceColorSpace)
+      XCTAssertNotNil(attached as? Data, "Unnamed ICC profile should attach ICC data to kIOSurfaceColorSpace")
+    }
+
+    let snapshot = FrozenDisplaySnapshot(
+      displayID: 42,
+      screenFrame: CGRect(x: 0, y: 0, width: 4, height: 4),
+      scaleFactor: 2.0,
+      colorSpaceName: nil,
+      image: image,
+      backdropSurface: surface
+    )
+    let session = FrozenAreaCaptureSession.fromSnapshot(snapshot)
+    XCTAssertTrue(session.backdrop(for: 42)?.surface === surface)
+    XCTAssertTrue(session.backdrops[42]?.surface === surface)
   }
 }

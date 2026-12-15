@@ -41,7 +41,7 @@ struct OCRResultCardView: View {
       Divider()
       if showsImagePane {
         GeometryReader { proxy in
-          let rightWidth = min(proxy.size.width * 0.54, max(372, proxy.size.width * 0.42))
+          let rightWidth = min(proxy.size.width * 0.54, max(320, proxy.size.width * 0.44))
           HStack(spacing: 0) {
             imagePane
               .frame(maxWidth: .infinity, maxHeight: .infinity)

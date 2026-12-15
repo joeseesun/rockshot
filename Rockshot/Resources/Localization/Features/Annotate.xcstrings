@@ -39423,6 +39423,76 @@
           }
         }
       }
+    },
+    "annotate.wheel-hud.stroke": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Stroke" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "线宽" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "線寬" } }
+      }
+    },
+    "annotate.wheel-hud.blur": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Blur" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "模糊" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "模糊" } }
+      }
+    },
+    "annotate.wheel-hud.dim": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Dim" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "压暗" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "壓暗" } }
+      }
+    },
+    "annotate.wheel-hud.counter-size": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Size" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "序号" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "序號" } }
+      }
+    },
+    "annotate.wheel-hud.font-size": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Font" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "字号" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "字號" } }
+      }
+    },
+    "annotate.wheel-hud.zoom": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Zoom" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "倍率" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "倍率" } }
+      }
+    },
+    "annotate.wheel-hud.corner-radius": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Radius" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "圆角" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "圓角" } }
+      }
+    },
+    "annotate.wheel-hud.scale": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Size" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "尺寸" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "尺寸" } }
+      }
+    },
+    "annotate.wheel-hud.opacity": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Opacity" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "透明度" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "透明度" } }
+      }
+    },
+    "annotate.wheel-hud.rotate": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Rotate" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "旋转" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "旋轉" } }
+      }
     }
   },
   "version": "1.0"

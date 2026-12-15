@@ -59,6 +59,17 @@ enum ReleaseNotesCatalog {
 
   nonisolated static let bundledEntries: [ReleaseNoteEntry] = [
     ReleaseNoteEntry(
+      version: "2.9.15",
+      build: "278",
+      date: "2026-12-15",
+      headline: "多屏零拷贝显存极速响应 · 小巧自适应 OCR 卡片 · 滚轮直调参数与文本框四边缩放",
+      highlights: [
+        "多屏 ⇧⌘7 / ⇧⌘4 零拷贝显存提速与暖面板复用（#23）：全屏冻结底图改为后台并行构造 IOSurface + AppKit 原生 CALayer 直出，绕开主线程 CPU 色域转换，配合 45 秒面板暖池与非交集副屏裁剪显著消除多屏唤起与松手卡顿。",
+        "小巧自适应 OCR 结果窗（⇧⌘2）：默认以 440pt 紧凑卡片呈现并按文本行数贴合高度，分别记住单栏与双栏手调尺寸，需要对照原图或划词时右上角一键展开。",
+        "鼠标滚轮双层调参 & 文本框四边自由调整：直滚调线宽/马赛克/字号/透明度，⌥+滚轮调圆角/角度并附轻 HUD 提示；文本框支持四边拖拽调换行宽与最小高度；Windows v0.6.11 与 Linux v0.6.12 同步上线。"
+      ]
+    ),
+    ReleaseNoteEntry(
       version: "2.9.14",
       build: "277",
       date: "2026-12-15",

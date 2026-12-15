@@ -7,20 +7,50 @@
 //  [INPUT]: 依赖 AnnotateState（与编辑器共用的标注状态与 quickProperties 绑定）、InlineAreaAnnotateSession、
 //           InlineAnnotateToolbarLayout、InlineAreaUnifiedFloatingBar、InlineAreaSelectionResizeOverlay、
 //           AnnotateTextFontMenu、BlurStyleGlyphView、BlurOverflowMenuButton 与 ChatPrivacyGlyphView
-//  [OUTPUT]: 提供 InlineAreaAnnotateCoordinator 与选区内标注面板（含单行悬浮胶囊控制条、属性条、AI 停靠区及避让碰撞几何）
-//  [POS]: 截图选区内直接标注的界面层。属性条与编辑器浮动检查器读同一组 state 绑定，行为一致。
+//  [OUTPUT]: 提供 InlineAreaAnnotateCoordinator（含屏幕/Space/内存压力淘汰的暖面板复用池）、基于原生 CALayer 底图的选区容器与选区内标注面板（含单行悬浮胶囊控制条、属性条、AI 停靠区及避让碰撞几何）
+//  [POS]: 截图选区内直接标注的界面层。全屏冻结底图由 AppKit 原生 CALayer 直接承载，避免 SwiftUI _SwiftUIProxyImage 同步主线程 CPU 色域转换；属性条与编辑器浮动检查器读同一组 state 绑定，行为一致。
 //         单行悬浮工具条默认位于选区下方（annotateInlineToolbarSide），集成标注工具、同区录视频/GIF、贴图、长截图、OCR、翻译、美化编辑器入口与复制/完成按钮
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
 import AppKit
+import Darwin
+import IOSurface
+import QuartzCore
 import SwiftUI
 
 @MainActor
 final class InlineAreaAnnotateCoordinator {
   static let shared = InlineAreaAnnotateCoordinator()
   private var activeWindows: [InlineAreaAnnotatePanel] = []
+  private var windowPool: [CGDirectDisplayID: InlineAreaAnnotatePanel] = [:]
+  private var idlePoolTrimTask: Task<Void, Never>?
+  private var idlePoolRebuildTask: Task<Void, Never>?
+  private var screenChangeObserver: NSObjectProtocol?
+  private var spaceChurnObservers: [NSObjectProtocol] = []
   private var previouslyActiveApplication: NSRunningApplication?
+
+  private init() {
+    screenChangeObserver = NotificationCenter.default.addObserver(
+      forName: NSApplication.didChangeScreenParametersNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.handleScreenParametersChanged()
+      }
+    }
+
+    let workspaceCenter = NSWorkspace.shared.notificationCenter
+    for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didWakeNotification] {
+      let observer = workspaceCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated {
+          self?.scheduleIdlePoolEviction()
+        }
+      }
+      spaceChurnObservers.append(observer)
+    }
+  }
 
   var isActive: Bool {
     !activeWindows.isEmpty
@@ -29,6 +59,62 @@ final class InlineAreaAnnotateCoordinator {
   func cancelActiveSession() {
     guard isActive else { return }
     closeActiveWindows()
+  }
+
+  /// Releases idle pooled panels and their WindowServer backing stores. Safe no-op while a session is active.
+  func trimIdleWindowPool() {
+    guard !isActive, !windowPool.isEmpty else { return }
+    idlePoolTrimTask?.cancel()
+    idlePoolTrimTask = nil
+    idlePoolRebuildTask?.cancel()
+    idlePoolRebuildTask = nil
+    for (_, panel) in windowPool {
+      panel.closeForTeardown()
+    }
+    windowPool.removeAll()
+    malloc_zone_pressure_relief(nil, 0)
+  }
+
+  private func scheduleIdlePoolTrim() {
+    guard !DatabaseManager.isRunningUnderXCTest else { return }
+    idlePoolTrimTask?.cancel()
+    idlePoolTrimTask = Task { @MainActor [weak self] in
+      do {
+        try await Task.sleep(for: .seconds(45))
+      } catch {
+        return
+      }
+      guard let self, !self.isActive else { return }
+      self.trimIdleWindowPool()
+    }
+  }
+
+  private func scheduleIdlePoolEviction() {
+    guard !windowPool.isEmpty else { return }
+    idlePoolRebuildTask?.cancel()
+    idlePoolRebuildTask = Task { @MainActor [weak self] in
+      do {
+        try await Task.sleep(for: .milliseconds(500))
+      } catch {
+        return
+      }
+      guard let self, !self.isActive else { return }
+      self.trimIdleWindowPool()
+    }
+  }
+
+  private func handleScreenParametersChanged() {
+    if !isActive {
+      trimIdleWindowPool()
+      return
+    }
+    let currentDisplayIDs = Set(NSScreen.screens.compactMap(\.displayID))
+    for displayID in Set(windowPool.keys).subtracting(currentDisplayIDs) {
+      guard let panel = windowPool[displayID],
+            !activeWindows.contains(where: { $0 === panel }) else { continue }
+      panel.closeForTeardown()
+      windowPool.removeValue(forKey: displayID)
+    }
   }
 
   func start(
@@ -47,6 +133,10 @@ final class InlineAreaAnnotateCoordinator {
   ) {
     let startTimestamp = CFAbsoluteTimeGetCurrent()
     closeActiveWindows()
+    idlePoolTrimTask?.cancel()
+    idlePoolTrimTask = nil
+    idlePoolRebuildTask?.cancel()
+    idlePoolRebuildTask = nil
     let availableScreens = screens.filter { screen in
       guard let displayID = screen.displayID else { return false }
       return backdrops[displayID] != nil
@@ -94,7 +184,7 @@ final class InlineAreaAnnotateCoordinator {
     }
 
     let desktopFrame = InlineAreaAnnotateSession.desktopFrame(for: availableScreens.map(\.frame))
-    let displays = availableScreens.compactMap { screen -> InlineAreaAnnotateDisplay? in
+    let rawDisplays = availableScreens.compactMap { screen -> InlineAreaAnnotateDisplay? in
       guard let displayID = screen.displayID,
             let backdrop = backdrops[displayID] else { return nil }
       return InlineAreaAnnotateDisplay(
@@ -102,9 +192,14 @@ final class InlineAreaAnnotateCoordinator {
         screenFrame: screen.frame,
         localFrame: InlineAreaAnnotateSession.localFrame(for: screen.frame, in: desktopFrame),
         controlInsets: InlineAreaControlInsets(screen: screen),
-        backdropImage: NSImage(cgImage: backdrop.image, size: screen.frame.size),
-        backdropCGImage: backdrop.image
+        backdropCGImage: backdrop.image,
+        backdropSurface: backdrop.surface,
+        backdropScaleFactor: backdrop.scaleFactor
       )
+    }
+    // Present the primary display first so the pointer's screen paints and becomes key immediately.
+    let displays = rawDisplays.sorted { lhs, rhs in
+      (lhs.displayID == primaryDisplayID) && (rhs.displayID != primaryDisplayID)
     }
     guard !displays.isEmpty else {
       wrappedOnComplete(.failure(.noDisplayFound))
@@ -126,8 +221,17 @@ final class InlineAreaAnnotateCoordinator {
       onComplete: wrappedOnComplete
     )
 
-    let windows = displays.map { display in
-      InlineAreaAnnotatePanel(display: display, session: session)
+    var reusedCount = 0
+    let windows = displays.map { display -> InlineAreaAnnotatePanel in
+      if let pooled = windowPool[display.displayID] {
+        reusedCount += 1
+        pooled.isPooled = true
+        pooled.configure(display: display, session: session)
+        return pooled
+      }
+      let panel = InlineAreaAnnotatePanel(display: display, session: session, pooled: true)
+      windowPool[display.displayID] = panel
+      return panel
     }
     activeWindows = windows
 
@@ -135,6 +239,9 @@ final class InlineAreaAnnotateCoordinator {
       window.onClose = { [weak self, weak window] in
         guard let self, let window else { return }
         self.activeWindows.removeAll { $0 === window }
+        if self.activeWindows.isEmpty {
+          self.scheduleIdlePoolTrim()
+        }
       }
       session.attach(window: window)
       window.orderFrontRegardless()
@@ -152,6 +259,7 @@ final class InlineAreaAnnotateCoordinator {
       "Inline area annotate overlay activated",
       context: [
         "displayCount": "\(windows.count)",
+        "reusedPanels": "\(reusedCount)",
         "duration_ms": "\(durationMs)",
       ]
     )
@@ -171,13 +279,23 @@ final class InlineAreaAnnotateCoordinator {
 final class InlineAreaAnnotatePanel: NSPanel {
   var onClose: (() -> Void)?
   let displayID: CGDirectDisplayID
+  var isPooled: Bool
 
-  private let session: InlineAreaAnnotateSession
+  private weak var session: InlineAreaAnnotateSession?
   private var didNotifyClose = false
+  private let containerView: InlineAreaBackdropContainerView
 
-  init(display: InlineAreaAnnotateDisplay, session: InlineAreaAnnotateSession) {
+  var hasBackdropContents: Bool {
+    containerView.hasBackdropContents
+  }
+
+  init(display: InlineAreaAnnotateDisplay, session: InlineAreaAnnotateSession, pooled: Bool = false) {
     displayID = display.displayID
+    self.isPooled = pooled
     self.session = session
+    self.containerView = InlineAreaBackdropContainerView(
+      frame: CGRect(origin: .zero, size: display.screenFrame.size)
+    )
     super.init(
       contentRect: display.screenFrame,
       styleMask: [.borderless, .nonactivatingPanel],
@@ -200,8 +318,21 @@ final class InlineAreaAnnotatePanel: NSPanel {
 
     isMovable = false
     isMovableByWindowBackground = false
-    minSize = display.screenFrame.size
-    maxSize = display.screenFrame.size
+    contentView = containerView
+    configure(display: display, session: session)
+  }
+
+  func configure(display: InlineAreaAnnotateDisplay, session: InlineAreaAnnotateSession) {
+    self.session = session
+    self.didNotifyClose = false
+
+    if frame != display.screenFrame {
+      setFrame(display.screenFrame, display: false)
+    } else {
+      minSize = display.screenFrame.size
+      maxSize = display.screenFrame.size
+    }
+    level = .screenSaver
     if let nsAppearance = ThemeManager.shared.nsAppearance {
       appearance = nsAppearance
     } else {
@@ -209,13 +340,17 @@ final class InlineAreaAnnotatePanel: NSPanel {
       appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
     }
 
+    containerView.applyBackdrop(
+      display.backdropCGImage,
+      surface: display.backdropSurface,
+      scaleFactor: display.backdropScaleFactor
+    )
     let rootView = InlineAreaAnnotateRootView(
       session: session,
       display: display
     )
     .preferredColorScheme(ThemeManager.shared.systemAppearance)
-    let hostingView = InlineAreaHostingView(rootView: rootView)
-    contentView = hostingView
+    containerView.updateRootView(rootView)
   }
 
   override var canBecomeKey: Bool {
@@ -233,21 +368,136 @@ final class InlineAreaAnnotatePanel: NSPanel {
   }
 
   override func keyDown(with event: NSEvent) {
-    if session.handleKeyEvent(event) { return }
+    if session?.handleKeyEvent(event) == true { return }
     super.keyDown(with: event)
   }
 
   override func keyUp(with event: NSEvent) {
-    if session.handleKeyEvent(event) { return }
+    if session?.handleKeyEvent(event) == true { return }
     super.keyUp(with: event)
   }
 
   override func close() {
-    super.close()
+    let activeSession = session
+    let closeCallback = onClose
+    session = nil
+    onClose = nil
+    containerView.clearBackdrop()
+    containerView.clearRootView()
+
+    if isPooled {
+      orderOut(nil)
+    } else {
+      super.close()
+    }
+
     guard !didNotifyClose else { return }
     didNotifyClose = true
-    session.windowDidClose()
-    onClose?()
+    activeSession?.windowDidClose()
+    closeCallback?()
+  }
+
+  func closeForTeardown() {
+    isPooled = false
+    session = nil
+    onClose = nil
+    containerView.clearBackdrop()
+    containerView.clearRootView()
+    super.close()
+  }
+}
+
+private final class InlineAreaBackdropContainerView: NSView {
+  private static let disabledLayerActions: [String: CAAction] = [
+    "bounds": NSNull(),
+    "position": NSNull(),
+    "frame": NSNull(),
+    "contents": NSNull(),
+    "contentsScale": NSNull(),
+    "hidden": NSNull(),
+    "backgroundColor": NSNull(),
+  ]
+
+  private let backdropView: NSView
+  private let backdropLayer: CALayer
+  private let hostingView: InlineAreaHostingView
+
+  var hasBackdropContents: Bool {
+    backdropLayer.contents != nil
+  }
+
+  override init(frame frameRect: NSRect) {
+    let localBounds = CGRect(origin: .zero, size: frameRect.size)
+    let backdropView = NSView(frame: localBounds)
+    backdropView.wantsLayer = true
+    backdropView.autoresizingMask = [.width, .height]
+
+    let backdropLayer = CALayer()
+    backdropLayer.frame = localBounds
+    backdropLayer.contentsGravity = .resize
+    backdropLayer.actions = Self.disabledLayerActions
+    backdropLayer.isOpaque = true
+    backdropLayer.backgroundColor = NSColor.black.cgColor
+    backdropLayer.isHidden = true
+    backdropView.layer?.addSublayer(backdropLayer)
+
+    let hostingView = InlineAreaHostingView(rootView: AnyView(EmptyView()))
+    hostingView.frame = localBounds
+    hostingView.autoresizingMask = [.width, .height]
+
+    self.backdropView = backdropView
+    self.backdropLayer = backdropLayer
+    self.hostingView = hostingView
+    super.init(frame: frameRect)
+    autoresizesSubviews = true
+    addSubview(backdropView)
+    addSubview(hostingView)
+  }
+
+  @available(*, unavailable)
+  required init?(coder _: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func acceptsFirstMouse(for _: NSEvent?) -> Bool {
+    true
+  }
+
+  override func layout() {
+    super.layout()
+    backdropView.frame = bounds
+    hostingView.frame = bounds
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    backdropLayer.frame = backdropView.bounds
+    CATransaction.commit()
+  }
+
+  func applyBackdrop(_ image: CGImage, surface: IOSurface?, scaleFactor: CGFloat) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    backdropLayer.frame = backdropView.bounds
+    backdropLayer.contentsScale = max(scaleFactor, 1.0)
+    backdropLayer.contents = surface ?? image
+    backdropLayer.isHidden = false
+    CATransaction.commit()
+  }
+
+  func clearBackdrop() {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    backdropLayer.contents = nil
+    backdropLayer.contentsScale = 1.0
+    backdropLayer.isHidden = true
+    CATransaction.commit()
+  }
+
+  func updateRootView<Content: View>(_ rootView: Content) {
+    hostingView.rootView = AnyView(rootView)
+  }
+
+  func clearRootView() {
+    hostingView.rootView = AnyView(EmptyView())
   }
 }
 
@@ -317,26 +567,25 @@ private struct InlineAreaAnnotateRootView: View {
         .flatMap { viewportBounds.contains($0) ? $0 : nil }
 
       ZStack(alignment: .topLeading) {
-        ForEach(session.displays) { backdropDisplay in
-          Image(nsImage: backdropDisplay.backdropImage)
-            .resizable()
-            .frame(width: backdropDisplay.localFrame.width, height: backdropDisplay.localFrame.height)
-            .position(
-              x: backdropDisplay.localFrame.midX - display.localFrame.minX,
-              y: backdropDisplay.localFrame.midY - display.localFrame.minY
-            )
-        }
-
         selectionDimLayer(size: geometry.size, rect: viewportRect)
 
         if let desktopRect, let viewportRect {
           if session.phase == .annotating {
-            annotateSurface(
-              rect: viewportRect,
-              usesBackdropPreview: isSelectionPreviewing,
-              hostsTextEditor: session.textEditorDisplayID(for: desktopRect) == display.displayID
-            )
-            if !session.isIntelligenceBusy {
+            if InlineAreaAnnotateSession.shouldRenderAnnotateSurface(
+              displayLocalFrame: display.localFrame,
+              selectionDesktopRect: desktopRect
+            ) {
+              annotateSurface(
+                rect: viewportRect,
+                usesBackdropPreview: isSelectionPreviewing,
+                hostsTextEditor: session.textEditorDisplayID(for: desktopRect) == display.displayID
+              )
+            }
+            if !session.isIntelligenceBusy,
+               InlineAreaAnnotateSession.shouldRenderResizeHandles(
+                 displayLocalFrame: display.localFrame,
+                 selectionDesktopRect: desktopRect
+               ) {
               resizeHandles(
                 rect: viewportRect,
                 desktopRect: desktopRect,
@@ -346,7 +595,11 @@ private struct InlineAreaAnnotateRootView: View {
             if session.controlDisplayID(for: desktopRect) == display.displayID {
               controls(rect: viewportRect, desktopRect: desktopRect, containerSize: geometry.size)
             }
-          } else {
+          } else if InlineAreaAnnotateSession.shouldRenderResizeHandles(
+            displayLocalFrame: display.localFrame,
+            selectionDesktopRect: desktopRect,
+            handleMargin: 8
+          ) {
             selectionBorder(rect: viewportRect)
           }
         }
@@ -386,6 +639,7 @@ private struct InlineAreaAnnotateRootView: View {
           containerSize: geometry.size
         )
       }
+      .contentShape(Rectangle())
       .coordinateSpace(name: InlineAreaCoordinateSpace.root)
       .onContinuousHover(coordinateSpace: .named(InlineAreaCoordinateSpace.root)) { phase in
         switch phase {
@@ -540,14 +794,9 @@ private struct InlineAreaAnnotateRootView: View {
   }
 
   private func selectionDimLayer(size: CGSize, rect: CGRect?) -> some View {
-    Canvas { context, canvasSize in
-      var path = Path(CGRect(origin: .zero, size: canvasSize))
-      if let rect {
-        path.addPath(Path(rect.standardized))
-      }
-      context.fill(path, with: .color(.black.opacity(0.42)), style: FillStyle(eoFill: true))
-    }
-    .frame(width: size.width, height: size.height)
+    InlineAreaDimCutoutShape(cutoutRect: rect)
+      .fill(Color.black.opacity(0.42), style: FillStyle(eoFill: true))
+      .frame(width: size.width, height: size.height)
   }
 
   private func annotateSurface(rect: CGRect, usesBackdropPreview: Bool, hostsTextEditor: Bool) -> some View {
@@ -555,10 +804,16 @@ private struct InlineAreaAnnotateRootView: View {
     let displayScale = max(rect.width / max(imageSize.width, 1), 0.0001)
 
     return ZStack {
-      if !usesBackdropPreview, let image = session.state.effectiveSourceImage {
-        Image(nsImage: image)
-          .resizable()
-          .frame(width: rect.width, height: rect.height)
+      if !usesBackdropPreview,
+         session.showsEffectiveSourceImageOverlay,
+         let image = session.state.effectiveSourceImage,
+         let cgImage = AnnotateExporter.bestCGImage(from: image) {
+        InlineAreaCGImageOverlayView(
+          image: cgImage,
+          scaleFactor: InlineAreaAnnotateSession.imageScale(image)
+        )
+        .frame(width: rect.width, height: rect.height)
+        .allowsHitTesting(false)
       }
 
       CanvasDrawingView(
@@ -617,6 +872,10 @@ private struct InlineAreaAnnotateRootView: View {
       selectionBorder(rect: CGRect(origin: .zero, size: rect.size))
         .allowsHitTesting(false)
     )
+    .overlay(alignment: .top) {
+      AnnotateWheelHudView(hud: session.state.wheelHud)
+        .padding(.top, 12)
+    }
     .position(x: rect.midX, y: rect.midY)
   }
 
@@ -925,6 +1184,82 @@ private struct InlineAreaAnnotateRootView: View {
 
 private enum InlineAreaCoordinateSpace {
   static let root = "inline-area-annotate-root"
+}
+
+private struct InlineAreaDimCutoutShape: Shape {
+  var cutoutRect: CGRect?
+
+  func path(in rect: CGRect) -> Path {
+    var path = Path(rect)
+    if let cutoutRect, !cutoutRect.isEmpty {
+      path.addRect(cutoutRect.standardized)
+    }
+    return path
+  }
+}
+
+private struct InlineAreaCGImageOverlayView: NSViewRepresentable {
+  let image: CGImage
+  let scaleFactor: CGFloat
+
+  func makeNSView(context _: Context) -> InlineAreaCGImageLayerView {
+    let view = InlineAreaCGImageLayerView()
+    view.updateImage(image, scaleFactor: scaleFactor)
+    return view
+  }
+
+  func updateNSView(_ nsView: InlineAreaCGImageLayerView, context _: Context) {
+    nsView.updateImage(image, scaleFactor: scaleFactor)
+  }
+}
+
+private final class InlineAreaCGImageLayerView: NSView {
+  private static let disabledActions: [String: CAAction] = [
+    "bounds": NSNull(),
+    "position": NSNull(),
+    "frame": NSNull(),
+    "contents": NSNull(),
+    "contentsScale": NSNull(),
+  ]
+
+  private let imageLayer = CALayer()
+  private var currentImage: CGImage?
+  private var currentScaleFactor: CGFloat = 0
+
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    wantsLayer = true
+    imageLayer.frame = bounds
+    imageLayer.contentsGravity = .resize
+    imageLayer.actions = Self.disabledActions
+    layer?.addSublayer(imageLayer)
+  }
+
+  @available(*, unavailable)
+  required init?(coder _: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func layout() {
+    super.layout()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    imageLayer.frame = bounds
+    CATransaction.commit()
+  }
+
+  func updateImage(_ image: CGImage, scaleFactor: CGFloat) {
+    let normalizedScale = max(scaleFactor, 1.0)
+    guard currentImage !== image || currentScaleFactor != normalizedScale else { return }
+    currentImage = image
+    currentScaleFactor = normalizedScale
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    imageLayer.frame = bounds
+    imageLayer.contentsScale = normalizedScale
+    imageLayer.contents = image
+    CATransaction.commit()
+  }
 }
 
 /// Bridges the shared `AreaSelectionMagnifier` (an AppKit/CALayer component) into this

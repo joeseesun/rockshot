@@ -868,6 +868,101 @@ final class InlineAreaAnnotateSessionTests: XCTestCase {
   }
 
   @MainActor
+  func testShowsEffectiveSourceImageOverlayOnlyWhenPixelsDivergeFromBackdrop() throws {
+    let session = try makeSelectionSession()
+    session.beginSelection(at: CGPoint(x: 100, y: 80))
+    session.endSelection(at: CGPoint(x: 420, y: 320))
+
+    XCTAssertFalse(session.showsEffectiveSourceImageOverlay)
+
+    session.moveSelection(to: CGRect(x: 120, y: 100, width: 320, height: 240), refreshImage: true)
+    XCTAssertFalse(session.showsEffectiveSourceImageOverlay)
+
+    session.resizeSelection(
+      to: CGRect(x: 120, y: 100, width: 360, height: 260),
+      previousRect: CGRect(x: 120, y: 100, width: 320, height: 240)
+    )
+    XCTAssertFalse(session.showsEffectiveSourceImageOverlay)
+
+    session.state.imageAdjustments = ImageAdjustments(exposure: 15)
+    XCTAssertTrue(session.showsEffectiveSourceImageOverlay)
+
+    session.state.imageAdjustments = .identity
+    XCTAssertFalse(session.showsEffectiveSourceImageOverlay)
+
+    let replacementCG = try XCTUnwrap(TestImageFactory.solidColor(
+      width: 360, height: 260, red: 10, green: 20, blue: 30
+    ))
+    session.state.sourceImage = NSImage(cgImage: replacementCG, size: CGSize(width: 360, height: 260))
+    XCTAssertTrue(session.showsEffectiveSourceImageOverlay)
+  }
+
+  func testDisplayIntersectionGatingForSurfaceAndResizeHandles() {
+    let displayOne = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+    let displayTwo = CGRect(x: 1728, y: 0, width: 2560, height: 1440)
+    let selectionOnDisplayOne = CGRect(x: 200, y: 150, width: 600, height: 400)
+
+    XCTAssertTrue(InlineAreaAnnotateSession.shouldRenderAnnotateSurface(
+      displayLocalFrame: displayOne,
+      selectionDesktopRect: selectionOnDisplayOne
+    ))
+    XCTAssertFalse(InlineAreaAnnotateSession.shouldRenderAnnotateSurface(
+      displayLocalFrame: displayTwo,
+      selectionDesktopRect: selectionOnDisplayOne
+    ))
+
+    let crossDisplaySelection = CGRect(x: 1500, y: 100, width: 500, height: 400)
+    XCTAssertTrue(InlineAreaAnnotateSession.shouldRenderAnnotateSurface(
+      displayLocalFrame: displayOne,
+      selectionDesktopRect: crossDisplaySelection
+    ))
+    XCTAssertTrue(InlineAreaAnnotateSession.shouldRenderAnnotateSurface(
+      displayLocalFrame: displayTwo,
+      selectionDesktopRect: crossDisplaySelection
+    ))
+
+    // Touching the shared edge within handleMargin still shows resize handles on the adjacent display.
+    let edgeSelection = CGRect(x: 1428, y: 200, width: 300, height: 300)
+    XCTAssertFalse(InlineAreaAnnotateSession.shouldRenderAnnotateSurface(
+      displayLocalFrame: displayTwo,
+      selectionDesktopRect: edgeSelection
+    ))
+    XCTAssertTrue(InlineAreaAnnotateSession.shouldRenderResizeHandles(
+      displayLocalFrame: displayTwo,
+      selectionDesktopRect: edgeSelection
+    ))
+    XCTAssertFalse(InlineAreaAnnotateSession.shouldRenderResizeHandles(
+      displayLocalFrame: displayTwo,
+      selectionDesktopRect: selectionOnDisplayOne
+    ))
+  }
+
+  @MainActor
+  func testInlineAreaAnnotatePanelReuseRestoresLevelAndClearsBackdropOnPooledClose() throws {
+    try skipIfRunningInCI(
+      "Exercises NSPanel lifecycle, which is unreliable on headless CI runners"
+    )
+    let firstSession = try makeSelectionSession()
+    let secondSession = try makeSelectionSession()
+    let display = try XCTUnwrap(firstSession.displays.first)
+
+    let panel = InlineAreaAnnotatePanel(display: display, session: firstSession, pooled: true)
+    defer { panel.closeForTeardown() }
+    XCTAssertTrue(panel.hasBackdropContents)
+    XCTAssertEqual(panel.level, .screenSaver)
+
+    panel.level = .normal
+    panel.close()
+    XCTAssertFalse(panel.isVisible)
+    XCTAssertFalse(panel.hasBackdropContents)
+
+    let secondDisplay = try XCTUnwrap(secondSession.displays.first)
+    panel.configure(display: secondDisplay, session: secondSession)
+    XCTAssertTrue(panel.hasBackdropContents)
+    XCTAssertEqual(panel.level, .screenSaver)
+  }
+
+  @MainActor
   private func makeSelectionSession(
     defaults: UserDefaults? = nil,
     onStartScrollingCapture: ((CGRect) -> Void)? = nil,
@@ -885,8 +980,8 @@ final class InlineAreaAnnotateSessionTests: XCTestCase {
       screenFrame: screenFrame,
       localFrame: screenFrame,
       controlInsets: .zero,
-      backdropImage: NSImage(cgImage: image, size: screenFrame.size),
-      backdropCGImage: image
+      backdropCGImage: image,
+      backdropScaleFactor: 2.0
     )
     let resolvedDefaults = try defaults ?? XCTUnwrap(UserDefaults(suiteName: "InlineAreaAnnotateSessionTests.pointer"))
     return InlineAreaAnnotateSession(

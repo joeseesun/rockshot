@@ -78,6 +78,12 @@ enum AnnotateQuickPropertiesSyncPreference {
   }
 }
 
+enum AnnotateScrollWheelAdjustPreference {
+  nonisolated static func isEnabled(userDefaults: UserDefaults = .standard) -> Bool {
+    userDefaults.object(forKey: PreferencesKeys.annotateScrollWheelAdjustEnabled) as? Bool ?? true
+  }
+}
+
 enum AnnotateToolPreference {
   static let fallbackTool: AnnotationToolType = .selection
 

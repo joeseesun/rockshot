@@ -33,6 +33,8 @@ struct AnnotateSettingsView: View {
   private var annotateAutoExpandCanvasEnabled = true
   @AppStorage(PreferencesKeys.annotateHighlighterTextSnappingEnabled)
   private var annotateHighlighterTextSnappingEnabled = true
+  @AppStorage(PreferencesKeys.annotateScrollWheelAdjustEnabled)
+  private var annotateScrollWheelAdjustEnabled = true
   @AppStorage(PreferencesKeys.annotateShowsAIDock) private var annotateShowsAIDock = false
   @AppStorage(PreferencesKeys.annotateShowsModeSwitcher) private var annotateShowsModeSwitcher = false
   @AppStorage(PreferencesKeys.annotateShowsSidebarOnOpen) private var annotateShowsSidebarOnOpen = false
@@ -269,6 +271,14 @@ struct AnnotateSettingsView: View {
             description: L10n.AnnotateUI.highlighterTextSnappingDescription
           ) {
             Toggle("", isOn: $annotateHighlighterTextSnappingEnabled)
+              .labelsHidden()
+          }
+
+          SettingRow(
+            title: L10n.PreferencesAnnotate.scrollWheelAdjustTitle,
+            description: L10n.PreferencesAnnotate.scrollWheelAdjustDescription
+          ) {
+            Toggle("", isOn: $annotateScrollWheelAdjustEnabled)
               .labelsHidden()
           }
         }

@@ -4,7 +4,7 @@
 //
 /**
  * [INPUT]: 依赖 AppKit、SwiftUI、Combine、CoreGraphics、AnnotateState、OCRService、QRCodeService、TranslationCardManager 与 WindowSelectionQueryService。
- * [OUTPUT]: 提供 InlineAreaAnnotateDisplay、InlineAreaCrop 与 InlineAreaAnnotateSession（选区内即时标注会话、同步首帧窗口吸附、OCR 提取、截图翻译与录屏/编辑器接力入口）。
+ * [OUTPUT]: 提供 InlineAreaAnnotateDisplay、InlineAreaCrop 与 InlineAreaAnnotateSession（选区内即时标注会话、合并态发布、非交集屏幕裁剪门控、同步首帧窗口吸附、OCR 提取、截图翻译与录屏/编辑器接力入口）。
  * [POS]: 截图后选区内直接标注的会话编排层，结束或取消时负责释放后台推理与隐私扫描任务；录屏与桌面美化编辑器接力见 InlineAreaAnnotateSession+Handoffs.swift。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -14,16 +14,36 @@ import SwiftUI
 import Combine
 import CoreGraphics
 import Foundation
+import IOSurface
 
 struct InlineAreaAnnotateDisplay: Identifiable {
   let displayID: CGDirectDisplayID
   let screenFrame: CGRect
   let localFrame: CGRect
   let controlInsets: InlineAreaControlInsets
-  let backdropImage: NSImage
-  /// Same content as `backdropImage`, kept as a `CGImage` for the magnifier — which reads raw
-  /// pixels on every mouse move and would otherwise pay `NSImage` overhead each time.
+  /// Kept as a `CGImage` for the magnifier (raw pixel reads) and fallback rendering, alongside
+  /// an optional zero-copy `IOSurface` for GPU-composited `CALayer` backdrop presentation.
   let backdropCGImage: CGImage
+  let backdropSurface: IOSurface?
+  let backdropScaleFactor: CGFloat
+
+  init(
+    displayID: CGDirectDisplayID,
+    screenFrame: CGRect,
+    localFrame: CGRect,
+    controlInsets: InlineAreaControlInsets,
+    backdropCGImage: CGImage,
+    backdropSurface: IOSurface? = nil,
+    backdropScaleFactor: CGFloat = 1.0
+  ) {
+    self.displayID = displayID
+    self.screenFrame = screenFrame
+    self.localFrame = localFrame
+    self.controlInsets = controlInsets
+    self.backdropCGImage = backdropCGImage
+    self.backdropSurface = backdropSurface
+    self.backdropScaleFactor = backdropScaleFactor
+  }
 
   var id: CGDirectDisplayID { displayID }
 }
@@ -108,9 +128,12 @@ final class InlineAreaAnnotateSession: ObservableObject {
   private var globalKeyMonitor: Any?
   private var selectionLocalMonitor: Any?
   private var magnifierScrollMonitor: Any?
+  private let wheelStepper = AnnotateWheelStepper()
   private var magnifierHostViewBoxes: [CGDirectDisplayID: InlineAreaMagnifierHostViewBox] = [:]
   private var selectionStartPoint: CGPoint?
   private var stateChangeCancellable: AnyCancellable?
+  private var pendingStateChangeForward = false
+  private weak var lastBackdropCropImage: NSImage?
   private var agentBusyCancellable: AnyCancellable?
   private var settingsObserver: NSObjectProtocol?
   private var clipboardPanelObserver: NSObjectProtocol?
@@ -199,8 +222,12 @@ final class InlineAreaAnnotateSession: ObservableObject {
       self.copyCurrentImage(forceClose: true)
     }
     self.stateChangeCancellable = state.objectWillChange.sink { [weak self] _ in
-      Task { @MainActor in
-        self?.objectWillChange.send()
+      guard let self, !self.pendingStateChangeForward else { return }
+      self.pendingStateChangeForward = true
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        self.pendingStateChangeForward = false
+        self.objectWillChange.send()
       }
     }
     // The agent publishes on its own object; the overlay only needs to know when a run
@@ -436,6 +463,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
           let crop = cropImage(for: clampedRect) else { return }
 
     selectionRect = crop.localRect
+    lastBackdropCropImage = crop.image
     state.loadImage(crop.image, url: nil)
     state.selectedTool = AnnotateToolPreference.initialTool(userDefaults: defaults)
     phase = .annotating
@@ -514,6 +542,18 @@ final class InlineAreaAnnotateSession: ObservableObject {
     }
   }
 
+  /// True only when the annotated image diverges from the frozen full-screen backdrop
+  /// (e.g. cutout, image adjustments, or a transformed source image). When false, the
+  /// transparent cutout in the dim layer reveals the native CALayer backdrop directly.
+  var showsEffectiveSourceImageOverlay: Bool {
+    guard let effective = state.effectiveSourceImage else { return false }
+    if state.isCutoutApplied || state.imageAdjustments != .identity {
+      return true
+    }
+    guard let lastBackdropCropImage else { return true }
+    return effective !== lastBackdropCropImage
+  }
+
   /// An AI prompt or a translation is working on the current image: the selection stays
   /// put until it ends, so its coordinates keep pointing at the same pixels.
   var isIntelligenceBusy: Bool {
@@ -529,6 +569,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
     }
     guard let crop = cropImage(for: clampedRect) else { return }
     selectionRect = crop.localRect
+    lastBackdropCropImage = crop.image
     state.replaceSourceImagePreservingAnnotations(crop.image)
   }
 
@@ -548,6 +589,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
     )
 
     selectionRect = crop.localRect
+    lastBackdropCropImage = crop.image
     state.replaceSourceImagePreservingAnnotations(crop.image, annotationOffset: annotationOffset)
   }
 
@@ -777,6 +819,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
   }
 
   func cancel() {
+    state.flushPendingWheelTransaction()
     complete(.failure(.cancelled))
   }
 
@@ -839,6 +882,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
 
   private func finish(pinToScreen: Bool) async {
     guard phase == .annotating else { return }
+    state.flushPendingWheelTransaction()
     state.commitTextEditing()
     stopIntelligence()
     if let selectionRect, let crop = cropImage(for: selectionRect) {
@@ -1187,22 +1231,69 @@ final class InlineAreaAnnotateSession: ObservableObject {
     removeMagnifierScrollMonitor()
   }
 
-  /// ⌘+scroll zoom for the magnifier. The host view itself never receives scroll events (it's
-  /// excluded from hit-testing so the selection drag gesture underneath works), so this mirrors
-  /// `AreaSelectionOverlayView.scrollWheel` at the session level instead, routed to whichever
-  /// display's host view the event's window belongs to.
+  /// Scroll routing across both inline phases:
+  /// - `.selecting`: ⌘+scroll zooms the selection magnifier on that display.
+  /// - `.annotating`: routes canvas-surface wheel events through the shared `AnnotateWheelStepper`
+  ///   while passing events over floating toolbars, quick-properties scroll views, and text editors through untouched.
   private func installMagnifierScrollMonitorIfNeeded() {
     guard magnifierScrollMonitor == nil else { return }
     magnifierScrollMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel]) { [weak self] event in
-      guard let self, self.phase == .selecting, event.modifierFlags.contains(.command),
-            let displayID = (event.window as? InlineAreaAnnotatePanel)?.displayID,
-            let hostView = self.magnifierHostViewBoxes[displayID]?.view else {
+      guard let self,
+            let panel = event.window as? InlineAreaAnnotatePanel else {
         return event
       }
-      let delta = event.scrollingDeltaY != 0 ? event.scrollingDeltaY : event.deltaY
-      guard delta != 0 else { return event }
-      hostView.applyScroll(delta: delta, hasPreciseScrollingDeltas: event.hasPreciseScrollingDeltas)
-      return nil
+
+      if self.phase == .selecting {
+        guard event.modifierFlags.contains(.command),
+              let hostView = self.magnifierHostViewBoxes[panel.displayID]?.view else {
+          return event
+        }
+        let delta = event.scrollingDeltaY != 0 ? event.scrollingDeltaY : event.deltaY
+        guard delta != 0 else { return event }
+        hostView.applyScroll(delta: delta, hasPreciseScrollingDeltas: event.hasPreciseScrollingDeltas)
+        return nil
+      }
+
+      guard self.phase == .annotating,
+            let contentView = panel.contentView else {
+        return event
+      }
+
+      let point = contentView.convert(event.locationInWindow, from: nil)
+      guard let hitView = contentView.hitTest(point),
+            let canvasView = hitView as? DrawingCanvasNSView else {
+        return event
+      }
+      if panel.firstResponder is NSTextView || panel.firstResponder is NSTextField {
+        return event
+      }
+
+      canvasView.updatePointerLocation(fromWindowPoint: event.locationInWindow)
+      let flags = event.modifierFlags
+      if flags.contains(.command) {
+        return event
+      }
+
+      let input = self.state.makeWheelInput(
+        deltaX: event.scrollingDeltaX,
+        deltaY: event.scrollingDeltaY,
+        hasPreciseDeltas: event.hasPreciseScrollingDeltas,
+        isMomentum: !event.momentumPhase.isEmpty,
+        phaseBegan: event.phase == .began,
+        phaseEndedOrCancelled: event.phase == .ended || event.phase == .cancelled,
+        isCommandDown: false,
+        isOptionDown: flags.contains(.option),
+        isShiftDown: flags.contains(.shift)
+      )
+      switch self.wheelStepper.route(input) {
+      case .adjust(let parameter, let steps, let isPreDraw):
+        self.state.applyWheelStep(parameter: parameter, steps: steps, isPreDraw: isPreDraw)
+        return nil
+      case .consumed:
+        return nil
+      case .zoom, .pan, .passThrough:
+        return event
+      }
     }
   }
 
@@ -1300,6 +1391,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
     didComplete = true
     isMoveModifierActive = false
     selectionPointerLocation = nil
+    lastBackdropCropImage = nil
     stopIntelligence()
     removeKeyMonitors()
     removeSelectionMonitor()
@@ -1482,6 +1574,21 @@ final class InlineAreaAnnotateSession: ObservableObject {
       width: screenRect.width,
       height: screenRect.height
     )
+  }
+
+  nonisolated static func shouldRenderAnnotateSurface(
+    displayLocalFrame: CGRect,
+    selectionDesktopRect: CGRect
+  ) -> Bool {
+    displayLocalFrame.intersects(selectionDesktopRect)
+  }
+
+  nonisolated static func shouldRenderResizeHandles(
+    displayLocalFrame: CGRect,
+    selectionDesktopRect: CGRect,
+    handleMargin: CGFloat = 24
+  ) -> Bool {
+    displayLocalFrame.insetBy(dx: -handleMargin, dy: -handleMargin).intersects(selectionDesktopRect)
   }
 
   nonisolated static func displayIDsIntersecting(

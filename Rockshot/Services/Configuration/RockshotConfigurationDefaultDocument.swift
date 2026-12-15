@@ -216,6 +216,7 @@ enum RockshotConfigurationDefaultDocument {
     writer.value("auto_expand_canvas", true)
     writer.value("crop_snap_to_edges", true)
     writer.value("highlighter_text_snapping", true)
+    writer.value("scroll_wheel_adjust_enabled", true)
     writer.value("measure_unit", MeasureUnit.points.rawValue)
     writer.value("measure_axis", MeasureAxis.both.rawValue)
     writer.stringArray("toolbar_pinned_slots", AnnotateToolbarLayout.default.rawIDs)

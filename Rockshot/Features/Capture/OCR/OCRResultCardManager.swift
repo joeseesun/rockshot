@@ -18,23 +18,66 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
   static let shared = OCRResultCardManager()
 
   static let cardWindowLevel = TranslationCardManager.cardWindowLevel
-  static let minimumSize = CGSize(width: 740, height: 430)
-  static let compactMinimumSize = CGSize(width: TranslationCardManager.cardWidth, height: 360)
+  static let minimumSize = CGSize(width: 680, height: 360)
+  static let compactMinimumSize = CGSize(width: 360, height: 240)
 
   static func storedShowsImagePane(defaults: UserDefaults = .standard) -> Bool {
-    defaults.object(forKey: PreferencesKeys.comparisonWindowShowsImagePane) as? Bool ?? true
+    defaults.object(forKey: PreferencesKeys.comparisonWindowShowsImagePane) as? Bool ?? false
+  }
+
+  static func storedSize(showsImagePane: Bool, defaults: UserDefaults = .standard) -> CGSize? {
+    let key = showsImagePane
+      ? PreferencesKeys.comparisonWindowExpandedSize
+      : PreferencesKeys.comparisonWindowCompactSize
+    guard let values = defaults.array(forKey: key) as? [Double], values.count == 2 else {
+      return nil
+    }
+    let width = values[0]
+    let height = values[1]
+    guard width.isFinite, height.isFinite, width > 0, height > 0 else { return nil }
+    return CGSize(width: width, height: height)
+  }
+
+  static func storeSize(_ size: CGSize, showsImagePane: Bool, defaults: UserDefaults = .standard) {
+    guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return }
+    let key = showsImagePane
+      ? PreferencesKeys.comparisonWindowExpandedSize
+      : PreferencesKeys.comparisonWindowCompactSize
+    defaults.set([Double(size.width.rounded()), Double(size.height.rounded())], forKey: key)
+  }
+
+  static func preferredCompactHeight(for anchorHeight: CGFloat, text: String?, maxHeight: CGFloat) -> CGFloat {
+    guard let text else {
+      return min(maxHeight, max(260, min(420, anchorHeight + 130)))
+    }
+    let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+    let estimatedLines = max(2, lines.reduce(0) { $0 + max(1, Int(ceil(Double($1.count) / 26.0))) })
+    return min(maxHeight, max(260, min(480, 168 + CGFloat(estimatedLines) * 22 + 28)))
   }
 
   // Match the display containing the captured area, including screens at
   // negative coordinates. A long document scrolls inside a bounded window.
-  static func initialFrame(for anchor: CGRect, visible: CGRect, showsImagePane: Bool = true) -> CGRect {
+  static func initialFrame(
+    for anchor: CGRect,
+    visible: CGRect,
+    showsImagePane: Bool = false,
+    preferredSize: CGSize? = nil,
+    recognizedText: String? = nil
+  ) -> CGRect {
     let area = visible.insetBy(dx: 14, dy: 14)
-    let width = showsImagePane
-      ? min(area.width, max(920, min(1180, anchor.width + 464)))
-      : min(area.width, TranslationCardManager.cardWidth)
-    let height = showsImagePane
-      ? min(area.height, max(548, min(780, anchor.height + 176)))
-      : min(area.height, max(440, min(580, anchor.height + 180)))
+    let minTarget = showsImagePane ? minimumSize : compactMinimumSize
+    let width: CGFloat
+    let height: CGFloat
+    if let preferredSize {
+      width = min(area.width, max(min(area.width, minTarget.width), preferredSize.width))
+      height = min(area.height, max(min(area.height, minTarget.height), preferredSize.height))
+    } else if showsImagePane {
+      width = min(area.width, max(740, min(980, anchor.width + 380)))
+      height = min(area.height, max(380, min(640, anchor.height + 168)))
+    } else {
+      width = min(area.width, TranslationCardManager.cardWidth)
+      height = preferredCompactHeight(for: anchor.height, text: recognizedText, maxHeight: area.height)
+    }
     return CGRect(
       x: (area.midX - width / 2).rounded(), y: (area.midY - height / 2).rounded(),
       width: width, height: height
@@ -43,7 +86,8 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
 
   private var window: OCRResultCardWindow?
   private(set) var model: OCRResultCardModel?
-  private var showsImagePane: Bool = true
+  private var showsImagePane: Bool = false
+  private var userDidResizeInSession = false
   private var anchorRect: CGRect = .zero
   private var previousApp: NSRunningApplication?
   private var outsideClickMonitors: [Any] = []
@@ -97,6 +141,32 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
       entities: entities,
       lines: lines
     )
+    if !showsImagePane,
+       !userDidResizeInSession,
+       Self.storedSize(showsImagePane: false) == nil,
+       let window {
+      let visible = (screen(containing: window.frame) ?? NSScreen.main)?.visibleFrame
+        ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+      let area = visible.insetBy(dx: 14, dy: 14)
+      let targetHeight = Self.preferredCompactHeight(
+        for: anchorRect.height,
+        text: text,
+        maxHeight: area.height
+      )
+      if abs(targetHeight - window.frame.height) >= 16 {
+        let newY = min(max(area.minY, window.frame.maxY - targetHeight), area.maxY - targetHeight)
+        window.setFrame(
+          CGRect(
+            x: window.frame.minX,
+            y: newY.rounded(),
+            width: window.frame.width,
+            height: targetHeight.rounded()
+          ),
+          display: true,
+          animate: true
+        )
+      }
+    }
   }
 
   func failRecognition(for targetModel: OCRResultCardModel, message: String) {
@@ -266,10 +336,16 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
     self.model = model
     self.anchorRect = anchorRect
     self.showsImagePane = Self.storedShowsImagePane()
+    self.userDidResizeInSession = false
 
     let visible = (screen(containing: anchorRect) ?? NSScreen.main)?.visibleFrame
       ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-    let frame = Self.initialFrame(for: anchorRect, visible: visible, showsImagePane: showsImagePane)
+    let frame = Self.initialFrame(
+      for: anchorRect,
+      visible: visible,
+      showsImagePane: showsImagePane,
+      preferredSize: Self.storedSize(showsImagePane: showsImagePane)
+    )
     let container = NSHostingView(rootView: makeView(model: model))
     container.sizingOptions = []
     container.frame = CGRect(origin: .zero, size: frame.size)
@@ -343,12 +419,22 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
     let visible = (screen(containing: window.frame) ?? NSScreen.main)?.visibleFrame
       ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
     let area = visible.insetBy(dx: 14, dy: 14)
-    let targetWidth = showsImagePane
-      ? min(area.width, max(920, min(1180, anchorRect.width + 464)))
-      : min(area.width, TranslationCardManager.cardWidth)
-    let targetHeight = showsImagePane
-      ? max(window.frame.height, min(area.height, 548))
-      : min(window.frame.height, area.height)
+    let targetWidth: CGFloat
+    let targetHeight: CGFloat
+    if let stored = Self.storedSize(showsImagePane: showsImagePane) {
+      targetWidth = min(area.width, max(min(area.width, minTarget.width), stored.width))
+      targetHeight = min(area.height, max(min(area.height, minTarget.height), stored.height))
+    } else if showsImagePane {
+      targetWidth = min(area.width, max(740, min(980, anchorRect.width + 380)))
+      targetHeight = max(window.frame.height, min(area.height, max(380, min(640, anchorRect.height + 168))))
+    } else {
+      targetWidth = min(area.width, TranslationCardManager.cardWidth)
+      targetHeight = Self.preferredCompactHeight(
+        for: anchorRect.height,
+        text: model.phase == .ready ? model.currentText : nil,
+        maxHeight: area.height
+      )
+    }
     let newX = min(max(area.minX, window.frame.maxX - targetWidth), area.maxX - targetWidth)
     let newY = min(max(area.minY, window.frame.maxY - targetHeight), area.maxY - targetHeight)
     window.setFrame(
@@ -397,6 +483,12 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
     self.window = nil
     model = nil
     previousApp = nil
+  }
+
+  func windowDidEndLiveResize(_ notification: Notification) {
+    guard let resizing = notification.object as? NSWindow, resizing === window else { return }
+    userDidResizeInSession = true
+    Self.storeSize(resizing.frame.size, showsImagePane: showsImagePane)
   }
 
   func windowWillClose(_ notification: Notification) {

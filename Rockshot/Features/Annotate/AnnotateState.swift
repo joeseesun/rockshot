@@ -29,7 +29,7 @@ nonisolated enum AnnotationArrangeAction: CaseIterable, Sendable {
 /// Central state for annotation window
 @MainActor
 final class AnnotateState: ObservableObject {
-  private struct AnnotationSnapshot {
+  struct AnnotationSnapshot {
     var annotations: [AnnotationItem]
     var embeddedImageAssets: [UUID: NSImage]
     var embeddedImageSourceData: [UUID: Data]
@@ -184,7 +184,7 @@ final class AnnotateState: ObservableObject {
   private static let canvasPresetLimit: Int = 20
   static let annotationDuplicationOffset = CGSize(width: 10, height: -10)
   private let canvasPresetStore: AnnotateCanvasPresetStore
-  private let defaults: UserDefaults
+  let defaults: UserDefaults
   var backdropMemoryDefaults: UserDefaults { defaults }
   private let appliesDefaultCanvasPresetOnNewImages: Bool
   private var suppressCanvasEffectChangeTracking = false
@@ -354,6 +354,9 @@ final class AnnotateState: ObservableObject {
 
   @Published var selectedTool: AnnotationToolType = .selection {
     didSet {
+      if selectedTool != oldValue {
+        flushPendingWheelTransaction()
+      }
       // If user leaves crop by switching tool, restore sidebar if crop had auto-collapsed it.
       if oldValue == .crop, selectedTool != .crop {
         restoreSidebarAfterCropInteractionIfNeeded()
@@ -403,7 +406,11 @@ final class AnnotateState: ObservableObject {
   @Published var spotlightOpacity: CGFloat = 0.5
   /// ID of the `.embeddedImage` annotation currently in non-destructive single-image crop mode.
   @Published var croppingEmbeddedImageID: UUID?
+  @Published var wheelHud: AnnotateWheelHudState?
   @Published private var annotationToolProperties: [AnnotationToolType: AnnotationProperties] = [:]
+  var pendingWheelUndoTransaction: PendingWheelUndoTransaction?
+  var wheelHudDismissTask: Task<Void, Never>?
+  var wheelTransactionFlushTask: Task<Void, Never>?
   private var isQuickPropertiesGestureEditing = false
   private var quickPropertiesGestureUndoSnapshot: AnnotationSnapshot?
   // Sidebar property slider drags (e.g. text font size) coalesce undo into one
@@ -420,7 +427,7 @@ final class AnnotateState: ObservableObject {
   /// Most recent pointer location over the canvas, in image coordinates. This
   /// is intentionally not published: mouse movement should not invalidate the
   /// SwiftUI annotation surface.
-  private var canvasMouseLocation: CGPoint?
+  var canvasMouseLocation: CGPoint?
 
   // MARK: - Editor Mode
 
@@ -492,7 +499,7 @@ final class AnnotateState: ObservableObject {
   /// must never silently overwrite it. Set once at window init; not an image property.
   var isManualImportSession = false
 
-  private var freeCombineBoundsByAnnotationID: [UUID: CGRect] = [:]
+  var freeCombineBoundsByAnnotationID: [UUID: CGRect] = [:]
 
   var effectiveContentBounds: CGRect {
     guard isCombineMode else { return sourceImageBounds }
@@ -748,6 +755,7 @@ final class AnnotateState: ObservableObject {
 
   /// End a combine-mode gesture. Content bounds are recomputed by the commit itself.
   func endCanvasGesture() {
+    flushPendingWheelTransaction()
     if frozenCanvasBounds != nil { frozenCanvasBounds = nil }
     if liveCanvasBounds != nil { liveCanvasBounds = nil }
   }
@@ -2267,12 +2275,12 @@ final class AnnotateState: ObservableObject {
 
   /// True while `updateAnnotationProperties` applies mutations — lets the
   /// annotations observer tell property-only edits apart from structural ones.
-  private var isApplyingPropertyEdit = false
+  var isApplyingPropertyEdit = false
   /// Image-space rects dirtied by property-only edits since the last flush.
-  private var pendingPropertyEditRects: [CGRect] = []
+  var pendingPropertyEditRects: [CGRect] = []
   /// Set when a mutation can't be served by dirty rects (structural change, or
   /// a property affecting full-canvas layers such as spotlight dimming).
-  private var pendingFullCanvasInvalidation = false
+  var pendingFullCanvasInvalidation = false
 
   /// Drains pending invalidation info for the canvas view. Scoped dirty rects
   /// let property slider drags redraw only the edited annotation instead of
@@ -2301,6 +2309,7 @@ final class AnnotateState: ObservableObject {
   @Published var selectedAnnotationId: UUID? {
     didSet {
       guard !isSynchronizingSelection else { return }
+      flushPendingWheelTransaction()
       selectedAnnotationIds = selectedAnnotationId.map { Set([$0]) } ?? []
     }
   }
@@ -2399,7 +2408,7 @@ final class AnnotateState: ObservableObject {
 
   /// Style for new magnifiers (persisted). Editing it with magnifiers selected restyles them too
   /// (see `updateMagnifierStyle`).
-  @Published private(set) var magnifierStyle = MagnifierStyle()
+  @Published var magnifierStyle = MagnifierStyle()
 
   // MARK: - Cut Out State
 
@@ -3825,18 +3834,20 @@ final class AnnotateState: ObservableObject {
   private static let maxUndoStackSize = 50
 
   func saveState() {
+    flushPendingWheelTransaction()
     pushUndoSnapshot(currentSnapshot(), annotationCount: annotations.count)
   }
 
   /// Records an undo checkpoint for a change already applied to `annotations`, so callers
   /// can skip the checkpoint when the change turned out to be a no-op (AI prompt runs).
   func recordUndoCheckpoint(annotationsBeforeChange before: [AnnotationItem]) {
+    flushPendingWheelTransaction()
     var snapshot = currentSnapshot()
     snapshot.annotations = before
     pushUndoSnapshot(snapshot, annotationCount: before.count)
   }
 
-  private func pushUndoSnapshot(_ snapshot: AnnotationSnapshot, annotationCount: Int) {
+  func pushUndoSnapshot(_ snapshot: AnnotationSnapshot, annotationCount: Int) {
     DiagnosticLogger.shared.log(.debug, .annotate, "Undo checkpoint", context: ["annotations": "\(annotationCount)"])
     undoStack.append(.annotations(snapshot))
     capUndoStack()
@@ -3876,6 +3887,7 @@ final class AnnotateState: ObservableObject {
   func undo() {
     // An AI prompt run owns the top checkpoint while it works.
     guard !agent.isRunning else { return }
+    flushPendingWheelTransaction()
     if editingTextAnnotationId != nil {
       commitTextEditing()
     }
@@ -3898,6 +3910,7 @@ final class AnnotateState: ObservableObject {
 
   func redo() {
     guard !agent.isRunning else { return }
+    flushPendingWheelTransaction()
     if editingTextAnnotationId != nil {
       commitTextEditing()
     }
@@ -3918,7 +3931,7 @@ final class AnnotateState: ObservableObject {
     canRedo = !redoStack.isEmpty
   }
 
-  private func currentSnapshot() -> AnnotationSnapshot {
+  func currentSnapshot() -> AnnotationSnapshot {
     AnnotationSnapshot(
       annotations: annotations,
       embeddedImageAssets: embeddedImageAssets,
@@ -3952,6 +3965,7 @@ final class AnnotateState: ObservableObject {
   }
 
   func beginTextEditing(id: UUID, recordsUndo: Bool = true) {
+    flushPendingWheelTransaction()
     if let activeId = editingTextAnnotationId, activeId != id {
       commitTextEditing()
     }
@@ -5556,6 +5570,9 @@ final class AnnotateState: ObservableObject {
   func setSelectedAnnotationIds(_ ids: Set<UUID>) {
     let validIds = Set(annotations.map(\.id))
     let filteredIds = ids.intersection(validIds)
+    if filteredIds != selectedAnnotationIds {
+      flushPendingWheelTransaction()
+    }
     let primaryId = filteredIds.count == 1 ? filteredIds.first : nil
 
     isSynchronizingSelection = true
@@ -5664,9 +5681,21 @@ final class AnnotateState: ObservableObject {
     guard let index = annotations.firstIndex(where: { $0.id == id }),
           case .text = annotations[index].type else { return }
     let resized = annotations[index].applyingTextWidthResize(to: proposedBounds)
-    guard resized.bounds != annotations[index].bounds else { return }
+    guard resized.bounds != annotations[index].bounds
+      || resized.properties != annotations[index].properties else { return }
     annotations[index] = resized
     autoSizingTextAnnotationIDs.remove(id)
+    hasUnsavedChanges = true
+  }
+
+  /// 拖上下边柄调整文本框显式最小高度（压回文本内容高度时清除显式高度），不改字号与宽度。
+  func resizeTextAnnotationHeight(id: UUID, proposedBounds: CGRect, anchorBottom: Bool) {
+    guard let index = annotations.firstIndex(where: { $0.id == id }),
+          case .text = annotations[index].type else { return }
+    let resized = annotations[index].applyingTextHeightResize(to: proposedBounds, anchorBottom: anchorBottom)
+    guard resized.bounds != annotations[index].bounds
+      || resized.properties != annotations[index].properties else { return }
+    annotations[index] = resized
     hasUnsavedChanges = true
   }
 
@@ -6114,7 +6143,8 @@ final class AnnotateState: ObservableObject {
     isBold: Bool = false,
     constrainedWidth: CGFloat? = nil,
     maximumHeight: CGFloat = AnnotateTextLayout.maxHeight,
-    presentation: TextPresentation = .plain
+    presentation: TextPresentation = .plain,
+    minimumBoxHeight: CGFloat? = nil
   ) -> CGRect {
     AnnotateTextLayout.bounds(
       text: text,
@@ -6122,11 +6152,12 @@ final class AnnotateState: ObservableObject {
       origin: origin,
       constrainedWidth: constrainedWidth,
       maximumHeight: maximumHeight,
-      presentation: presentation
+      presentation: presentation,
+      minimumBoxHeight: minimumBoxHeight
     )
   }
 
-  private func resizedTextBounds(
+  func resizedTextBounds(
     id: UUID,
     text: String,
     properties: AnnotationProperties,
@@ -6140,7 +6171,11 @@ final class AnnotateState: ObservableObject {
     let annotationBounds = activeAnnotationBounds.standardized
     let topY = currentBounds.maxY
     let availableWidth = max(annotationBounds.maxX - currentBounds.minX, AnnotateTextLayout.minWidth)
-    let availableHeight = max(topY - annotationBounds.minY, AnnotateTextLayout.minimumHeight(for: font, presentation: properties.textPresentation))
+    let availableHeight = max(
+      topY - annotationBounds.minY,
+      AnnotateTextLayout.minimumHeight(for: font, presentation: properties.textPresentation),
+      properties.minimumTextHeight ?? 0
+    )
     let targetWidth: CGFloat
     if autoSizingTextAnnotationIDs.contains(id) {
       targetWidth = AnnotateTextLayout.preferredAutoWidth(
@@ -6165,7 +6200,8 @@ final class AnnotateState: ObservableObject {
       isBold: properties.isBold,
       constrainedWidth: targetWidth,
       maximumHeight: availableHeight,
-      presentation: properties.textPresentation
+      presentation: properties.textPresentation,
+      minimumBoxHeight: properties.minimumTextHeight
     )
     bounds.origin.y = topY - bounds.height
     return bounds
@@ -6635,7 +6671,7 @@ final class AnnotateState: ObservableObject {
     }
   }
 
-  private func rememberAnnotationStrokeWidth(_ strokeWidth: CGFloat, for tool: AnnotationToolType?) {
+  func rememberAnnotationStrokeWidth(_ strokeWidth: CGFloat, for tool: AnnotationToolType?) {
     let clampedWidth = AnnotationProperties.clampedControlValue(strokeWidth)
     if tool == .counter {
       sharedAnnotationParameterDefaults.counterSize = clampedWidth
@@ -6668,7 +6704,7 @@ final class AnnotateState: ObservableObject {
     updateDefaultAnnotationProperties(for: .text, hasTextOutline: hasOutline)
   }
 
-  private func rememberAnnotationCornerRadius(_ cornerRadius: CGFloat, for tool: AnnotationToolType?) {
+  func rememberAnnotationCornerRadius(_ cornerRadius: CGFloat, for tool: AnnotationToolType?) {
     guard !isQuickPropertiesSyncEnabled else {
       if tool == .spotlight {
         rememberSharedSpotlightCornerRadius(cornerRadius)
@@ -6706,7 +6742,7 @@ final class AnnotateState: ObservableObject {
     }
   }
 
-  private func rememberAnnotationFontSize(_ fontSize: CGFloat, for tool: AnnotationToolType?) {
+  func rememberAnnotationFontSize(_ fontSize: CGFloat, for tool: AnnotationToolType?) {
     guard !isQuickPropertiesSyncEnabled else {
       rememberSharedAnnotationFontSize(fontSize)
       return
@@ -6718,7 +6754,7 @@ final class AnnotateState: ObservableObject {
     }
   }
 
-  private func rememberWatermarkOpacity(_ opacity: CGFloat) {
+  func rememberWatermarkOpacity(_ opacity: CGFloat) {
     guard !isQuickPropertiesSyncEnabled else {
       rememberSharedWatermarkOpacity(opacity)
       return
@@ -6730,7 +6766,7 @@ final class AnnotateState: ObservableObject {
     )
   }
 
-  private func rememberWatermarkRotation(_ rotationDegrees: CGFloat) {
+  func rememberWatermarkRotation(_ rotationDegrees: CGFloat) {
     guard !isQuickPropertiesSyncEnabled else {
       rememberSharedWatermarkRotation(rotationDegrees)
       return
@@ -6766,7 +6802,7 @@ final class AnnotateState: ObservableObject {
     }
   }
 
-  private func defaultAnnotationProperties(for tool: AnnotationToolType?) -> AnnotationProperties {
+  func defaultAnnotationProperties(for tool: AnnotationToolType?) -> AnnotationProperties {
     guard let tool else {
       var properties = AnnotationProperties(strokeColor: sharedAnnotationColor ?? .red)
       applySharedParameterDefaults(to: &properties, for: nil)
@@ -6949,7 +6985,7 @@ final class AnnotateState: ObservableObject {
     sharedAnnotationParameterDefaults.fontSize == nil && annotationToolProperties[.text] == nil
   }
 
-  private func updateDefaultAnnotationProperties(
+  func updateDefaultAnnotationProperties(
     for tool: AnnotationToolType,
     strokeWidth: CGFloat? = nil,
     strokeColor: Color? = nil,
@@ -7027,7 +7063,7 @@ final class AnnotateState: ObservableObject {
     }
   }
 
-  private func counterBounds(center: CGPoint, controlValue: CGFloat) -> CGRect {
+  func counterBounds(center: CGPoint, controlValue: CGFloat) -> CGRect {
     let diameter = AnnotationProperties.counterDiameter(for: controlValue)
     return CGRect(
       x: center.x - diameter / 2,
@@ -8243,7 +8279,7 @@ final class AnnotateState: ObservableObject {
     }
   }
 
-  private func rememberAnnotationSpotlightOpacity(_ opacity: CGFloat, for tool: AnnotationToolType?) {
+  func rememberAnnotationSpotlightOpacity(_ opacity: CGFloat, for tool: AnnotationToolType?) {
     let clampedOpacity = AnnotationProperties.clampedSpotlightOpacity(opacity)
     // Always sync the global published value so annotationCreationProperties picks it up for new regions.
     self.spotlightOpacity = clampedOpacity
@@ -8420,7 +8456,8 @@ nonisolated enum AnnotateTextLayout {
     origin: CGPoint,
     constrainedWidth: CGFloat? = nil,
     maximumHeight: CGFloat = maxHeight,
-    presentation: TextPresentation = .plain
+    presentation: TextPresentation = .plain,
+    minimumBoxHeight: CGFloat? = nil
   ) -> CGRect {
     let finalWidth: CGFloat
 
@@ -8434,7 +8471,8 @@ nonisolated enum AnnotateTextLayout {
     let contentWidth = max(finalWidth - insets.width * 2, minContentWidth)
     let contentHeight = ceil(contentSize(for: text, font: font, constrainedWidth: contentWidth).height)
     let resolvedMaximumHeight = max(minimumHeight(for: font), min(maximumHeight, maxHeight))
-    let finalHeight = min(max(contentHeight + insets.height * 2, minimumHeight(for: font, presentation: presentation)), resolvedMaximumHeight)
+    let resolvedMinHeight = max(minimumHeight(for: font, presentation: presentation), minimumBoxHeight ?? 0)
+    let finalHeight = min(max(contentHeight + insets.height * 2, resolvedMinHeight), resolvedMaximumHeight)
 
     return CGRect(
       x: origin.x,

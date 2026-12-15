@@ -171,6 +171,7 @@ enum PreferencesKeys {
   static let annotateCropSnapToEdgesEnabled = "annotate.cropSnapToEdgesEnabled"
   static let annotateAutoExpandCanvasEnabled = "annotate.autoExpandCanvasEnabled"
   static let annotateHighlighterTextSnappingEnabled = "annotate.highlighterTextSnappingEnabled"
+  nonisolated static let annotateScrollWheelAdjustEnabled = "annotate.scrollWheelAdjustEnabled"
   /// Annotate Measure tool unit (`MeasureUnit` raw value, default points). Edge tolerance is
   /// shared with Screen Ruler (`screenRulerEdgeTolerance`).
   static let annotateMeasureUnit = "annotate.measureUnit"
@@ -208,6 +209,9 @@ enum PreferencesKeys {
   nonisolated static let translateCapturePresentation = "translate.capturePresentation"
   /// Whether the unified OCR/Translate comparison window expands its left image pane.
   nonisolated static let comparisonWindowShowsImagePane = "capture.comparisonWindow.showsImagePane"
+  /// Remembered user-resized window dimensions (`[width, height]`) for compact and split OCR/Translate modes.
+  nonisolated static let comparisonWindowCompactSize = "capture.comparisonWindow.compactSize"
+  nonisolated static let comparisonWindowExpandedSize = "capture.comparisonWindow.expandedSize"
   // Per-CLI translation model override: `translate.cli.<kind>.model` (TranslationAgentCLISettings).
 
   // Floating Screenshot (Quick Access)

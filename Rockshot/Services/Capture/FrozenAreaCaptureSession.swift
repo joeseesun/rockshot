@@ -8,6 +8,7 @@
 import Accelerate
 import CoreGraphics
 import Foundation
+import IOSurface
 
 nonisolated struct FrozenDisplaySnapshot {
   let displayID: CGDirectDisplayID
@@ -15,6 +16,23 @@ nonisolated struct FrozenDisplaySnapshot {
   let scaleFactor: CGFloat
   let colorSpaceName: CFString?
   let image: CGImage
+  let backdropSurface: IOSurface?
+
+  init(
+    displayID: CGDirectDisplayID,
+    screenFrame: CGRect,
+    scaleFactor: CGFloat,
+    colorSpaceName: CFString?,
+    image: CGImage,
+    backdropSurface: IOSurface? = nil
+  ) {
+    self.displayID = displayID
+    self.screenFrame = screenFrame
+    self.scaleFactor = scaleFactor
+    self.colorSpaceName = colorSpaceName
+    self.image = image
+    self.backdropSurface = backdropSurface
+  }
 
   var pixelScaleFactor: CGFloat {
     let widthScale = screenFrame.width > 0 ? CGFloat(image.width) / screenFrame.width : 0
@@ -84,6 +102,7 @@ nonisolated final class FrozenAreaCaptureSession {
       result[displayID] = AreaSelectionBackdrop(
         displayID: displayID,
         image: snapshot.image,
+        surface: snapshot.backdropSurface,
         scaleFactor: snapshot.pixelScaleFactor
       )
     }
@@ -114,6 +133,7 @@ nonisolated final class FrozenAreaCaptureSession {
     return AreaSelectionBackdrop(
       displayID: displayID,
       image: snapshot.image,
+      surface: snapshot.backdropSurface,
       scaleFactor: snapshot.pixelScaleFactor
     )
   }

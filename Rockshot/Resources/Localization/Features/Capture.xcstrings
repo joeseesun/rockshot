@@ -34770,6 +34770,50 @@
           }
         }
       }
+    },
+    "preferences-capture.annotate-scroll-wheel-adjust-title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adjust properties with scroll wheel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用鼠标滚轮调节标注样式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用滑鼠滾輪調整標註樣式"
+          }
+        }
+      }
+    },
+    "preferences-capture.annotate-scroll-wheel-adjust-description": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scroll to change stroke width, font size, blur intensity, or opacity (hold Option or scroll horizontally for secondary property; Cmd+scroll always zooms)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在标注画布上滚动鼠标滚轮直接调节粗细、字号、模糊度或透明度（按住 Option 或横向滚动调节次参数；⌘+滚轮始终缩放画布）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在標註畫布上捲動滾輪直接調整粗細、字號、模糊度或透明度（按住 Option 或橫向捲動調整次參數；⌘+滾輪始終縮放畫布）"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -17,7 +17,7 @@
 
 ### 区域选择叠加层
 AreaSelectionWindow.swift: 区域选择 NSPanel 池（defer: true 延迟分配显存，先 orderFrontRegardless 再延迟预建 WindowSelectionQueryService，选区结束闲置 45 秒触发 trimIdleWindowPool 并调用 malloc_zone_pressure_relief 归还空闲页）与 AreaSelectionController。每块屏一个窗口，画暗层、选框、尺寸标签与光标；支持 A/未拖拽前 Space 切换窗口模式、F 键切换冻结/实时、C 复制色值即退、X 切换色值格式、⌘T/T 一键钉桌面；松手调用 completion
-AreaSelectionBackdrop.swift: 叠加层背景快照与选择结果的值类型（AreaSelectionResult、FrozenDisplaySnapshot 等）
+AreaSelectionBackdrop.swift: 叠加层背景快照（含零拷贝 IOSurface 显存句柄）与选择结果的值类型（AreaSelectionResult、FrozenDisplaySnapshot 等）
 CaptureModeControlPill.swift: 截屏底部居中模式切换胶囊（区域 / 窗口 A / 已冻结 F），由 AreaSelectionOverlayView 统一路由 Frozen 与 Live-Passthrough 的悬停与点击事件，拖拽时自动隐身
 AreaSelectionMagnifier.swift: 选区放大镜 CALayer 树，默认开启放大镜，支持像素网格、X 键切换 RGB/HEX、C 键复制色值
 AreaSelectionMoveLogic.swift: 空格移动选区的锚点与位移纯逻辑
@@ -36,7 +36,8 @@ CaptureShortcutTips.swift: 截屏与选区标注左下角 1–2 条上下文快�
 ### 像素抓取
 WindowListDisplaySnapshot.swift: Core Graphics 快速截屏。优先按目标区域在屏窗口列表合成（约 15–20ms），去掉登记的叠加层与 cursor 层级窗口；窗口列表为空或合成失败时回退 CGDisplayCreateImage
 ScreenCaptureManager.swift: 截图总管。SCK 截区域、窗口、全屏，CG 快速路径封装，保存与颜色空间提升
-FrozenAreaCaptureSession.swift: 冻结快照的持有与裁剪（单屏 cropImage、跨屏 cropCompositeImage），松手快照也复用它
+BackdropIOSurfaceBuilder.swift: 零拷贝显存底图构造器，后台并行将截屏 CGImage 封装为带 kIOSurfaceColorSpace 的 32BGRA IOSurface 供 CALayer 直接 GPU 合成
+FrozenAreaCaptureSession.swift: 冻结快照（含 IOSurface 显存底图）的持有与裁剪（单屏 cropImage、跨屏 cropCompositeImage），松手快照也复用它
 SingleFrameStreamCaptureSession.swift: macOS 13 单帧 SCStream 兜底
 ShareableContentQuery.swift: SCShareableContent 查询与预取
 WindowSelectionQueryService.swift: 应用截图与自动吸附模式的窗口候选排序与窗口快照；支持同步即时 WindowServer 快照（首帧即吸附，按 PID/屏幕去重缓存）、复用已有冻结屏快照抓取菜单栏浮窗及 SCK 失败自动降级

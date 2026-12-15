@@ -405,7 +405,8 @@ final class ScreenCaptureManager: ObservableObject {
       screenFrame: screen.frame,
       scaleFactor: scaleFactor,
       colorSpaceName: preferredCaptureColorSpaceName(for: screen),
-      image: image
+      image: image,
+      backdropSurface: BackdropIOSurfaceBuilder.makeSurface(from: image)
     )
   }
 
@@ -434,7 +435,8 @@ final class ScreenCaptureManager: ObservableObject {
       screenFrame: screenFrame,
       scaleFactor: scaleFactor,
       colorSpaceName: colorSpaceName,
-      image: image
+      image: image,
+      backdropSurface: BackdropIOSurfaceBuilder.makeSurface(from: image)
     )
   }
 
@@ -539,12 +541,14 @@ final class ScreenCaptureManager: ObservableObject {
             screenFrame: screenFrame,
             fallback: scaleFactor
           )
+          let backdropSurface = BackdropIOSurfaceBuilder.makeSurface(from: image)
           return (displayID, FrozenDisplaySnapshot(
             displayID: displayID,
             screenFrame: screenFrame,
             scaleFactor: imageScaleFactor,
             colorSpaceName: configuration.colorSpaceName,
-            image: image
+            image: image,
+            backdropSurface: backdropSurface
           ))
         }
       }
@@ -573,7 +577,8 @@ final class ScreenCaptureManager: ObservableObject {
             fallback: snapshot.scaleFactor
           ),
           colorSpaceName: snapshot.colorSpaceName,
-          image: restoredImage
+          image: restoredImage,
+          backdropSurface: BackdropIOSurfaceBuilder.makeSurface(from: restoredImage)
         )
       }
     }

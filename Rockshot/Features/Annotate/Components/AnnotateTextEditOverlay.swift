@@ -35,11 +35,27 @@ struct TextEditOverlay: View {
         )
         let fieldWidth = max(displayBounds.width, minTextFieldWidth)
         let fieldHeight = max(displayBounds.height, 1)
-        let textContainerInset = AnnotateTextLayout.textEditorInset(
+        let resolvedImageFont = AnnotateTextLayout.resolvedFont(
+          size: annotation.properties.fontSize,
+          fontName: annotation.properties.fontName,
+          isBold: annotation.properties.isBold
+        ).font
+        let imageTextRect = AnnotateTextLayout.textRect(
+          for: currentText,
+          font: resolvedImageFont,
+          in: annotation.bounds.standardized,
+          presentation: annotation.properties.textPresentation
+        )
+        let baseContainerInset = AnnotateTextLayout.textEditorInset(
           scale: scale,
           presentation: annotation.properties.textPresentation,
           fontSize: annotation.properties.fontSize
         )
+        let centeredVerticalInset = max(
+          baseContainerInset.height,
+          (imageTextRect.minY - annotation.bounds.standardized.minY) * scale
+        )
+        let textContainerInset = NSSize(width: baseContainerInset.width, height: centeredVerticalInset)
         let tailTarget = annotation.properties.calloutTailTarget.map {
           TextBubbleGeometry.resolvedTailTarget(
             in: annotation.bounds,

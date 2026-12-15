@@ -419,6 +419,7 @@ class AnnotateWindow: NSWindow {
   }
 
   override func close() {
+    interactionState?.flushPendingWheelTransaction()
     // Restore cursor if the window is closed during a space-hold pan gesture
     // (e.g., user presses ⌘W while Space is held). The keyUp event that would
     // normally restore the arrow cursor never fires after window closure.
@@ -433,6 +434,7 @@ class AnnotateWindow: NSWindow {
 
   /// Track whether Space key is currently held for pan mode
   private var isSpaceHeld = false
+  private let wheelStepper = AnnotateWheelStepper()
 
   /// Whether the current first responder is a text input (TextEditor, NSTextView, etc.)
   private var isTextInputActive: Bool {
@@ -457,34 +459,73 @@ class AnnotateWindow: NSWindow {
     return false
   }
 
-  /// Trackpad scroll distance that steps a magnifier one zoom preset.
-  private static let magnifierScrollStep: CGFloat = 24
-  private var magnifierScrollAccumulator: CGFloat = 0
-
-  private func shouldZoomMagnifierForScrollEvent(_ event: NSEvent) -> Bool {
-    guard !event.modifierFlags.contains(.command),
-          !isTextInputActive,
-          let state = interactionState,
-          state.isPointerOverSelectedMagnifier else { return false }
-    return event.scrollingDeltaY != 0 || !event.momentumPhase.isEmpty
-  }
-
-  /// A mouse wheel notch is one zoom step; a trackpad steps every `magnifierScrollStep` points.
-  /// Momentum after the fingers lift is swallowed so the zoom stops where the user stopped.
-  private func handleMagnifierZoomScroll(_ event: NSEvent) {
-    guard let state = interactionState, event.momentumPhase.isEmpty else { return }
-    if event.phase == .began { magnifierScrollAccumulator = 0 }
-    guard event.hasPreciseScrollingDeltas else {
-      state.stepSelectedMagnifierZoom(up: event.scrollingDeltaY > 0)
-      return
+  private func handleCanvasScrollWheel(_ event: NSEvent) -> Bool {
+    guard !isTextInputActive, !isCursorOverScrollableView(for: event), let state = interactionState else {
+      return false
     }
-    magnifierScrollAccumulator += event.scrollingDeltaY
-    while abs(magnifierScrollAccumulator) >= Self.magnifierScrollStep {
-      let up = magnifierScrollAccumulator > 0
-      state.stepSelectedMagnifierZoom(up: up)
-      magnifierScrollAccumulator -= up ? Self.magnifierScrollStep : -Self.magnifierScrollStep
+
+    if event.modifierFlags.contains(.command) {
+      let delta = event.scrollingDeltaY
+      guard delta != 0 else { return false }
+      NotificationCenter.default.post(
+        name: .annotateScrollZoom,
+        object: self,
+        userInfo: ["delta": delta]
+      )
+      return true
     }
-    if event.phase == .ended || event.phase == .cancelled { magnifierScrollAccumulator = 0 }
+
+    if let canvasView = viewUnderCursor(for: event) as? DrawingCanvasNSView {
+      canvasView.updatePointerLocation(fromWindowPoint: event.locationInWindow)
+      let flags = event.modifierFlags
+      let input = state.makeWheelInput(
+        deltaX: event.scrollingDeltaX,
+        deltaY: event.scrollingDeltaY,
+        hasPreciseDeltas: event.hasPreciseScrollingDeltas,
+        isMomentum: !event.momentumPhase.isEmpty,
+        phaseBegan: event.phase == .began,
+        phaseEndedOrCancelled: event.phase == .ended || event.phase == .cancelled,
+        isCommandDown: false,
+        isOptionDown: flags.contains(.option),
+        isShiftDown: flags.contains(.shift)
+      )
+      switch wheelStepper.route(input) {
+      case .zoom(let delta):
+        NotificationCenter.default.post(
+          name: .annotateScrollZoom,
+          object: self,
+          userInfo: ["delta": delta]
+        )
+        return true
+      case .pan:
+        let delta = gesturePanDelta(for: event)
+        NotificationCenter.default.post(
+          name: .annotatePanScroll,
+          object: self,
+          userInfo: ["deltaX": delta.width, "deltaY": delta.height]
+        )
+        return true
+      case .adjust(let parameter, let steps, let isPreDraw):
+        state.applyWheelStep(parameter: parameter, steps: steps, isPreDraw: isPreDraw)
+        return true
+      case .consumed:
+        return true
+      case .passThrough:
+        return false
+      }
+    }
+
+    guard shouldPanForScrollEvent(event) else { return false }
+    let delta = gesturePanDelta(for: event)
+    NotificationCenter.default.post(
+      name: .annotatePanScroll,
+      object: self,
+      userInfo: [
+        "deltaX": delta.width,
+        "deltaY": delta.height
+      ]
+    )
+    return true
   }
 
   private func shouldPanForScrollEvent(_ event: NSEvent) -> Bool {
@@ -599,33 +640,10 @@ class AnnotateWindow: NSWindow {
         return
       }
 
-    case .scrollWheel where event.modifierFlags.contains(.command):
-      // Cmd + scroll wheel → zoom
-      let delta = event.scrollingDeltaY
-      guard delta != 0 else { break }
-      NotificationCenter.default.post(
-        name: .annotateScrollZoom,
-        object: self,
-        userInfo: ["delta": delta]
-      )
-      return  // Consume event
-
-    case .scrollWheel where shouldZoomMagnifierForScrollEvent(event):
-      // Scroll over a selected magnifier changes its zoom instead of panning.
-      handleMagnifierZoomScroll(event)
-      return
-
-    case .scrollWheel where shouldPanForScrollEvent(event):
-      let delta = gesturePanDelta(for: event)
-      NotificationCenter.default.post(
-        name: .annotatePanScroll,
-        object: self,
-        userInfo: [
-          "deltaX": delta.width,
-          "deltaY": delta.height
-        ]
-      )
-      return
+    case .scrollWheel:
+      if handleCanvasScrollWheel(event) {
+        return
+      }
 
     case .magnify:
       // Trackpad pinch → zoom

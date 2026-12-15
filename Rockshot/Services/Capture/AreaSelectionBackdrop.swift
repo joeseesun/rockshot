@@ -7,6 +7,7 @@
 
 import CoreGraphics
 import Foundation
+import IOSurface
 
 typealias AreaSelectionResultCompletion = (AreaSelectionResult?) -> Void
 
@@ -21,12 +22,20 @@ nonisolated enum AreaSelectionInteractionMode {
 nonisolated struct AreaSelectionBackdrop {
   let displayID: CGDirectDisplayID
   let image: CGImage
+  let surface: IOSurface?
   let scaleFactor: CGFloat
   let isVisible: Bool
 
-  init(displayID: CGDirectDisplayID, image: CGImage, scaleFactor: CGFloat, isVisible: Bool = true) {
+  init(
+    displayID: CGDirectDisplayID,
+    image: CGImage,
+    surface: IOSurface? = nil,
+    scaleFactor: CGFloat,
+    isVisible: Bool = true
+  ) {
     self.displayID = displayID
     self.image = image
+    self.surface = surface
     self.scaleFactor = scaleFactor
     self.isVisible = isVisible
   }

@@ -3415,6 +3415,7 @@ final class AreaSelectionOverlayView: NSView {
     snapshotLayer = CALayer()
     snapshotLayer.frame = bounds
     snapshotLayer.contentsGravity = .resize
+    snapshotLayer.isOpaque = true
     snapshotLayer.actions = disabledActions
     snapshotLayer.isHidden = true
     rootLayer.addSublayer(snapshotLayer)
@@ -3974,7 +3975,7 @@ final class AreaSelectionOverlayView: NSView {
     } else {
       CATransaction.setDisableActions(true)
     }
-    snapshotLayer.contents = backdrop.image
+    snapshotLayer.contents = backdrop.surface ?? backdrop.image
     CATransaction.commit()
 
     currentBackdropImage = backdrop.image

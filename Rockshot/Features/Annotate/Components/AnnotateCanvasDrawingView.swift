@@ -985,6 +985,13 @@ final class DrawingCanvasNSView: NSView {
     for annotation: AnnotationItem,
     in coordinateSpace: ResizeHandleCoordinateSpace
   ) -> ResizeHandle? {
+    if case .text = annotation.type,
+       let textHandle = hitTestTextHandle(at: point, for: annotation, in: coordinateSpace) {
+      return textHandle
+    }
+    if case .text = annotation.type {
+      return nil
+    }
     for (handle, rect) in resizeHandleRects(for: annotation, in: coordinateSpace) {
       // Small grips get a few points of slack; the round rotation grip is already large.
       let slop = handle == .rotation ? 0 : handleHitSlop(in: coordinateSpace)
@@ -993,6 +1000,65 @@ final class DrawingCanvasNSView: NSView {
       }
     }
     return nil
+  }
+
+  private func hitTestTextHandle(
+    at point: CGPoint,
+    for annotation: AnnotationItem,
+    in coordinateSpace: ResizeHandleCoordinateSpace
+  ) -> ResizeHandle? {
+    let imagePoint = coordinateSpace == .canvas ? displayToImage(point) : point
+    let box = annotation.resizeBounds
+    let pointsPerScreenPoint = selectionChromeMetrics.imageLength(forScreenPoints: 1)
+    guard pointsPerScreenPoint > 0, box.width > 0, box.height > 0 else { return nil }
+
+    let inverseTransform = annotation.rotationTransform?.inverted()
+    let localImagePoint = inverseTransform.map { imagePoint.applying($0) } ?? imagePoint
+    let localScreenPoint = CGPoint(
+      x: (localImagePoint.x - box.minX) / pointsPerScreenPoint,
+      y: (box.maxY - localImagePoint.y) / pointsPerScreenPoint
+    )
+    let screenSize = CGSize(
+      width: box.width / pointsPerScreenPoint,
+      height: box.height / pointsPerScreenPoint
+    )
+
+    let tailLocalScreenPoint: CGPoint? = {
+      guard annotation.properties.textPresentation == .callout,
+            let tailTarget = annotation.properties.calloutTailTarget else {
+        return nil
+      }
+      let localTail = inverseTransform.map { tailTarget.applying($0) } ?? tailTarget
+      return CGPoint(
+        x: (localTail.x - box.minX) / pointsPerScreenPoint,
+        y: (box.maxY - localTail.y) / pointsPerScreenPoint
+      )
+    }()
+
+    guard let zone = AnnotateTextResizeHitTest.hitTest(
+      localScreenPoint: localScreenPoint,
+      screenSize: screenSize,
+      hasRotationHandle: canRotateAnnotation(annotation),
+      rotationHandleOffset: AnnotateSelectionChromeMetrics.rotationHandleOffset,
+      rotationHandleRadius: AnnotateSelectionChromeMetrics.rotationHandleSize / 2 + 1,
+      calloutTailLocalScreenPoint: tailLocalScreenPoint,
+      calloutTailHitRadius: AnnotateSelectionChromeMetrics.handleSize / 2 + AnnotateSelectionChromeMetrics.handleHitSlop
+    ) else {
+      return nil
+    }
+
+    switch zone {
+    case .rotation: return .rotation
+    case .calloutTail: return .textCalloutTail
+    case .topLeft: return .topLeft
+    case .topRight: return .topRight
+    case .bottomLeft: return .bottomLeft
+    case .bottomRight: return .bottomRight
+    case .top: return .top
+    case .bottom: return .bottom
+    case .left: return .left
+    case .right: return .right
+    }
   }
 
   private func handleHitSlop(in coordinateSpace: ResizeHandleCoordinateSpace) -> CGFloat {
@@ -1023,6 +1089,8 @@ final class DrawingCanvasNSView: NSView {
       let textBounds = annotation.resizeBounds
       let textTransform = annotation.rotationTransform ?? .identity
       for (sideHandle, pt): (ResizeHandle, CGPoint) in [
+        (.top, CGPoint(x: textBounds.midX, y: textBounds.maxY)),
+        (.bottom, CGPoint(x: textBounds.midX, y: textBounds.minY)),
         (.left, CGPoint(x: textBounds.minX, y: textBounds.midY)),
         (.right, CGPoint(x: textBounds.maxX, y: textBounds.midY)),
       ] {
@@ -2361,19 +2429,22 @@ final class DrawingCanvasNSView: NSView {
         return false
       }()
       let isTextWidthOnly = isText && (handle == .left || handle == .right)
-      // 文字拖角等比缩放；拖左右边柄只改换行宽度不改字号；单图裁剪模式自由裁剪。
+      let isTextHeightOnly = isText && (handle == .top || handle == .bottom)
+      let isTextEdge = isTextWidthOnly || isTextHeightOnly
+      // 文字拖角等比缩放；拖左右边柄只改换行宽度，拖上下边柄只改显式框高，均不改字号；单图裁剪模式自由裁剪。
       let proportional = isEmbeddedCrop
         ? event.modifierFlags.contains(.shift)
         : (event.modifierFlags.contains(.shift)
           || (state.isCombineMode && isEmbeddedImage)
-          || (isText && !isTextWidthOnly))
+          || (isText && !isTextEdge))
       // Rotated items resize in their own unrotated frame, then shift so the
       // opposite corner stays where it was on screen.
       let transform = original.rotationTransform
       var newBounds = calculateResizedBounds(
         handle: handle,
         currentPoint: transform.map { imagePoint.applying($0.inverted()) } ?? imagePoint,
-        proportional: proportional
+        proportional: proportional,
+        minimumSize: isTextHeightOnly ? 1 : 20
       )
       if isEmbeddedCrop {
         let cropResult = EmbeddedImageCropMath.updatedBoundsAndCrop(
@@ -2393,14 +2464,21 @@ final class DrawingCanvasNSView: NSView {
         noteGestureMutation(original: original, updated: updated)
         return
       }
-      // 文字的旋转补偿在 applyingTextScale / applyingTextWidthResize 内部完成，这里保留局部坐标。
+      // 文字的旋转补偿在 applyingTextScale / applyingTextWidthResize / applyingTextHeightResize 内部完成，这里保留局部坐标。
       if let transform, !isText {
         newBounds = AnnotationRotationGesture.anchoredBounds(forLocalResize: newBounds, originalTransform: transform)
       }
       gestureLastResizeBounds = newBounds
-      let updated = isText
-        ? (isTextWidthOnly ? original.applyingTextWidthResize(to: newBounds) : original.applyingTextScale(to: newBounds))
-        : original.applyingResizeBounds(newBounds)
+      let updated: AnnotationItem
+      if isTextWidthOnly {
+        updated = original.applyingTextWidthResize(to: newBounds)
+      } else if isTextHeightOnly {
+        updated = original.applyingTextHeightResize(to: newBounds, anchorBottom: handle == .top)
+      } else if isText {
+        updated = original.applyingTextScale(to: newBounds)
+      } else {
+        updated = original.applyingResizeBounds(newBounds)
+      }
       gestureLocalItems[resizeId] = updated
       noteGestureMutation(original: original, updated: updated)
     }
@@ -2536,6 +2614,8 @@ final class DrawingCanvasNSView: NSView {
             } else if let item = gestureOriginalItems[resizeId], case .text = item.type {
               if handle == .left || handle == .right {
                 state.resizeTextAnnotationWidth(id: resizeId, proposedBounds: lastBounds)
+              } else if handle == .top || handle == .bottom {
+                state.resizeTextAnnotationHeight(id: resizeId, proposedBounds: lastBounds, anchorBottom: handle == .top)
               } else {
                 state.scaleTextAnnotation(id: resizeId, proposedBounds: lastBounds)
               }
@@ -2750,9 +2830,10 @@ final class DrawingCanvasNSView: NSView {
   private func calculateResizedBounds(
     handle: ResizeHandle,
     currentPoint: CGPoint,
-    proportional: Bool = false
+    proportional: Bool = false,
+    minimumSize: CGFloat = 20
   ) -> CGRect {
-    let minSize: CGFloat = 20
+    let minSize: CGFloat = minimumSize
     var newBounds = originalBounds
 
     switch handle {
@@ -3955,6 +4036,10 @@ final class DrawingCanvasNSView: NSView {
     return AnnotationItem(type: .measurement(box.geometry), bounds: box.bounds, properties: state.annotationCreationProperties(for: .measure))
   }
 
+  func updatePointerLocation(fromWindowPoint windowPoint: NSPoint) {
+    updateCanvasMouseLocation(for: convert(windowPoint, from: nil))
+  }
+
   private func updateCanvasMouseLocation(for displayPoint: CGPoint) {
     state.updateCanvasMouseLocation(displayToImage(displayPoint))
   }
@@ -4040,7 +4125,7 @@ final class DrawingCanvasNSView: NSView {
       if annotation.supportsResize,
          canResizeAnnotation(annotation),
          let handle = hitTestHandle(at: displayPoint, for: annotation, in: .canvas) {
-        setCursorForHandle(handle)
+        setCursorForHandle(handle, rotationDegrees: annotation.properties.rotationDegrees)
         return
       }
     }
@@ -4099,7 +4184,32 @@ final class DrawingCanvasNSView: NSView {
     NSCursor.arrow.set()
   }
 
-  private func setCursorForHandle(_ handle: ResizeHandle) {
+  private func setCursorForHandle(_ handle: ResizeHandle, rotationDegrees: CGFloat = 0) {
+    let zone: AnnotateTextResizeZone? = switch handle {
+    case .topLeft: .topLeft
+    case .topRight: .topRight
+    case .bottomLeft: .bottomLeft
+    case .bottomRight: .bottomRight
+    case .top: .top
+    case .bottom: .bottom
+    case .left: .left
+    case .right: .right
+    default: nil
+    }
+    if rotationDegrees != 0, let zone,
+       let cursorKind = AnnotateTextResizeHitTest.cursorKind(for: zone, rotationDegrees: rotationDegrees) {
+      switch cursorKind {
+      case .horizontal:
+        NSCursor.resizeLeftRight.set()
+      case .vertical:
+        NSCursor.resizeUpDown.set()
+      case .diagonalNWSE:
+        NSCursor(image: diagonalResizeCursorImage(nwse: true), hotSpot: NSPoint(x: 8, y: 8)).set()
+      case .diagonalNESW:
+        NSCursor(image: diagonalResizeCursorImage(nwse: false), hotSpot: NSPoint(x: 8, y: 8)).set()
+      }
+      return
+    }
     switch handle {
     case .lineStart, .lineEnd, .arrowControl, .polylineWaypoint, .textCalloutTail, .counterArrowTip:
       NSCursor.crosshair.set()

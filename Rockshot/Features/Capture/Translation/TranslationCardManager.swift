@@ -105,13 +105,19 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     let frame: CGRect
     if let preferredFrame {
       let area = visible.insetBy(dx: 14, dy: 14)
-      let w = min(area.width, max(comparisonShowsImagePane ? OCRResultCardManager.minimumSize.width : Self.cardWidth, preferredFrame.width))
-      let h = min(area.height, max(440, preferredFrame.height))
+      let minTarget = comparisonShowsImagePane ? OCRResultCardManager.minimumSize : OCRResultCardManager.compactMinimumSize
+      let w = min(area.width, max(min(area.width, minTarget.width), preferredFrame.width))
+      let h = min(area.height, max(min(area.height, minTarget.height), preferredFrame.height))
       let x = min(max(area.minX, preferredFrame.minX), area.maxX - w)
       let y = min(max(area.minY, preferredFrame.maxY - h), area.maxY - h)
       frame = CGRect(x: x.rounded(), y: y.rounded(), width: w.rounded(), height: h.rounded())
     } else {
-      frame = OCRResultCardManager.initialFrame(for: anchorRect, visible: visible, showsImagePane: comparisonShowsImagePane)
+      frame = OCRResultCardManager.initialFrame(
+        for: anchorRect,
+        visible: visible,
+        showsImagePane: comparisonShowsImagePane,
+        preferredSize: OCRResultCardManager.storedSize(showsImagePane: comparisonShowsImagePane)
+      )
     }
 
     let hosting = NSHostingView(rootView: makeComparisonView(textModel: textModel, overlayModel: overlaySession))
@@ -446,12 +452,18 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     let visible = (screen(containing: window.frame) ?? NSScreen.main)?.visibleFrame
       ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
     let area = visible.insetBy(dx: 14, dy: 14)
-    let targetWidth = comparisonShowsImagePane
-      ? min(area.width, max(920, min(1180, anchorRect.width + 464)))
-      : min(area.width, Self.cardWidth)
-    let targetHeight = comparisonShowsImagePane
-      ? max(window.frame.height, min(area.height, 548))
-      : min(window.frame.height, area.height)
+    let targetWidth: CGFloat
+    let targetHeight: CGFloat
+    if let stored = OCRResultCardManager.storedSize(showsImagePane: comparisonShowsImagePane) {
+      targetWidth = min(area.width, max(min(area.width, minTarget.width), stored.width))
+      targetHeight = min(area.height, max(min(area.height, minTarget.height), stored.height))
+    } else if comparisonShowsImagePane {
+      targetWidth = min(area.width, max(740, min(980, anchorRect.width + 380)))
+      targetHeight = max(window.frame.height, min(area.height, max(380, min(640, anchorRect.height + 168))))
+    } else {
+      targetWidth = min(area.width, Self.cardWidth)
+      targetHeight = min(window.frame.height, area.height)
+    }
     let newX = min(max(area.minX, window.frame.maxX - targetWidth), area.maxX - targetWidth)
     let newY = min(max(area.minY, window.frame.maxY - targetHeight), area.maxY - targetHeight)
     window.setFrame(

@@ -177,6 +177,7 @@ hide_desktop_icons = false   # Windows 独有：录制时隐藏桌面图标
 
 [annotate]
 watermark_text = ""          # Windows 独有：水印文字
+scroll_wheel_adjust_enabled = true # 三端通用：标注时允许鼠标滚轮直接调参（⌘/Ctrl+滚轮仍缩放画布）
 toolbar_pinned_slots = [...]  # macOS 独有：编辑器工具栏钉住的槽位 ID（family.<族> / tool.<工具>），其余进「更多」
 inline_toolbar_side = "below" # macOS 独有：截图并标注工具条偏好侧 "above" | "below"，放不下时换侧（默认 below）
 last_solid_color = "#1E293B"  # 记忆上次选择的非白色纯色背景 HEX（首次默认深色而非刺眼纯白）
@@ -277,10 +278,14 @@ Windows 安装包与更新源在 rockshot-windows 的 GitHub Releases，不进�
 ## 12. 标注扩展属性与拼图工作室 2.0 跨端契约
 
 - **标注工具扩展（`AnnotationProperties` / `ArrowGeometry`）**：
-  - 文字：`isBold: Bool`（支持真粗体回退合成加粗，macOS `⌘B` / Win `Ctrl+B`）与 `hasTextOutline: Bool`（双通道高对比外描边；在 `.blur` 区域上方创建文字时自动启用加粗 + 外描边）；拖左右边柄仅调换行宽度不改字号，拖四角保持字号等比缩放。
+  - 文字：`isBold: Bool`（支持真粗体回退合成加粗，macOS `⌘B` / Win `Ctrl+B`）与 `hasTextOutline: Bool`（双通道高对比外描边；在 `.blur` 区域上方创建文字时自动启用加粗 + 外描边）；**四边自由调整宽高**：拖左右边柄/左右边带调整换行宽度（锚定对边），拖上下边柄/上下边带调整显式最小高度 `minimumTextHeight` / `MinHeight`（文字垂直居中，不裁切文字；压矮到文本内容高度即自动归 `nil` 恢复自动高度），拖四角保持字号+宽高+`minimumTextHeight` 等比缩放；局部未旋转坐标系命中采用「旋转柄 → 四角 → 四边带（外扩 `6pt`/内收 `2–4pt`）→ 本体」，确保 `20pt` 单行极矮文本框不发生角柄吞噬边柄。
   - 箭头样式（`ArrowStyle`）：`straight`、`curvedLeft`、`curvedRight`、`elbow`（自适应 90° H-V-H / V-H-V 直角折线）、`polyline`（多顶点手绘折线，`Shift` 吸附 45°/90°，支持逐点拖拽与 `cornerRadius` 圆角过渡）；`ArrowGeometry` 持久化 `waypoints` 与 `cornerRadius`。
   - 单图局部非破坏裁剪：`AnnotationProperties.imageCropRect`（左上角原点归一化 `0...1`），支持双击嵌入式贴图拖拽四边/四角裁剪与「还原裁剪」，不销毁原图像素。
   - 默认参数隔离与即时记忆：`counterSize`（编号大小）与 `blurIntensity` 独立于线条 `strokeWidth`；在选中编号/箭头/文本框状态下微调字号、大小、颜色、加粗、描边或圆角，同步记为后续新建默认样式。
+  - **鼠标滚轮调参双层契约（`annotate.scroll_wheel_adjust_enabled`）**：
+    - 直接滚轮（主参数）：矩形/椭圆/直线/箭头/画笔/荧光笔 → `strokeWidth`（`1–20`）；实心矩形 → `cornerRadius`；模糊 → `blurIntensity`（`1–20`）；聚光灯 → `spotlightOpacity`（`10%–90%`）；序号 → `counterSize`（`1–20`）；文字（非编辑态）→ `fontSize`（`8–144`）；放大镜 → `zoom`；贴纸/嵌入图 → 等比缩放（`±8%`）；水印 → `opacity`（`5%–65%`）。
+    - `⌥ Option` / `Alt + 滚轮` 或横向滚动（`Shift + 滚轮` / 倾斜滚轮）（次参数）：矩形/聚光灯/折线箭头 → `cornerRadius`；放大镜 → `strokeWidth`；实心矩形/椭圆/文字/贴纸/嵌入图/水印 → `rotationDegrees`（`5°` 步进并吸附 `0°/90°/180°/270°`）。
+    - 优先级裁决：`⌘/Ctrl + 滚轮` 始终为画布缩放；文本编辑与可滚动 UI 容器原样放行；触控板可平移画布空白区保留原生平移；其余场景步进调参（吞掉惯性、光标旁轻 HUD 胶囊 `0.8s` 淡出、连续滚动按 `450ms` 空闲窗口合并单步撤销，并在撤销/切换工具/选区变更前强制刷新提交）；支持画前无选中时预调工具默认参数。
 - **拼图与前后对比工作室 2.0（`ComposerState` / `BentoComposerEngine`）**：
   - 12 种版式分组：长图与步骤（`verticalStrip`、`horizontalStrip`、`verticalStepFlow`、`stepFlow`）、网格与便当（`autoGrid`、`justifiedMasonry` Flickr 等高行打包、`bentoDuo`、`bentoHeroStack`、`topHeroBottomStack`、`bentoGrid`）、前后对比（`beforeAfterSideBySide`、`beforeAfterSplit`）。
   - 容量上限提升至 `12` 张，支持 Vision 显著性智能焦点居中（`Fill`）、`Fit` 完整显示、单卡缩放/平移/局部裁剪/底部说明文字、可拖拽 BSP 与对比分割线，以及「去标注」一键无缝转入 Annotate。

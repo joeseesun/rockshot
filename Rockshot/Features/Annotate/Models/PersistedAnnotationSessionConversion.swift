@@ -78,6 +78,7 @@ struct PersistedAnnotationProperties: Codable, Equatable {
   var counterArrowTarget: CGPoint?
   var calloutTailTarget: CGPoint?
   var lineStyle: String?
+  var minimumTextHeight: CGFloat?
   var imageCropRect: CGRect?
 
   init(properties: AnnotationProperties) {
@@ -97,6 +98,7 @@ struct PersistedAnnotationProperties: Codable, Equatable {
     counterArrowTarget = properties.counterArrowTarget
     calloutTailTarget = properties.calloutTailTarget
     lineStyle = properties.lineStyle.rawValue
+    minimumTextHeight = properties.minimumTextHeight
     imageCropRect = properties.imageCropRect
   }
 
@@ -118,6 +120,7 @@ struct PersistedAnnotationProperties: Codable, Equatable {
       textPresentation: TextPresentation(rawValue: textPresentation ?? "") ?? .plain,
       calloutTailTarget: calloutTailTarget,
       counterArrowTarget: counterArrowTarget,
+      minimumTextHeight: minimumTextHeight,
       imageCropRect: imageCropRect
     )
   }

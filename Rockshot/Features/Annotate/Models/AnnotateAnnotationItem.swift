@@ -1710,6 +1710,8 @@ nonisolated struct AnnotationProperties: Equatable {
   var textPresentation: TextPresentation
   var calloutTailTarget: CGPoint?
   var counterArrowTarget: CGPoint?
+  /// Explicit minimum height in image coordinates for user-resized text boxes (`nil` = auto-fit text height).
+  var minimumTextHeight: CGFloat?
   /// Non-destructive crop rect in normalized top-left coordinates (0...1) for `.embeddedImage`.
   var imageCropRect: CGRect?
 
@@ -1730,6 +1732,7 @@ nonisolated struct AnnotationProperties: Equatable {
     textPresentation: TextPresentation = .plain,
     calloutTailTarget: CGPoint? = nil,
     counterArrowTarget: CGPoint? = nil,
+    minimumTextHeight: CGFloat? = nil,
     imageCropRect: CGRect? = nil
   ) {
     self.strokeColor = strokeColor
@@ -1748,6 +1751,7 @@ nonisolated struct AnnotationProperties: Equatable {
     self.textPresentation = textPresentation
     self.calloutTailTarget = calloutTailTarget
     self.counterArrowTarget = counterArrowTarget
+    self.minimumTextHeight = minimumTextHeight
     self.imageCropRect = imageCropRect
   }
 
@@ -2353,20 +2357,26 @@ extension AnnotationItem {
       presentation: presentation
     )
 
+    let scaledMinHeight = properties.minimumTextHeight.map {
+      min(max($0 * scale, measured.height), AnnotateTextLayout.maxHeight)
+    }
+    let resolvedHeight = max(measured.height, scaledMinHeight ?? 0)
+
     let anchorsRight = abs(proposed.maxX - oldBounds.maxX) < abs(proposed.minX - oldBounds.minX)
     let anchorsTop = abs(proposed.maxY - oldBounds.maxY) < abs(proposed.minY - oldBounds.minY)
     let anchorX = anchorsRight ? oldBounds.maxX : oldBounds.minX
     let anchorY = anchorsTop ? oldBounds.maxY : oldBounds.minY
     let newBounds = CGRect(
       x: anchorsRight ? anchorX - measured.width : anchorX,
-      y: anchorsTop ? anchorY - measured.height : anchorY,
+      y: anchorsTop ? anchorY - resolvedHeight : anchorY,
       width: measured.width,
-      height: measured.height
+      height: resolvedHeight
     )
 
     var copy = self
     copy.bounds = newBounds
     copy.properties.fontSize = newFontSize
+    copy.properties.minimumTextHeight = scaledMinHeight
     if presentation == .callout, let tail = properties.calloutTailTarget {
       if TextBubbleGeometry.isDefaultTail(tail, for: oldBounds, fontSize: oldFontSize) {
         copy.properties.calloutTailTarget = TextBubbleGeometry.defaultTailTarget(for: newBounds, fontSize: newFontSize)
@@ -2379,12 +2389,22 @@ extension AnnotationItem {
     }
     if let transform = rotationTransform {
       let anchored = AnnotationRotationGesture.anchoredBounds(forLocalResize: newBounds, originalTransform: transform)
-      copy = copy.translatedBy(dx: anchored.minX - newBounds.minX, dy: anchored.minY - newBounds.minY)
+      copy.bounds = anchored
+      if presentation == .callout, let tail = properties.calloutTailTarget {
+        let localTail = tail.applying(transform.inverted())
+        if TextBubbleGeometry.isDefaultTail(localTail, for: oldBounds, fontSize: oldFontSize) {
+          let newTransform = copy.rotationTransform ?? .identity
+          copy.properties.calloutTailTarget = TextBubbleGeometry.defaultTailTarget(for: newBounds, fontSize: newFontSize)
+            .applying(newTransform)
+        } else {
+          copy.properties.calloutTailTarget = tail
+        }
+      }
     }
     return copy
   }
 
-  /// Resize text box width horizontally without changing font size (side-handle wrapping).
+  /// Resize text box width horizontally without changing font size (left/right edge resize).
   func applyingTextWidthResize(to proposedBounds: CGRect) -> AnnotationItem {
     guard case .text(let content) = type else { return applyingResizeBounds(proposedBounds) }
 
@@ -2404,7 +2424,8 @@ extension AnnotationItem {
       font: font,
       origin: .zero,
       constrainedWidth: targetWidth,
-      presentation: properties.textPresentation
+      presentation: properties.textPresentation,
+      minimumBoxHeight: properties.minimumTextHeight
     )
 
     let anchorsRight = abs(proposed.maxX - oldBounds.maxX) < abs(proposed.minX - oldBounds.minX)
@@ -2417,11 +2438,81 @@ extension AnnotationItem {
       height: measured.height
     )
 
+    return applyingAnchoredTextBoxGeometry(
+      newLocalBounds: newBounds,
+      oldBounds: oldBounds,
+      minimumTextHeight: properties.minimumTextHeight
+    )
+  }
+
+  /// Resize text box height vertically without changing font size or wrapping width (top/bottom edge resize).
+  /// Anchors the opposite edge even when rotated, keeps custom callout tail world-pinned, and clears
+  /// `minimumTextHeight` back to `nil` when compressed down to the natural text height.
+  func applyingTextHeightResize(to proposedBounds: CGRect, anchorBottom: Bool) -> AnnotationItem {
+    guard case .text(let content) = type else { return applyingResizeBounds(proposedBounds) }
+
+    let oldBounds = bounds.standardized
+    let proposed = proposedBounds.standardized
+    guard oldBounds.width > 0.5 else { return self }
+
+    let font = AnnotateTextLayout.resolvedFont(
+      size: properties.fontSize,
+      fontName: properties.fontName,
+      isBold: properties.isBold
+    ).font
+    let naturalBounds = AnnotateTextLayout.bounds(
+      text: content,
+      font: font,
+      origin: .zero,
+      constrainedWidth: oldBounds.width,
+      presentation: properties.textPresentation,
+      minimumBoxHeight: nil
+    )
+    let minRequiredHeight = naturalBounds.height
+    let clampedProposedHeight = min(max(proposed.height, minRequiredHeight), AnnotateTextLayout.maxHeight)
+    let nextMinimumHeight: CGFloat? = proposed.height <= minRequiredHeight + 0.5 ? nil : clampedProposedHeight
+    let finalHeight = nextMinimumHeight ?? minRequiredHeight
+
+    let newBounds = CGRect(
+      x: oldBounds.minX,
+      y: anchorBottom ? oldBounds.minY : (oldBounds.maxY - finalHeight),
+      width: oldBounds.width,
+      height: finalHeight
+    )
+
+    return applyingAnchoredTextBoxGeometry(
+      newLocalBounds: newBounds,
+      oldBounds: oldBounds,
+      minimumTextHeight: nextMinimumHeight
+    )
+  }
+
+  private func applyingAnchoredTextBoxGeometry(
+    newLocalBounds: CGRect,
+    oldBounds: CGRect,
+    minimumTextHeight: CGFloat?
+  ) -> AnnotationItem {
     var copy = self
-    copy.bounds = newBounds
+    copy.properties.minimumTextHeight = minimumTextHeight
     if let transform = rotationTransform {
-      let anchored = AnnotationRotationGesture.anchoredBounds(forLocalResize: newBounds, originalTransform: transform)
-      copy = copy.translatedBy(dx: anchored.minX - newBounds.minX, dy: anchored.minY - newBounds.minY)
+      let anchored = AnnotationRotationGesture.anchoredBounds(forLocalResize: newLocalBounds, originalTransform: transform)
+      copy.bounds = anchored
+      if properties.textPresentation == .callout, let tail = properties.calloutTailTarget {
+        let localTail = tail.applying(transform.inverted())
+        if TextBubbleGeometry.isDefaultTail(localTail, for: oldBounds, fontSize: properties.fontSize) {
+          let newTransform = copy.rotationTransform ?? .identity
+          copy.properties.calloutTailTarget = TextBubbleGeometry.defaultTailTarget(for: newLocalBounds, fontSize: properties.fontSize)
+            .applying(newTransform)
+        } else {
+          copy.properties.calloutTailTarget = tail
+        }
+      }
+    } else {
+      copy.bounds = newLocalBounds
+      if properties.textPresentation == .callout, let tail = properties.calloutTailTarget,
+         TextBubbleGeometry.isDefaultTail(tail, for: oldBounds, fontSize: properties.fontSize) {
+        copy.properties.calloutTailTarget = TextBubbleGeometry.defaultTailTarget(for: newLocalBounds, fontSize: properties.fontSize)
+      }
     }
     return copy
   }
