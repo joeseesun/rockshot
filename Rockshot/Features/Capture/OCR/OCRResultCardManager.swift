@@ -47,12 +47,13 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
   }
 
   static func preferredCompactHeight(for anchorHeight: CGFloat, text: String?, maxHeight: CGFloat) -> CGFloat {
+    let ceiling = max(260, floor(maxHeight * 0.84))
     guard let text else {
       return min(maxHeight, max(260, min(420, anchorHeight + 130)))
     }
     let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
     let estimatedLines = max(2, lines.reduce(0) { $0 + max(1, Int(ceil(Double($1.count) / 26.0))) })
-    return min(maxHeight, max(260, min(480, 168 + CGFloat(estimatedLines) * 22 + 28)))
+    return min(maxHeight, max(260, min(ceiling, 168 + CGFloat(estimatedLines) * 22 + 28)))
   }
 
   // Match the display containing the captured area, including screens at
@@ -141,19 +142,17 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
       entities: entities,
       lines: lines
     )
-    if !showsImagePane,
-       !userDidResizeInSession,
-       Self.storedSize(showsImagePane: false) == nil,
-       let window {
+    if !userDidResizeInSession, let window {
       let visible = (screen(containing: window.frame) ?? NSScreen.main)?.visibleFrame
         ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
       let area = visible.insetBy(dx: 14, dy: 14)
-      let targetHeight = Self.preferredCompactHeight(
+      let contentHeight = Self.preferredCompactHeight(
         for: anchorRect.height,
         text: text,
         maxHeight: area.height
       )
-      if abs(targetHeight - window.frame.height) >= 16 {
+      let targetHeight = showsImagePane ? max(window.frame.height, contentHeight) : contentHeight
+      if abs(targetHeight - window.frame.height) >= 12 {
         let newY = min(max(area.minY, window.frame.maxY - targetHeight), area.maxY - targetHeight)
         window.setFrame(
           CGRect(

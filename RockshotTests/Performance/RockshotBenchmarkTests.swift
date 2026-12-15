@@ -125,6 +125,23 @@ final class RockshotBenchmarkTests: XCTestCase {
     }
     XCTAssertGreaterThan(hitCount, 0)
 
+    // ---- Benchmark 2b: 25 live ClipboardPanelViewModel keystroke filter passes across 1,200 items ----
+    var viewModelSearchSamplesMs: [Double] = []
+    var viewModelHitCount = 0
+    for _ in 0..<7 {
+      let t0 = CFAbsoluteTimeGetCurrent()
+      var localVMHits = 0
+      for pass in 0..<25 {
+        viewModel.queryText = (pass % 2 == 0) ? "invoice 2026 rockshot" : "app:xcode renderframe"
+        localVMHits += viewModel.flatItems.count
+      }
+      viewModel.queryText = ""
+      let elapsedMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+      viewModelSearchSamplesMs.append(elapsedMs)
+      viewModelHitCount = localVMHits
+    }
+    XCTAssertGreaterThan(viewModelHitCount, 0)
+
     // ---- Benchmark 3: Retina image (2000x1300) pasteboard read + payload save + disk usage ----
     let width = 2000
     let height = 1300
@@ -193,10 +210,11 @@ final class RockshotBenchmarkTests: XCTestCase {
 
     let summary = """
     === ROCKSHOT BENCHMARK REPORT ===
-    1. feed_mutation_1200_items: \(stats(mutationSamplesMs))
-    2. search_25x_1200_items:    \(stats(searchSamplesMs)) (hits=\(hitCount))
-    3. retina_image_ingest:      \(stats(imageIngestSamplesMs))
-    4. single_image_disk_bytes:  \(savedBytes) bytes (png=\(pngData.count), raw_tiff=\(tiffData.count))
+    1. feed_mutation_1200_items:           \(stats(mutationSamplesMs))
+    2. raw_query_matches_25x_1200_items:   \(stats(searchSamplesMs)) (hits=\(hitCount))
+    3. viewmodel_keystroke_25x_1200_items: \(stats(viewModelSearchSamplesMs)) (hits=\(viewModelHitCount))
+    4. retina_image_ingest:                \(stats(imageIngestSamplesMs))
+    5. single_image_disk_bytes:            \(savedBytes) bytes (png=\(pngData.count), raw_tiff=\(tiffData.count))
     =================================
     """
     print(summary)
