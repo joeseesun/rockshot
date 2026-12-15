@@ -53,6 +53,7 @@ enum ActiveWindowResolver {
 
   private static func focusedWindowFrame(forProcessIdentifier pid: pid_t) -> CGRect? {
     let appElement = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(appElement, 0.15)
 
     var focusedWindowRef: CFTypeRef?
     let focusedWindowResult = AXUIElementCopyAttributeValue(
@@ -66,6 +67,7 @@ enum ActiveWindowResolver {
       CFGetTypeID(focusedWindowRef) == AXUIElementGetTypeID()
     else { return nil }
     let focusedWindow = focusedWindowRef as! AXUIElement
+    AXUIElementSetMessagingTimeout(focusedWindow, 0.15)
 
     guard
       let position = pointValue(of: focusedWindow, attribute: kAXPositionAttribute),

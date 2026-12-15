@@ -414,6 +414,7 @@ final class ClipFeedIndexCache {
   func isAvailableCapture(_ record: CaptureHistoryRecord) -> Bool {
     guard !record.isDeleted else { return false }
     let path = record.filePath
+    if path.hasPrefix("/Volumes/") { return true }
     let now = ProcessInfo.processInfo.systemUptime
     if let cached = availabilityCache[path], now - cached.checkedAtUptime < Self.availabilityTTL {
       return cached.exists

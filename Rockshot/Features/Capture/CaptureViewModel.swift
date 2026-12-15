@@ -3712,9 +3712,14 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           // Live AX returns flat text. Both frozen frames and on-image selection
           // need the recognition result to come from the exact captured pixels.
           let needsLayout = recognizingOCRCardModel != nil
-          let axDirectText = !needsLayout && OCRDeliveryPolicy.shouldUseAccessibilityDirectRead(
+          let shouldQueryAXDirectText = !needsLayout && OCRDeliveryPolicy.shouldUseAccessibilityDirectRead(
             capturedFromFrozenFrame: captured.capturedFromFrozenFrame
-          ) ? AccessibilityTextReader.extractText(inAppKitRect: selectedRect) : nil
+          )
+          let axDirectText: String? = shouldQueryAXDirectText
+            ? await Task.detached(priority: .userInitiated) {
+              AccessibilityTextReader.extractText(inAppKitRect: selectedRect)
+            }.value
+            : nil
               let textOutcome: OCRTextOutcome
               var lines: [OCRTextLine] = []
               let usedAccessibilityDirectRead: Bool

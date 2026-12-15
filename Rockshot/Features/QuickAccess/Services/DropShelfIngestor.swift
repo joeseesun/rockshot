@@ -38,11 +38,19 @@ final class DropShelfIngestor {
   }
 
   static func canAccept(pasteboard: NSPasteboard) -> Bool {
-    if let fileURLs = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-       fileURLs.contains(where: { FileManager.default.fileExists(atPath: $0.path) }) { return true }
-    if pasteboard.availableType(from: supportedImagePasteboardTypes) != nil || NSImage.canInit(with: pasteboard) { return true }
-    if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL], !urls.isEmpty { return true }
-    return !(pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    guard let types = pasteboard.types,
+          !types.isEmpty,
+          !AutomationClipboardWatcher.containsRemoteClipboard(types) else {
+      return false
+    }
+    let typeSet = Set(types)
+    if typeSet.contains(.fileURL) || typeSet.contains(.URL) || typeSet.contains(.string) {
+      return true
+    }
+    if !typeSet.isDisjoint(with: Set(supportedImagePasteboardTypes)) {
+      return true
+    }
+    return types.contains { UTType($0.rawValue)?.conforms(to: .image) == true }
   }
 
   func cleanupOrphanedDirectories(keeping activeDirectories: Set<URL>) {
@@ -147,46 +155,82 @@ final class DropShelfIngestor {
     guard !validURLs.isEmpty else { return nil }
     let outDir = makeBatchDirectory()
     let zipURL = outDir.appendingPathComponent("Rockshot_Archive_\(timestampString()).zip")
-    let fm = FileManager.default
+    guard Self.archiveURLsToZip(validURLs, destinationZip: zipURL) else {
+      removeMaterializedDirectory(outDir)
+      return nil
+    }
+    return makeStashedItem(urls: [zipURL], ownsMaterializedDirectory: outDir, isLocked: isLocked)
+  }
 
+  func createZipItemAsync(from urls: [URL], isLocked: Bool) async -> QuickAccessPinShelfItem? {
+    let validURLs = deduplicatedExistingURLs(urls)
+    guard !validURLs.isEmpty else { return nil }
+    let outDir = makeBatchDirectory()
+    let zipURL = outDir.appendingPathComponent("Rockshot_Archive_\(timestampString()).zip")
+    let succeeded = await Task.detached(priority: .userInitiated) {
+      Self.archiveURLsToZip(validURLs, destinationZip: zipURL)
+    }.value
+    guard succeeded else {
+      removeMaterializedDirectory(outDir)
+      return nil
+    }
+    return makeStashedItem(urls: [zipURL], ownsMaterializedDirectory: outDir, isLocked: isLocked)
+  }
+
+  nonisolated private static func archiveURLsToZip(_ validURLs: [URL], destinationZip: URL) -> Bool {
+    let fm = FileManager.default
     var isSingleDir: ObjCBool = false
     if validURLs.count == 1, fm.fileExists(atPath: validURLs[0].path, isDirectory: &isSingleDir), isSingleDir.boolValue {
-      guard runDittoArchive(source: validURLs[0], destinationZip: zipURL, keepParent: true) else {
-        removeMaterializedDirectory(outDir); return nil
-      }
-      return makeStashedItem(urls: [zipURL], ownsMaterializedDirectory: outDir, isLocked: isLocked)
+      return runDittoArchive(source: validURLs[0], destinationZip: destinationZip, keepParent: true)
     }
 
     let stageDir = fm.temporaryDirectory.appendingPathComponent("RockshotZipStage-\(UUID().uuidString)", isDirectory: true)
     defer { try? fm.removeItem(at: stageDir) }
     guard (try? fm.createDirectory(at: stageDir, withIntermediateDirectories: true)) != nil else {
-      removeMaterializedDirectory(outDir); return nil
+      return false
     }
     for src in validURLs {
       let staged = uniqueFileURL(in: stageDir, preferredName: src.lastPathComponent)
       var isDir: ObjCBool = false
       _ = fm.fileExists(atPath: src.path, isDirectory: &isDir)
       if !isDir.boolValue, (try? fm.linkItem(at: src, to: staged)) != nil { continue }
-      guard (try? fm.copyItem(at: src, to: staged)) != nil else { removeMaterializedDirectory(outDir); return nil }
+      guard (try? fm.copyItem(at: src, to: staged)) != nil else { return false }
     }
-    guard runDittoArchive(source: stageDir, destinationZip: zipURL, keepParent: false) else {
-      removeMaterializedDirectory(outDir); return nil
-    }
-    return makeStashedItem(urls: [zipURL], ownsMaterializedDirectory: outDir, isLocked: isLocked)
+    return runDittoArchive(source: stageDir, destinationZip: destinationZip, keepParent: false)
   }
 
   func convertImageToPNGItem(from url: URL, isLocked: Bool) -> QuickAccessPinShelfItem? {
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-          let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil),
-          let pngData = ImageEncoderSupport.encodePNG(cgImage) else { return nil }
     let outDir = makeBatchDirectory()
     let rawBase = url.deletingPathExtension().lastPathComponent
     let baseName = sanitizeFileName(rawBase.isEmpty ? "Rockshot_Converted" : rawBase)
-    let outURL = uniqueFileURL(in: outDir, preferredName: "\(baseName).png")
-    guard (try? pngData.write(to: outURL, options: .atomic)) != nil else {
-      removeMaterializedDirectory(outDir); return nil
+    let outURL = Self.uniqueFileURL(in: outDir, preferredName: "\(baseName).png")
+    guard Self.transcodeImageToPNG(from: url, to: outURL) else {
+      removeMaterializedDirectory(outDir)
+      return nil
     }
     return makeStashedItem(urls: [outURL], ownsMaterializedDirectory: outDir, isLocked: isLocked)
+  }
+
+  func convertImageToPNGItemAsync(from url: URL, isLocked: Bool) async -> QuickAccessPinShelfItem? {
+    let outDir = makeBatchDirectory()
+    let rawBase = url.deletingPathExtension().lastPathComponent
+    let baseName = sanitizeFileName(rawBase.isEmpty ? "Rockshot_Converted" : rawBase)
+    let outURL = Self.uniqueFileURL(in: outDir, preferredName: "\(baseName).png")
+    let succeeded = await Task.detached(priority: .userInitiated) {
+      Self.transcodeImageToPNG(from: url, to: outURL)
+    }.value
+    guard succeeded else {
+      removeMaterializedDirectory(outDir)
+      return nil
+    }
+    return makeStashedItem(urls: [outURL], ownsMaterializedDirectory: outDir, isLocked: isLocked)
+  }
+
+  nonisolated private static func transcodeImageToPNG(from url: URL, to outURL: URL) -> Bool {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+          let cgImage = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary),
+          let pngData = ImageEncoderSupport.encodePNG(cgImage) else { return false }
+    return (try? pngData.write(to: outURL, options: .atomic)) != nil
   }
 
   // MARK: - 缩略图与元数据构建
@@ -218,6 +262,9 @@ final class DropShelfIngestor {
 
   private static func singlePreview(for url: URL) -> (thumbnail: NSImage, subtitle: String, isVisualPreview: Bool) {
     let ext = url.pathExtension.lowercased()
+    if url.path.hasPrefix("/Volumes/") {
+      return (finderIcon(for: url), ext.uppercased(), false)
+    }
     if QuickAccessPinShelfItem.isImageURL(url), let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
       let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
       let w = props?[kCGImagePropertyPixelWidth] as? Int ?? 0
@@ -242,6 +289,8 @@ final class DropShelfIngestor {
       let generator = AVAssetImageGenerator(asset: asset)
       generator.appliesPreferredTrackTransform = true
       generator.maximumSize = CGSize(width: 420, height: 420)
+      generator.requestedTimeToleranceBefore = .positiveInfinity
+      generator.requestedTimeToleranceAfter = .positiveInfinity
       if let cgFrame = try? generator.copyCGImage(at: .zero, actualTime: nil) {
         return (NSImage(cgImage: cgFrame, size: NSSize(width: cgFrame.width, height: cgFrame.height)), subtitle, true)
       }
@@ -341,10 +390,18 @@ final class DropShelfIngestor {
 
   private func deduplicatedExistingURLs(_ urls: [URL]) -> [URL] {
     var seen = Set<String>()
-    return urls.filter { $0.isFileURL && FileManager.default.fileExists(atPath: $0.path) && seen.insert($0.standardizedFileURL.path).inserted }
+    return urls.filter {
+      $0.isFileURL
+        && ($0.path.hasPrefix("/Volumes/") || FileManager.default.fileExists(atPath: $0.path))
+        && seen.insert($0.standardizedFileURL.path).inserted
+    }
   }
 
   private func uniqueFileURL(in directory: URL, preferredName: String) -> URL {
+    Self.uniqueFileURL(in: directory, preferredName: preferredName)
+  }
+
+  nonisolated private static func uniqueFileURL(in directory: URL, preferredName: String) -> URL {
     let clean = preferredName.isEmpty ? "File" : preferredName
     var candidate = directory.appendingPathComponent(clean)
     guard FileManager.default.fileExists(atPath: candidate.path) else { return candidate }
@@ -371,13 +428,14 @@ final class DropShelfIngestor {
     return formatter.string(from: Date())
   }
 
-  private func runDittoArchive(source: URL, destinationZip: URL, keepParent: Bool) -> Bool {
+  nonisolated private static func runDittoArchive(source: URL, destinationZip: URL, keepParent: Bool) -> Bool {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
     process.arguments = (keepParent ? ["-c", "-k", "--sequesterRsrc", "--keepParent"] : ["-c", "-k", "--sequesterRsrc"])
       + [source.path, destinationZip.path]
-    process.standardOutput = Pipe()
-    process.standardError = Pipe()
+    // Discard output rather than attaching unread Pipes so >64KB of ditto stderr never deadlocks waitUntilExit().
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
     guard (try? process.run()) != nil else { return false }
     process.waitUntilExit()
     return process.terminationStatus == 0 && FileManager.default.fileExists(atPath: destinationZip.path)

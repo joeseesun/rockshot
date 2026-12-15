@@ -600,6 +600,34 @@ final class DropShelfTests: XCTestCase {
     )
   }
 
+  func testRemoteUniversalClipboardIsSkippedWithoutBlockingMainThread() {
+    let remoteBoard = NSPasteboard.withUniqueName()
+    defer { remoteBoard.releaseGlobally() }
+    remoteBoard.clearContents()
+
+    let item = NSPasteboardItem()
+    item.setString("iPhone Continuity Text", forType: .string)
+    item.setData(Data([1]), forType: NSPasteboard.PasteboardType("com.apple.is-remote-clipboard"))
+    XCTAssertTrue(remoteBoard.writeObjects([item]))
+
+    XCTAssertFalse(DropShelfIngestor.canAccept(pasteboard: remoteBoard))
+    XCTAssertNil(ClipboardSnapshotReader.read(from: remoteBoard, sourceApp: nil))
+  }
+
+  func testCreateZipItemAsyncArchivesDirectoryOffMainWithoutPipeHang() async throws {
+    let folder = tempRoot.appendingPathComponent("BatchFolder", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    for i in 0..<12 {
+      let file = folder.appendingPathComponent("doc-\(i).txt")
+      try Data(String(repeating: "rockshot-line-\(i)\n", count: 200).utf8).write(to: file)
+    }
+
+    let maybeZip = await ingestor.createZipItemAsync(from: [folder], isLocked: false)
+    let zipItem = try XCTUnwrap(maybeZip)
+    XCTAssertEqual(zipItem.primaryURL.pathExtension.lowercased(), "zip")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: zipItem.primaryURL.path))
+  }
+
   // ==========================================================================
   // MARK: - Helpers
   // ==========================================================================

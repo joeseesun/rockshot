@@ -186,7 +186,9 @@ final class ClipboardMonitor: ObservableObject {
     guard !isPaused, !shouldSkipWrite(count) else { return }
 
     let types = Set(pasteboard.types ?? [])
-    guard !types.isEmpty, types.isDisjoint(with: AutomationClipboardWatcher.privateTypes) else { return }
+    guard !types.isEmpty,
+          types.isDisjoint(with: AutomationClipboardWatcher.privateTypes),
+          types.isDisjoint(with: AutomationClipboardWatcher.remoteClipboardTypes) else { return }
 
     let rules = ClipboardLibraryPreferences.captureRules(defaults)
     let frontmost = NSWorkspace.shared.frontmostApplication

@@ -8,10 +8,21 @@
 import AppKit
 import Foundation
 
-struct CGWindowListSmartElementSource: SmartElementWindowListSource {
+final class CGWindowListSmartElementSource: SmartElementWindowListSource {
+  private static let cacheTTL: TimeInterval = 0.05
+  private var cachedInfo: [[String: Any]] = []
+  private var lastFetchedAt: TimeInterval = 0
+
   func copyOnScreenWindowInfo() -> [[String: Any]] {
-    (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+    let now = ProcessInfo.processInfo.systemUptime
+    if now - lastFetchedAt < Self.cacheTTL, !cachedInfo.isEmpty {
+      return cachedInfo
+    }
+    let fresh = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
       as? [[String: Any]]) ?? []
+    cachedInfo = fresh
+    lastFetchedAt = now
+    return fresh
   }
 }
 

@@ -408,17 +408,24 @@ final class DropShelfMenuBarDropzoneController {
     case .compress:
       let staged = shelf.ingestor.ingest(from: pasteboard, groupAsStack: false, isLocked: shelf.store.defaultLockNewItems)
       let urls = staged.flatMap(\.urls)
-      guard !urls.isEmpty,
-            let zipItem = shelf.ingestor.createZipItem(from: urls, isLocked: shelf.store.defaultLockNewItems) else {
+      guard !urls.isEmpty else {
         for item in staged { shelf.ingestor.removeMaterializedDirectory(item.ownsMaterializedDirectory) }
         AppToastManager.shared.show(message: L10n.SuperPin.dropzoneZipFailed, style: .warning)
         return false
       }
-      for item in staged { shelf.ingestor.removeMaterializedDirectory(item.ownsMaterializedDirectory) }
-      shelf.store.appendStashedItems([zipItem], autoSelectBatch: false)
-      island.presentStashedFromExternal([zipItem], near: CGPoint(x: anchorRect.midX, y: anchorRect.midY))
-      ClipboardHelper.copyFileURLs([zipItem.primaryURL])
-      AppToastManager.shared.show(message: L10n.SuperPin.dropzoneZipReady(zipItem.title), style: .info)
+      let locked = shelf.store.defaultLockNewItems
+      Task { @MainActor in
+        let zipItem = await shelf.ingestor.createZipItemAsync(from: urls, isLocked: locked)
+        for item in staged { shelf.ingestor.removeMaterializedDirectory(item.ownsMaterializedDirectory) }
+        guard let zipItem else {
+          AppToastManager.shared.show(message: L10n.SuperPin.dropzoneZipFailed, style: .warning)
+          return
+        }
+        shelf.store.appendStashedItems([zipItem], autoSelectBatch: false)
+        island.presentStashedFromExternal([zipItem], near: CGPoint(x: anchorRect.midX, y: anchorRect.midY))
+        ClipboardHelper.copyFileURLs([zipItem.primaryURL])
+        AppToastManager.shared.show(message: L10n.SuperPin.dropzoneZipReady(zipItem.title), style: .info)
+      }
       return true
     }
   }
@@ -498,15 +505,21 @@ final class DropShelfMenuBarDropzoneController {
       TranslationCardManager.shared.present(sourceText: texts.joined(separator: "\n\n"), anchorRect: anchorRect)
 
     case .compress:
-      guard !urls.isEmpty,
-            let zipItem = shelf.ingestor.createZipItem(from: urls, isLocked: shelf.store.defaultLockNewItems) else {
+      guard !urls.isEmpty else {
         AppToastManager.shared.show(message: L10n.SuperPin.dropzoneZipFailed, style: .warning)
         return
       }
-      shelf.store.appendStashedItems([zipItem], autoSelectBatch: false)
-      DropShelfFloatingIslandController.shared.presentStashedFromExternal([zipItem], near: CGPoint(x: anchorRect.midX, y: anchorRect.midY))
-      ClipboardHelper.copyFileURLs([zipItem.primaryURL])
-      AppToastManager.shared.show(message: L10n.SuperPin.dropzoneZipReady(zipItem.title), style: .info)
+      let locked = shelf.store.defaultLockNewItems
+      Task { @MainActor in
+        guard let zipItem = await shelf.ingestor.createZipItemAsync(from: urls, isLocked: locked) else {
+          AppToastManager.shared.show(message: L10n.SuperPin.dropzoneZipFailed, style: .warning)
+          return
+        }
+        shelf.store.appendStashedItems([zipItem], autoSelectBatch: false)
+        DropShelfFloatingIslandController.shared.presentStashedFromExternal([zipItem], near: CGPoint(x: anchorRect.midX, y: anchorRect.midY))
+        ClipboardHelper.copyFileURLs([zipItem.primaryURL])
+        AppToastManager.shared.show(message: L10n.SuperPin.dropzoneZipReady(zipItem.title), style: .info)
+      }
     }
   }
 

@@ -400,6 +400,18 @@ nonisolated final class Qwen3ASREngine: TranscriptEngine, @unchecked Sendable {
       process.standardOutput = FileHandle.nullDevice
       process.standardError = errPipe
 
+      // Drain stderr concurrently while the child runs so >64KB of GGML/Whisper tensor logs
+      // never fill the macOS pipe buffer and deadlock termination.
+      let errReadGroup = DispatchGroup()
+      let errDataLock = NSLock()
+      var drainedErrData = Data()
+      errReadGroup.enter()
+      DispatchQueue.global(qos: .utility).async {
+        let data = errPipe.fileHandleForReading.readDataToEndOfFile()
+        errDataLock.withLock { drainedErrData = data }
+        errReadGroup.leave()
+      }
+
       processLock.lock()
       activeProcess = process
       processLock.unlock()
@@ -413,21 +425,24 @@ nonisolated final class Qwen3ASREngine: TranscriptEngine, @unchecked Sendable {
           continuation.resume(throwing: CancellationError())
           return
         }
-        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-        if proc.terminationStatus == 0 {
-          continuation.resume()
-        } else {
-          let detail = String(data: errData, encoding: .utf8)?
-            .split(separator: "\n")
-            .last
-            .map(String.init) ?? "exit \(proc.terminationStatus)"
-          continuation.resume(throwing: VideoEditorTranscriptError.failed(detail))
+        errReadGroup.notify(queue: DispatchQueue.global(qos: .userInitiated)) {
+          let errData = errDataLock.withLock { drainedErrData }
+          if proc.terminationStatus == 0 {
+            continuation.resume()
+          } else {
+            let detail = String(data: errData, encoding: .utf8)?
+              .split(separator: "\n")
+              .last
+              .map(String.init) ?? "exit \(proc.terminationStatus)"
+            continuation.resume(throwing: VideoEditorTranscriptError.failed(detail))
+          }
         }
       }
 
       do {
         try process.run()
       } catch {
+        try? errPipe.fileHandleForWriting.close()
         processLock.lock()
         activeProcess = nil
         processLock.unlock()

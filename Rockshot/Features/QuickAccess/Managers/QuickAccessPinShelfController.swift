@@ -515,16 +515,39 @@ final class QuickAccessPinShelfController {
         urls.append(contentsOf: stashedURLs.filter { FileManager.default.fileExists(atPath: $0.path) })
       }
     }
-    guard let zipItem = ingestor.createZipItem(from: urls, isLocked: store.defaultLockNewItems) else { return }
-    store.appendStashedItems([zipItem], autoSelectBatch: false)
-    syncEnvelopeGeometry()
+    guard !urls.isEmpty else { return }
+    let locked = store.defaultLockNewItems
+    if DatabaseManager.isRunningUnderXCTest {
+      guard let zipItem = ingestor.createZipItem(from: urls, isLocked: locked) else { return }
+      store.appendStashedItems([zipItem], autoSelectBatch: false)
+      syncEnvelopeGeometry()
+      return
+    }
+    Task { @MainActor [weak self] in
+      guard let self, let zipItem = await self.ingestor.createZipItemAsync(from: urls, isLocked: locked) else { return }
+      self.store.appendStashedItems([zipItem], autoSelectBatch: false)
+      self.syncEnvelopeGeometry()
+    }
   }
 
   func convertItemToPNG(id: UUID) {
-    guard let item = store.items.first(where: { $0.id == id }), item.canConvertWebImageToPNG,
-          let pngItem = ingestor.convertImageToPNGItem(from: item.primaryURL, isLocked: item.isLocked) else { return }
-    if let old = store.replaceItem(id: id, with: pngItem) {
-      ingestor.removeMaterializedDirectory(old.ownsMaterializedDirectory)
+    guard let item = store.items.first(where: { $0.id == id }), item.canConvertWebImageToPNG else { return }
+    if DatabaseManager.isRunningUnderXCTest {
+      guard let pngItem = ingestor.convertImageToPNGItem(from: item.primaryURL, isLocked: item.isLocked) else { return }
+      if let old = store.replaceItem(id: id, with: pngItem) {
+        ingestor.removeMaterializedDirectory(old.ownsMaterializedDirectory)
+      }
+      return
+    }
+    let sourceURL = item.primaryURL
+    let locked = item.isLocked
+    Task { @MainActor [weak self] in
+      guard let self, let pngItem = await self.ingestor.convertImageToPNGItemAsync(from: sourceURL, isLocked: locked) else {
+        return
+      }
+      if let old = self.store.replaceItem(id: id, with: pngItem) {
+        self.ingestor.removeMaterializedDirectory(old.ownsMaterializedDirectory)
+      }
     }
   }
 

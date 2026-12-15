@@ -115,21 +115,31 @@ enum ClipboardSnapshotReader {
   ]
 
   /// 读不得的类型：文件承诺会阻塞读取方，动态类型无法回写，Finder 文件图标（icns）纯属冗余载荷。
-  private static func isSkippable(_ type: String) -> Bool {
+  nonisolated static func isSkippable(_ type: String) -> Bool {
     type.hasPrefix("dyn.")
       || type.hasPrefix("com.apple.pasteboard.promised")
       || type == "com.apple.NSFilePromiseItemMetaData"
       || type == "NSPromiseContentsPboardType"
       || type == "com.apple.icns"
+      || type == "com.apple.is-remote-clipboard"
+      || type == "org.nspasteboard.RemoteClipboard"
   }
 
-  /// 判断文件 URL 是否为本机可读且能解出真实像素的图片文件（排除微信容器内读不到的临时路径）。
+  /// 判断文件 URL 是否为本机可读的图片文件（跳过 `/Volumes/` 网络挂载以免离线 SMB 卡死主线程，
+  /// 并排除其它 App 沙盒容器内读不到的临时路径）。
   private static func isReadableLocalImageFile(_ url: URL) -> Bool {
-    guard UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true,
-          FileManager.default.isReadableFile(atPath: url.path),
-          let source = CGImageSourceCreateWithURL(url as CFURL, nil)
-    else { return false }
-    return CGImageSourceGetCount(source) > 0
+    let path = url.path
+    guard !path.hasPrefix("/Volumes/"),
+          UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true else {
+      return false
+    }
+    if path.contains("/Library/Containers/") && !path.contains("/Library/Containers/ai.qiaomu.rockshot/") {
+      guard FileManager.default.isReadableFile(atPath: path),
+            let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
+      else { return false }
+      return CGImageSourceGetCount(source) > 0
+    }
+    return FileManager.default.isReadableFile(atPath: path)
   }
 
   /// 不参与去重哈希的类型：来源标记每次都不同。
@@ -142,7 +152,13 @@ enum ClipboardSnapshotReader {
     from pasteboard: NSPasteboard,
     sourceApp: NSRunningApplication?
   ) -> ClipboardSnapshot? {
+    if let topTypes = pasteboard.types, AutomationClipboardWatcher.containsRemoteClipboard(topTypes) {
+      return nil
+    }
     guard let pasteboardItems = pasteboard.pasteboardItems, !pasteboardItems.isEmpty else { return nil }
+    if pasteboardItems.contains(where: { AutomationClipboardWatcher.containsRemoteClipboard($0.types) }) {
+      return nil
+    }
 
     let fileURLs: [URL]
     if pasteboardItems.contains(where: { $0.types.contains(.fileURL) }) {
@@ -153,7 +169,9 @@ enum ClipboardSnapshotReader {
     } else {
       fileURLs = []
     }
-    let hasReadableLocalImageFiles = !fileURLs.isEmpty && fileURLs.allSatisfy(isReadableLocalImageFile)
+    let hasReadableLocalImageFiles = !fileURLs.isEmpty
+      && fileURLs.count <= 32
+      && fileURLs.allSatisfy(isReadableLocalImageFile)
     let tiffRaw = NSPasteboard.PasteboardType.tiff.rawValue
 
     var items: [[ClipRepresentation]] = []
@@ -167,8 +185,11 @@ enum ClipboardSnapshotReader {
         if type.rawValue == tiffRaw, hasCompressedImage || hasReadableLocalImageFiles {
           continue
         }
-        guard let data = pbItem.data(forType: type) else { continue }
         let essential = essentialTypes.contains(type.rawValue)
+        if !essential, total >= maxSnapshotBytes {
+          continue
+        }
+        guard let data = pbItem.data(forType: type) else { continue }
         if !essential, data.count > maxRepresentationBytes { continue }
         reps.append(ClipRepresentation(type: type.rawValue, data: data))
         total += data.count
@@ -190,6 +211,7 @@ enum ClipboardSnapshotReader {
 
     var imageSize: CGSize?
     if let firstFile = fileURLs.first,
+       !firstFile.path.hasPrefix("/Volumes/"),
        UTType(filenameExtension: firstFile.pathExtension)?.conforms(to: .image) == true,
        let source = CGImageSourceCreateWithURL(firstFile as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],

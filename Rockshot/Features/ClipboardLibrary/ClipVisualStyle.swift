@@ -171,10 +171,10 @@ enum ClipVisualStyle {
   static func videoURL(of item: ClipFeedItem) -> URL? {
     switch item {
     case .capture(let r, _, _, _):
-      return (r.captureType == .video && r.fileExists) ? r.fileURL : nil
+      return (r.captureType == .video && (r.filePath.hasPrefix("/Volumes/") || r.fileExists)) ? r.fileURL : nil
     case .clip(let r):
       guard r.kind == .file, item.fileFamily == .video else { return nil }
-      return r.fileURLs.first { FileManager.default.fileExists(atPath: $0.path) }
+      return r.fileURLs.first { $0.path.hasPrefix("/Volumes/") || FileManager.default.fileExists(atPath: $0.path) }
     }
   }
 

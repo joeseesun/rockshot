@@ -16,22 +16,46 @@ import Carbon.HIToolbox
 @MainActor
 enum SelectionTextReader {
   private struct PasteboardSnapshot {
+    private static let maxRestoreBytes = 16 * 1024 * 1024
     let items: [[NSPasteboard.PasteboardType: Data]]
+    let skippedDueToRemoteClipboard: Bool
 
     static func capture(from pasteboard: NSPasteboard) -> PasteboardSnapshot {
-      let captured: [[NSPasteboard.PasteboardType: Data]] = (pasteboard.pasteboardItems ?? []).map { item in
+      if let topTypes = pasteboard.types, AutomationClipboardWatcher.containsRemoteClipboard(topTypes) {
+        return PasteboardSnapshot(items: [], skippedDueToRemoteClipboard: true)
+      }
+      let rawItems = pasteboard.pasteboardItems ?? []
+      if rawItems.contains(where: { AutomationClipboardWatcher.containsRemoteClipboard($0.types) }) {
+        return PasteboardSnapshot(items: [], skippedDueToRemoteClipboard: true)
+      }
+      var totalBytes = 0
+      let tiffRaw = NSPasteboard.PasteboardType.tiff.rawValue
+      let captured: [[NSPasteboard.PasteboardType: Data]] = rawItems.map { item in
         var dict: [NSPasteboard.PasteboardType: Data] = [:]
+        let hasCompressedImage = item.types.contains {
+          $0 != .tiff && ClipboardSnapshotReader.imageTypes.contains($0.rawValue)
+        }
         for type in item.types {
+          let raw = type.rawValue
+          if ClipboardSnapshotReader.isSkippable(raw) { continue }
+          if raw == tiffRaw && hasCompressedImage { continue }
+          let isEssential = raw == NSPasteboard.PasteboardType.string.rawValue
+            || raw == NSPasteboard.PasteboardType.fileURL.rawValue
+            || raw == NSPasteboard.PasteboardType.URL.rawValue
+          if !isEssential && totalBytes >= maxRestoreBytes { continue }
           if let data = item.data(forType: type) {
+            if !isEssential && (totalBytes + data.count > maxRestoreBytes) { continue }
             dict[type] = data
+            totalBytes += data.count
           }
         }
         return dict
       }
-      return PasteboardSnapshot(items: captured)
+      return PasteboardSnapshot(items: captured, skippedDueToRemoteClipboard: false)
     }
 
     func restore(to pasteboard: NSPasteboard) {
+      guard !skippedDueToRemoteClipboard else { return }
       pasteboard.clearContents()
       guard !items.isEmpty else {
         RockshotPasteboardWrites.record(pasteboard, skipClipboardLibrary: true)
@@ -65,6 +89,7 @@ enum SelectionTextReader {
   static func readViaAccessibility() -> String? {
     guard AXIsProcessTrusted() else { return nil }
     let systemWide = AXUIElementCreateSystemWide()
+    AXUIElementSetMessagingTimeout(systemWide, 0.2)
     var focusedRef: CFTypeRef?
     guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
           let focused = focusedRef else {
@@ -72,6 +97,7 @@ enum SelectionTextReader {
     }
     var selectedRef: CFTypeRef?
     let element = unsafeBitCast(focused, to: AXUIElement.self)
+    AXUIElementSetMessagingTimeout(element, 0.2)
     guard AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &selectedRef) == .success,
           let raw = selectedRef as? String else {
       return nil

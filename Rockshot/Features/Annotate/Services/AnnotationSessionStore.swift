@@ -192,9 +192,10 @@ final class AnnotationSessionStore {
       }
 
       let sourceURL = URL(fileURLWithPath: manifest.sourceFilePath)
+      let isNetworkMount = manifest.sourceFilePath.hasPrefix("/Volumes/")
       let shouldKeep = activePaths.contains(manifest.sourceFilePath)
-        && fileManager.fileExists(atPath: manifest.sourceFilePath)
-        && fileSignature(for: sourceURL) == manifest.sourceSignature
+        && (isNetworkMount || (fileManager.fileExists(atPath: manifest.sourceFilePath)
+          && fileSignature(for: sourceURL) == manifest.sourceSignature))
       if !shouldKeep {
         try? fileManager.removeItem(at: directory)
       }

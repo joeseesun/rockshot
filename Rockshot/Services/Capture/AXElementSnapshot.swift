@@ -57,12 +57,14 @@ struct AXAccessibilitySnapshotProvider: AXSnapshotProviding {
 
   func snapshot(at point: CGPoint, pid: Int32?) -> AXElementSnapshot? {
     let root = pid.map { AXUIElementCreateApplication($0) } ?? AXUIElementCreateSystemWide()
+    AXUIElementSetMessagingTimeout(root, 0.15)
     var element: AXUIElement?
     let error = AXUIElementCopyElementAtPosition(root, Float(point.x), Float(point.y), &element)
     guard error == .success, let axElement = element else {
       DiagnosticLogger.shared.log(.error, .capture, "AXUIElementCopyElementAtPosition failed: \(error.rawValue)", context: ["pid": pid.map(String.init) ?? "sys"])
       return nil
     }
+    AXUIElementSetMessagingTimeout(axElement, 0.15)
     return Self.snapshot(of: axElement)
   }
 

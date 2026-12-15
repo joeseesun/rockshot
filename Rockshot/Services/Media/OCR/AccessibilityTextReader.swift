@@ -17,6 +17,8 @@ nonisolated enum AccessibilityTextReader {
   private static let maxUnclippedCharacters = 2500
   private static let maxScannedLines = 240
   private static let minimumSelectionCoverageRatio: CGFloat = 0.85
+  private static let axMessagingTimeoutSeconds: Float = 0.15
+  private static let maxExtractionDurationSeconds: TimeInterval = 0.25
 
   static func extractText(inAppKitRect screenRect: CGRect, defaults: UserDefaults = .standard) -> String? {
     let enabled = defaults.object(forKey: PreferencesKeys.ocrPreferAccessibilityText) as? Bool ?? true
@@ -24,15 +26,19 @@ nonisolated enum AccessibilityTextReader {
     guard screenRect.width >= 8, screenRect.height >= 8 else { return nil }
     guard let axRect = appKitRectToAXRect(screenRect) else { return nil }
 
+    let deadline = ProcessInfo.processInfo.systemUptime + maxExtractionDurationSeconds
     let systemWide = AXUIElementCreateSystemWide()
+    AXUIElementSetMessagingTimeout(systemWide, axMessagingTimeoutSeconds)
     let ownPID = ProcessInfo.processInfo.processIdentifier
     let samplePoints = gridSamplePoints(in: axRect)
 
     var seenElements: [AXUIElement] = []
     for pt in samplePoints {
+      guard ProcessInfo.processInfo.systemUptime < deadline else { break }
       var elementRef: AXUIElement?
       let status = AXUIElementCopyElementAtPosition(systemWide, Float(pt.x), Float(pt.y), &elementRef)
       guard status == .success, let element = elementRef else { continue }
+      AXUIElementSetMessagingTimeout(element, axMessagingTimeoutSeconds)
       var pid: pid_t = 0
       AXUIElementGetPid(element, &pid)
       guard pid != ownPID else { continue }
@@ -44,7 +50,8 @@ nonisolated enum AccessibilityTextReader {
     guard !seenElements.isEmpty else { return nil }
 
     for element in seenElements {
-      if let clipped = extractClippedTextArea(from: element, within: axRect) {
+      guard ProcessInfo.processInfo.systemUptime < deadline else { break }
+      if let clipped = extractClippedTextArea(from: element, within: axRect, deadline: deadline) {
         return clipped
       }
     }
@@ -54,7 +61,11 @@ nonisolated enum AccessibilityTextReader {
 
   // MARK: - Clipped Text Area Extraction
 
-  private static func extractClippedTextArea(from element: AXUIElement, within axRect: CGRect) -> String? {
+  private static func extractClippedTextArea(
+    from element: AXUIElement,
+    within axRect: CGRect,
+    deadline: TimeInterval
+  ) -> String? {
     let selectionArea = axRect.width * axRect.height
     guard selectionArea > 0,
           let frame = axFrame(of: element) else { return nil }
@@ -87,7 +98,7 @@ nonisolated enum AccessibilityTextReader {
     var cursor = safeStart
     var scanned = 0
 
-    while cursor < safeEnd, scanned < maxScannedLines {
+    while cursor < safeEnd, scanned < maxScannedLines, ProcessInfo.processInfo.systemUptime < deadline {
       scanned += 1
       let lineRange = nsText.lineRange(for: NSRange(location: cursor, length: 0))
       let clampedStart = max(lineRange.location, safeStart)
