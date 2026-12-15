@@ -189,6 +189,8 @@ final class RecordingCoordinator: ObservableObject {
     captureMode: RecordingCaptureMode = .area,
     windowTarget: WindowCaptureTarget? = nil,
     routing: PostCaptureRouting = .standard,
+    preferredOutputMode: RecordingOutputMode? = nil,
+    autoStart: Bool = false,
     onSessionEnded: (@MainActor () -> Void)? = nil
   ) {
     guard !isActive else {
@@ -204,10 +206,17 @@ final class RecordingCoordinator: ObservableObject {
       for: rect,
       captureMode: captureMode,
       windowTarget: windowTarget,
-      configuration: nil
+      configuration: nil,
+      showsPreRecordToolbar: !autoStart
     )
+    if let preferredOutputMode {
+      toolbarWindow?.outputMode = preferredOutputMode
+    }
     if let spec = AutomationRunner.shared.pendingAutomation(for: routing)?.captureSpec {
       toolbarWindow?.outputMode = spec.recordingOutput == .gif ? .gif : .video
+    }
+    if autoStart {
+      startRecording()
     }
   }
 
@@ -370,7 +379,8 @@ final class RecordingCoordinator: ObservableObject {
     for rect: CGRect,
     captureMode: RecordingCaptureMode,
     windowTarget: WindowCaptureTarget?,
-    configuration: ToolbarConfiguration?
+    configuration: ToolbarConfiguration?,
+    showsPreRecordToolbar: Bool = true
   ) {
     DiagnosticLogger.shared.log(.info, .recording, "Recording toolbar shown", context: [
       "mode": captureMode.rawValue,
@@ -386,15 +396,20 @@ final class RecordingCoordinator: ObservableObject {
       syncToolbarMode: false
     )
 
-    let toolbar = RecordingToolbarWindow(anchorRect: rect)
+    let toolbar = RecordingToolbarWindow(
+      anchorRect: rect,
+      showsPreRecordToolbar: showsPreRecordToolbar
+    )
     configureToolbarCallbacks(toolbar)
     applyToolbarConfiguration(configuration, to: toolbar)
     toolbar.captureMode = captureMode
     toolbarWindow = toolbar
 
     syncDesktopWallpaperShield(enabled: toolbar.state.hideDesktopIcons)
-    showRegionOverlay(for: rect, interactionEnabled: captureMode != .application)
-    syncPreRecordCameraOverlay()
+    showRegionOverlay(for: rect, interactionEnabled: showsPreRecordToolbar && captureMode != .application)
+    if showsPreRecordToolbar {
+      syncPreRecordCameraOverlay()
+    }
     setupEscapeMonitors()
   }
 

@@ -60,17 +60,35 @@ struct VideoEditorCursorSettingsPanel: View {
         Text(L10n.VideoEditor.cursorClickEffect)
           .font(Typography.labelSmall)
           .foregroundColor(SidebarColors.labelSecondary)
-        Picker("", selection: binding(\.clickEffect)) {
-          Text(L10n.Common.none).tag(VideoEditorCursorClickEffect.none)
-          Text(L10n.VideoEditor.cursorClickRipple).tag(VideoEditorCursorClickEffect.ripple)
-          Text(L10n.VideoEditor.cursorClickRing).tag(VideoEditorCursorClickEffect.ring)
+
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+          ForEach(VideoEditorCursorClickEffect.allCases, id: \.self) { effect in
+            clickEffectOptionButton(effect)
+          }
         }
-        .labelsHidden()
-        .pickerStyle(.segmented)
       }
       if state.cursorSettings.clickEffect != .none {
+        slider(
+          CaptureShortcutTipsL10n.localized(zhHans: "点击特效大小", en: "Click Effect Size"),
+          \.clickSizeScale,
+          range: VideoEditorCursorSettings.clickSizeScaleRange
+        ) {
+          String(format: "%.1f×", $0)
+        }
         ColorPicker(L10n.VideoEditor.cursorClickColor, selection: clickColorBinding, supportsOpacity: true)
           .font(Typography.labelSmall)
+        toggle(
+          CaptureShortcutTipsL10n.localized(zhHans: "区分右键点击颜色", en: "Distinct Right-Click Color"),
+          \.distinguishRightClick
+        )
+        if state.cursorSettings.distinguishRightClick {
+          ColorPicker(
+            CaptureShortcutTipsL10n.localized(zhHans: "右键点击颜色", en: "Right-Click Color"),
+            selection: rightClickColorBinding,
+            supportsOpacity: true
+          )
+          .font(Typography.labelSmall)
+        }
       }
     }
     .disabled(!state.cursorSettings.isVisible)
@@ -149,5 +167,76 @@ struct VideoEditorCursorSettingsPanel: View {
         state.setCursorSettings(settings)
       }
     )
+  }
+
+  private var rightClickColorBinding: Binding<Color> {
+    Binding(
+      get: {
+        let c = state.cursorSettings.rightClickColor
+        return Color(.sRGB, red: c.red, green: c.green, blue: c.blue, opacity: c.alpha)
+      },
+      set: { color in
+        guard let ns = NSColor(color).usingColorSpace(.sRGB) else { return }
+        var settings = state.cursorSettings
+        settings.rightClickColor = VideoEditorRGBAColor(
+          red: ns.redComponent, green: ns.greenComponent, blue: ns.blueComponent, alpha: ns.alphaComponent
+        )
+        state.setCursorSettings(settings)
+      }
+    )
+  }
+
+  private func clickEffectOptionButton(_ effect: VideoEditorCursorClickEffect) -> some View {
+    let isSelected = state.cursorSettings.clickEffect == effect
+    return Button {
+      var settings = state.cursorSettings
+      settings.clickEffect = effect
+      state.setCursorSettings(settings, recordUndo: true)
+    } label: {
+      HStack(spacing: 5) {
+        Image(systemName: clickEffectSymbol(effect))
+          .font(.system(size: 11, weight: .medium))
+          .frame(width: 14)
+        Text(clickEffectLabel(effect))
+          .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
+          .lineLimit(1)
+        Spacer(minLength: 0)
+      }
+      .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+      .padding(.horizontal, 8)
+      .frame(height: 26)
+      .background(
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+          .fill(isSelected ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+          .strokeBorder(isSelected ? Color.accentColor.opacity(0.55) : Color.primary.opacity(0.08), lineWidth: 1)
+      )
+      .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+    .buttonStyle(.plain)
+  }
+
+  private func clickEffectSymbol(_ effect: VideoEditorCursorClickEffect) -> String {
+    switch effect {
+    case .none: "nosign"
+    case .ripple: "circle.circle"
+    case .doubleRipple: "dot.radiowaves.left.and.right"
+    case .bounce: "cursorarrow.click.2"
+    case .spotlight: "sun.max"
+    case .ring: "circle"
+    }
+  }
+
+  private func clickEffectLabel(_ effect: VideoEditorCursorClickEffect) -> String {
+    switch effect {
+    case .none: L10n.Common.none
+    case .ripple: L10n.VideoEditor.cursorClickRipple
+    case .doubleRipple: CaptureShortcutTipsL10n.localized(zhHans: "双层波纹", en: "Double Pulse")
+    case .bounce: CaptureShortcutTipsL10n.localized(zhHans: "按压回弹", en: "Press Bounce")
+    case .spotlight: CaptureShortcutTipsL10n.localized(zhHans: "柔光点按", en: "Spotlight Tap")
+    case .ring: L10n.VideoEditor.cursorClickRing
+    }
   }
 }

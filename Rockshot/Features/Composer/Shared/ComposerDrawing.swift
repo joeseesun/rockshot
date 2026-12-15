@@ -55,6 +55,36 @@ nonisolated enum ComposerDrawing {
     return CGRect(x: x, y: y, width: width, height: height)
   }
 
+  /// 图片铺满 `rect` 且不变形时的绘制矩形（y 轴向上）。支持智能焦点（左上角原点）、缩放与平移微调。
+  static func aspectFillRect(
+    imageSize: CGSize,
+    in rect: CGRect,
+    focalPoint: CGPoint,
+    zoom: CGFloat = 1,
+    panOffset: CGSize = .zero
+  ) -> CGRect {
+    guard imageSize.width > 0, imageSize.height > 0 else { return rect }
+    let baseScale = max(rect.width / imageSize.width, rect.height / imageSize.height)
+    let effectiveScale = baseScale * max(1, min(zoom, 3))
+    let width = imageSize.width * effectiveScale
+    let height = imageSize.height * effectiveScale
+
+    let overflowX = max(0, width - rect.width)
+    let overflowY = max(0, height - rect.height)
+    let clampedFX = min(max(focalPoint.x, 0), 1)
+    let clampedFY = min(max(focalPoint.y, 0), 1)
+
+    // 先按焦点落位，再叠加 [-1, 1] 归一化拖拽偏移，并夹紧到卡片边界防止露底。
+    let idealMinX = rect.midX - clampedFX * width + panOffset.width * (overflowX * 0.5)
+    let minX = min(max(idealMinX, rect.maxX - width), rect.minX)
+
+    // y 轴向上坐标系中，图片顶部归一化 `clampedFY` 对应 `height * (1 - clampedFY)` 自底向上高度。
+    let focalFromBottom = (1 - clampedFY) * height
+    let idealMinY = rect.midY - focalFromBottom - panOffset.height * (overflowY * 0.5)
+    let minY = min(max(idealMinY, rect.maxY - height), rect.minY)
+    return CGRect(x: minX, y: minY, width: width, height: height)
+  }
+
   /// 图片完整放进 `rect`（留边），居中。
   static func aspectFitRect(imageSize: CGSize, in rect: CGRect) -> CGRect {
     guard imageSize.width > 0, imageSize.height > 0 else { return rect }
@@ -85,7 +115,8 @@ nonisolated enum ComposerDrawing {
     clipRect: CGRect,
     radius: CGFloat,
     shadowOpacity: CGFloat,
-    shadowBlur: CGFloat
+    shadowBlur: CGFloat,
+    backgroundColor: CGColor? = nil
   ) {
     let path = roundedPath(clipRect, radius: radius)
     if shadowOpacity > 0, shadowBlur > 0 {
@@ -103,6 +134,10 @@ nonisolated enum ComposerDrawing {
     context.saveGState()
     context.addPath(path)
     context.clip()
+    if let backgroundColor {
+      context.setFillColor(backgroundColor)
+      context.fill(clipRect)
+    }
     context.interpolationQuality = .high
     context.draw(image, in: drawRect)
     context.restoreGState()
@@ -228,6 +263,39 @@ nonisolated enum ComposerDrawing {
     drawFrosted(in: context, path: CGPath(roundedRect: rect, cornerWidth: height / 2, cornerHeight: height / 2, transform: nil), rect: rect, canvasHeight: canvasHeight)
     drawLabel(in: context, text: text, rect: rect, fontSize: fontSize, kern: kern)
     return rect
+  }
+
+  /// 卡片底部说明磨砂胶囊（y 轴向上）。
+  static func drawCaption(
+    in context: CGContext,
+    text: String,
+    clipRect: CGRect,
+    fontSize: CGFloat,
+    canvasHeight: CGFloat
+  ) {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    let inset = fontSize * 0.9
+    let maxPillWidth = clipRect.width - inset * 2
+    guard maxPillWidth > fontSize * 2 else { return }
+    let isAscii = trimmed.allSatisfy(\.isASCII)
+    let kern = isAscii ? fontSize * 0.06 : fontSize * 0.03
+    let measured = measureLabel(trimmed, fontSize: fontSize, kern: kern)
+    let pillHeight = fontSize * 1.95
+    let pillWidth = min(measured.width + fontSize * 1.6, maxPillWidth)
+    let rect = CGRect(
+      x: clipRect.midX - pillWidth / 2,
+      y: clipRect.minY + inset,
+      width: pillWidth,
+      height: pillHeight
+    )
+    let path = CGPath(roundedRect: rect, cornerWidth: pillHeight / 2, cornerHeight: pillHeight / 2, transform: nil)
+    drawFrosted(in: context, path: path, rect: rect, canvasHeight: canvasHeight, darkness: 0.42)
+    context.saveGState()
+    context.addPath(path)
+    context.clip()
+    drawLabel(in: context, text: trimmed, rect: rect, fontSize: fontSize, kern: kern)
+    context.restoreGState()
   }
 
   /// 磨砂圆形徽标，用于步骤序号。

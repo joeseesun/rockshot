@@ -36,19 +36,30 @@ final class PostCaptureActionHandler {
   private let screenshotPresetAutoApplier: ScreenshotPresetAutoApplier
   /// The default after-capture automation for a capture type; `nil` runs the legacy matrix path.
   private let defaultAutomation: ((CaptureType) -> Automation?)?
+  private let openVideoEditor: @MainActor (URL, QuickAccessItem?) -> Void
 
   init(
     preferences: PreferencesProviding,
     quickAccess: QuickAccessManaging,
     fileAccess: SandboxFileAccessing,
     screenshotPresetAutoApplier: ScreenshotPresetAutoApplier,
-    defaultAutomation: ((CaptureType) -> Automation?)? = nil
+    defaultAutomation: ((CaptureType) -> Automation?)? = nil,
+    openVideoEditor: @escaping @MainActor (URL, QuickAccessItem?) -> Void = { url, item in
+      if let item {
+        VideoEditorManager.shared.openEditor(for: item)
+      } else if let existingItem = QuickAccessManager.shared.items.first(where: { $0.url == url }) {
+        VideoEditorManager.shared.openEditor(for: existingItem)
+      } else {
+        VideoEditorManager.shared.openEditor(for: url)
+      }
+    }
   ) {
     self.preferences = preferences
     self.quickAccess = quickAccess
     self.fileAccess = fileAccess
     self.screenshotPresetAutoApplier = screenshotPresetAutoApplier
     self.defaultAutomation = defaultAutomation
+    self.openVideoEditor = openVideoEditor
   }
 
   // MARK: - Public API
@@ -248,14 +259,25 @@ final class PostCaptureActionHandler {
 
   /// Execute all enabled post-capture actions for a video recording
   /// - Parameter skipQuickAccess: When true, skip adding to QuickAccess (e.g. GIF flow already added it)
-  func handleVideoCapture(url: URL, skipQuickAccess: Bool = false, skipOpenEditor: Bool = false) async {
+  func handleVideoCapture(
+    url: URL,
+    skipQuickAccess: Bool = false,
+    skipOpenEditor: Bool = false,
+    forceOpenEditor: Bool = false
+  ) async {
     AutomationFileOriginTracker.shared.markWritten([url])
     if !skipOpenEditor, let automation = defaultAutomation?(.recording) {
-      await runDefaultAutomation(automation, type: .recording, urls: [url], skipQuickAccess: skipQuickAccess)
+      let item = await runDefaultAutomation(automation, type: .recording, urls: [url], skipQuickAccess: skipQuickAccess)
+      if forceOpenEditor && !preferences.isActionEnabled(.openAnnotate, for: .recording) {
+        openVideoEditor(url, item)
+      }
       AutomationEventMonitor.shared.captureSaved(type: .recording, urls: [url])
       return
     }
-    await executeActions(for: .recording, url: url, skipQuickAccess: skipQuickAccess, skipOpenEditor: skipOpenEditor)
+    let item = await executeActions(for: .recording, url: url, skipQuickAccess: skipQuickAccess, skipOpenEditor: skipOpenEditor)
+    if forceOpenEditor && !skipOpenEditor && !preferences.isActionEnabled(.openAnnotate, for: .recording) {
+      openVideoEditor(url, item)
+    }
 
     // Add to capture history
     await addVideoToHistory(url: url)
@@ -557,13 +579,7 @@ final class PostCaptureActionHandler {
           context: ["fileName": url.lastPathComponent]
         )
       } else {
-        if let quickAccessItem {
-          VideoEditorManager.shared.openEditor(for: quickAccessItem)
-        } else if let existingItem = QuickAccessManager.shared.items.first(where: { $0.url == url }) {
-          VideoEditorManager.shared.openEditor(for: existingItem)
-        } else {
-          VideoEditorManager.shared.openEditor(for: url)
-        }
+        openVideoEditor(url, quickAccessItem)
         logger.debug("Video/GIF editor opened for \(url.lastPathComponent)")
         DiagnosticLogger.shared.log(
           .info,

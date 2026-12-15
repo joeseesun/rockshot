@@ -234,4 +234,42 @@ final class AnnotateToolbarLayoutTests: XCTestCase {
     )
     XCTAssertLessThan(compactPlacement.toolbarWidth, defaultPlacement.toolbarWidth)
   }
+
+  func testAnnotateWindowPreferredSizeAdaptsToSmallMediumLargeImagesAndSidebar() {
+    let screenSize = CGSize(width: 1440, height: 900)
+
+    let smallNoSidebar = AnnotateWindowController.preferredWindowSize(
+      for: CGSize(width: 240, height: 140),
+      visibleScreenSize: screenSize,
+      showsSidebar: false
+    )
+    XCTAssertEqual(smallNoSidebar.width, 640)
+    XCTAssertEqual(smallNoSidebar.height, 420)
+
+    let mediumNoSidebar = AnnotateWindowController.preferredWindowSize(
+      for: CGSize(width: 700, height: 420),
+      visibleScreenSize: screenSize,
+      showsSidebar: false
+    )
+    XCTAssertEqual(mediumNoSidebar.width, 796)
+    XCTAssertEqual(mediumNoSidebar.height, 556)
+
+    let mediumWithSidebar = AnnotateWindowController.preferredWindowSize(
+      for: CGSize(width: 700, height: 420),
+      visibleScreenSize: screenSize,
+      showsSidebar: true
+    )
+    XCTAssertEqual(mediumWithSidebar.width, 1076)
+    XCTAssertEqual(mediumWithSidebar.height, 556)
+
+    let largeClamped = AnnotateWindowController.preferredWindowSize(
+      for: CGSize(width: 3840, height: 2160),
+      visibleScreenSize: screenSize,
+      showsSidebar: true
+    )
+    XCTAssertLessThanOrEqual(largeClamped.width, 1240)
+    XCTAssertLessThanOrEqual(largeClamped.height, 820)
+    XCTAssertLessThanOrEqual(largeClamped.width, floor(screenSize.width * 0.86))
+    XCTAssertLessThanOrEqual(largeClamped.height, floor(screenSize.height * 0.86))
+  }
 }

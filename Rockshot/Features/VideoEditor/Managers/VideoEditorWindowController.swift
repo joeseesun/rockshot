@@ -291,6 +291,12 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
   private func showSaveConfirmation() {
     guard let window, let state else { return }
 
+    // Studio-backed GIF keeps its original .gif destination while editing the cursor-less Studio source.
+    if state.isStudioBackedGIF && state.exportSettings.outputFormat == .gif {
+      showStudioGIFSaveConfirmation()
+      return
+    }
+
     // Video -> GIF conversion always opens a GIF export save panel.
     if !state.isGIF, state.exportSettings.outputFormat == .gif {
       performVideoConvertToGIF()
@@ -556,6 +562,129 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     savePanel.beginSheetModal(for: window) { [weak self] response in
       guard response == .OK, let outputURL = savePanel.url else { return }
       self?.exportVideoToGIF(outputURL: outputURL)
+    }
+  }
+
+  private func showStudioGIFSaveConfirmation() {
+    guard let window, let state else { return }
+    if saveTarget == .quickAccessTemp {
+      performStudioGIFReplaceOriginal(offerPostExportUpload: false)
+      return
+    }
+
+    let alert = NSAlert()
+    alert.messageText = L10n.VideoEditor.saveEditedGIFTitle
+    alert.informativeText = L10n.VideoEditor.saveEditedGIFMessage(
+      state.filename,
+      state.fileSizeString,
+      state.formattedEstimatedFileSize
+    )
+    alert.alertStyle = .informational
+    alert.addButton(withTitle: L10n.VideoEditor.replaceOriginal)
+    alert.addButton(withTitle: L10n.VideoEditor.saveAsCopy)
+    alert.addButton(withTitle: L10n.Common.cancel)
+
+    alert.beginSheetModal(for: window) { [weak self] response in
+      guard let self else { return }
+      switch response {
+      case .alertFirstButtonReturn:
+        performStudioGIFReplaceOriginal()
+      case .alertSecondButtonReturn:
+        performVideoConvertToGIF()
+      default:
+        break
+      }
+    }
+  }
+
+  private func performStudioGIFReplaceOriginal(offerPostExportUpload: Bool = true) {
+    guard let state else { return }
+
+    let preset = state.exportSettings.effectiveConversionGIFPreset
+    let progressOperation: VideoEditorProgressOperation = .saveGIF
+    state.progressOperation = progressOperation
+    state.isExporting = true
+    state.exportProgress = 0
+    state.exportStatusMessage = L10n.VideoEditor.processingVideo
+
+    let workDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("rockshot-studiogif-\(UUID().uuidString)", isDirectory: true)
+    let intermediateMov = workDir.appendingPathComponent("edited.mov")
+
+    Task {
+      var preparedSource: VideoEditorSessionStore.PreparedSourceSnapshot?
+      defer { try? FileManager.default.removeItem(at: workDir) }
+      do {
+        preparedSource = try await prepareSessionSourceIfNeeded(for: state)
+        try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+        try await VideoEditorExporter.exportTrimmed(state: state, to: intermediateMov) { progress in
+          Task { @MainActor in
+            state.exportProgress = progress * 0.55
+            state.exportStatusMessage = L10n.VideoEditor.processingVideo
+          }
+        }
+
+        let generatedGIF = try await GIFConverter.convert(
+          videoURL: intermediateMov,
+          options: GIFConverter.Options.preset(preset)
+        ) { progress in
+          Task { @MainActor in
+            state.exportProgress = Float(0.55 + progress * 0.45)
+            state.exportStatusMessage = progress < 0.9 ? L10n.VideoEditor.encodingFrames : L10n.VideoEditor.finalizing
+          }
+        }
+
+        let originalAccess = SandboxFileAccessManager.shared.beginAccessingURL(state.originalURL)
+        defer { originalAccess.stop() }
+        let targetURL = originalAccess.url
+        let backupURL = targetURL.deletingLastPathComponent()
+          .appendingPathComponent(".\(targetURL.lastPathComponent).backup")
+
+        try? FileManager.default.removeItem(at: backupURL)
+        try FileManager.default.moveItem(at: targetURL, to: backupURL)
+        do {
+          try FileManager.default.copyItem(at: generatedGIF, to: targetURL)
+          try? FileManager.default.removeItem(at: backupURL)
+        } catch {
+          try? FileManager.default.removeItem(at: targetURL)
+          try? FileManager.default.moveItem(at: backupURL, to: targetURL)
+          throw error
+        }
+
+        if let metadata = state.recordingMetadata {
+          try? RecordingMetadataStore.save(metadata, for: targetURL)
+        }
+        invalidateEditedCloudState()
+        guard await persistSessionAfterCommit(for: state, preparedSource: preparedSource) else {
+          state.isExporting = false
+          showExportError(VideoEditorSessionStore.StoreError.packageUnavailable)
+          return
+        }
+        state.markAsSaved()
+        state.refreshSourceFileSize()
+        state.isExporting = false
+        if let quickAccessItemID {
+          await QuickAccessManager.shared.refreshItemThumbnail(id: quickAccessItemID)
+        }
+        PostCaptureActionHandler.shared.copyEditedCaptureToClipboardIfEnabled(
+          for: .recording,
+          url: targetURL
+        )
+        if offerPostExportUpload {
+          self.offerPostExportUpload(for: targetURL) { [weak self] in
+            self?.forceClose()
+          }
+        } else {
+          self.forceClose()
+        }
+      } catch {
+        if let preparedSource {
+          VideoEditorSessionStore.shared.discardPreparedSourceSnapshot(preparedSource)
+        }
+        DiagnosticLogger.shared.logError(.export, error, "Studio GIF replace original failed")
+        state.isExporting = false
+        showExportError(error)
+      }
     }
   }
 

@@ -11,6 +11,9 @@ import Foundation
 nonisolated enum VideoEditorCursorClickEffect: String, Codable, CaseIterable, Sendable {
   case none
   case ripple
+  case doubleRipple
+  case bounce
+  case spotlight
   case ring
 }
 
@@ -22,10 +25,12 @@ nonisolated struct VideoEditorRGBAColor: Codable, Equatable, Hashable, Sendable 
   var alpha: CGFloat
 
   static let defaultClick = VideoEditorRGBAColor(red: 0.2, green: 0.55, blue: 1, alpha: 0.6)
+  static let defaultRightClick = VideoEditorRGBAColor(red: 1.0, green: 0.56, blue: 0.12, alpha: 0.72)
 }
 
 nonisolated struct VideoEditorCursorSettings: Codable, Equatable, Sendable {
   static let scaleRange: ClosedRange<CGFloat> = 0.5 ... 3
+  static let clickSizeScaleRange: ClosedRange<CGFloat> = 0.5 ... 2.2
   static let idleDelayRange: ClosedRange<TimeInterval> = 0.5 ... 5
   static let idleFadeDuration: TimeInterval = 0.2
 
@@ -38,6 +43,9 @@ nonisolated struct VideoEditorCursorSettings: Codable, Equatable, Sendable {
   var idleDelay: TimeInterval = 1.5
   var clickEffect: VideoEditorCursorClickEffect = .ripple
   var clickColor: VideoEditorRGBAColor = .defaultClick
+  var clickSizeScale: CGFloat = 1.0
+  var distinguishRightClick: Bool = false
+  var rightClickColor: VideoEditorRGBAColor = .defaultRightClick
   /// Replace every captured cursor with the arrow.
   var alwaysUseArrow: Bool = false
   /// Decision D4: off by default.
@@ -59,6 +67,7 @@ nonisolated struct VideoEditorCursorSettings: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case isVisible, scale, smoothing, hideWhenIdle, idleDelay, clickEffect, clickColor
+    case clickSizeScale, distinguishRightClick, rightClickColor
     case alwaysUseArrow, clickSound, clickSoundVolume
   }
 
@@ -72,6 +81,9 @@ nonisolated struct VideoEditorCursorSettings: Codable, Equatable, Sendable {
     idleDelay = try c.decodeIfPresent(TimeInterval.self, forKey: .idleDelay) ?? d.idleDelay
     clickEffect = try c.decodeIfPresent(VideoEditorCursorClickEffect.self, forKey: .clickEffect) ?? d.clickEffect
     clickColor = try c.decodeIfPresent(VideoEditorRGBAColor.self, forKey: .clickColor) ?? d.clickColor
+    clickSizeScale = try c.decodeIfPresent(CGFloat.self, forKey: .clickSizeScale) ?? d.clickSizeScale
+    distinguishRightClick = try c.decodeIfPresent(Bool.self, forKey: .distinguishRightClick) ?? d.distinguishRightClick
+    rightClickColor = try c.decodeIfPresent(VideoEditorRGBAColor.self, forKey: .rightClickColor) ?? d.rightClickColor
     alwaysUseArrow = try c.decodeIfPresent(Bool.self, forKey: .alwaysUseArrow) ?? d.alwaysUseArrow
     clickSound = try c.decodeIfPresent(Bool.self, forKey: .clickSound) ?? d.clickSound
     clickSoundVolume = try c.decodeIfPresent(Double.self, forKey: .clickSoundVolume) ?? d.clickSoundVolume

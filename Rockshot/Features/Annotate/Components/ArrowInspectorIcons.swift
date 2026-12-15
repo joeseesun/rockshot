@@ -33,6 +33,19 @@ struct ArrowPathIcon: View {
         let control = CGPoint(x: 13.5, y: 11.5)
         path.addQuadCurve(to: end, control: control)
         tangentAngle = atan2(end.y - control.y, end.x - control.x)
+      case .elbow:
+        let midX = (start.x + end.x) / 2
+        path.addLine(to: CGPoint(x: midX, y: start.y))
+        path.addLine(to: CGPoint(x: midX, y: end.y))
+        path.addLine(to: end)
+        tangentAngle = 0
+      case .polyline:
+        let p1 = CGPoint(x: 5.5, y: 4.5)
+        let p2 = CGPoint(x: 9.5, y: 10.5)
+        path.addLine(to: p1)
+        path.addLine(to: p2)
+        path.addLine(to: end)
+        tangentAngle = atan2(end.y - p2.y, end.x - p2.x)
       }
 
       addOpenArrowhead(to: &path, tip: end, angle: tangentAngle, wingLength: 4.5)

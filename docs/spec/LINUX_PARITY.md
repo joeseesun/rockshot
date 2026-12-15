@@ -21,7 +21,7 @@ Linux 版基于 `.NET 10 + Avalonia UI 11 + SkiaSharp` 构建，复用与 Window
 
 | 模块 | 功能 | Linux 实现 | 状态 |
 | --- | --- | --- | --- |
-| 截图 | 全屏 / 区域 / 重复上次区域 / 当前窗口 / 延时截图 / 取色器 / 屏幕标尺 / 包含 Rockshot 自身开关 | `LinuxScreenGrabber`（X11/grim/scrot/portal 多路探测）+ Avalonia `SelectionOverlay`（双对比准星、8x 像素放大镜、`C`/`X`/`Space`/`T`）+ `[capture.screenshot].include_rockshot` 自窗口显隐控制 | 已实现 |
+| 截图 | 全屏 / 区域 / 重复上次区域 / 当前窗口 / 延时截图 / 取色器 / 屏幕标尺 / 包含 Rockshot 自身开关 | `LinuxScreenGrabber`（X11/grim/scrot/portal 多路探测）+ Avalonia `SelectionOverlay`（双对比准星、8x 像素放大镜、四角与全边 8 向缩放指针、`C`/`X`/`Space`/`T`）+ `[capture.screenshot].include_rockshot` / `area_selection_style` | 已实现（v0.6.11 同步） |
 | 截图 | 滚动截图 | `ScrollStitcher`（Core）+ `xdotool`/`ydotool` 自动滚轮或手动滚动增量拼接 | 已实现 |
 | 截图 | OCR / 可编辑结果窗 / 结构化表格（TSV/HTML/Markdown）/ 代码去行号 / 二维码 | `LinuxOcrService`（Tesseract TSV 词框 + PaddleOCR CLI/ONNX 优先链）+ `ZXing.Net` + Core `OcrStructuredAnalyzer` & `OcrResultSession`（`[capture.ocr]` 可配置直接复制或可编辑结果窗、`Alt` 松手单次反转、`Ctrl+T` 原地接力翻译窗） | 已实现 |
 | 截图 | Bob 式截图翻译 & AI/本机模型生态 & PKCE OAuth & TTS | `TranslationCard`（即用即走/`Ctrl+P` 钉住/`Ctrl+R` 重截/双向互译/同语种胶囊/多引擎对比）+ 免费 Google/B 站 Index 35B/全量 API/本机服务自动探测/PKCE OAuth + Google Neural TTS / `espeak-ng` | 已实现 |

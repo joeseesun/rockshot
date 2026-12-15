@@ -157,6 +157,9 @@ final class CanvasInteractionProxyNSView: NSView {
     let localPoint = convert(event.locationInWindow, from: nil)
     let canvas = bridge?.drawingCanvas
     if interactionTarget(at: localPoint) === canvas {
+      if canvas?.commitActivePolylineIfNeeded() == true {
+        return nil
+      }
       canvas?.selectAnnotationForContextMenu(event)
     }
 
@@ -238,6 +241,7 @@ enum ResizeHandle: Equatable {
   case top, bottom, left, right
   case lineStart, lineEnd
   case arrowControl
+  case polylineWaypoint(Int)
   case textCalloutTail
   case counterArrowTip
   /// Center of a magnifier's source area.
@@ -340,6 +344,7 @@ final class DrawingCanvasNSView: NSView {
   weak var interactionBridge: CanvasInteractionBridge?
   private let shortcutManager = AnnotateShortcutManager.shared
   private var currentPath: [CGPoint] = []
+  private var polylineVertices: [CGPoint] = []
   /// Text-snapped highlighter bars for the in-progress drag. Empty means the
   /// gesture stays freehand (no text nearby, snapping off, or ⌘ held).
   private var snappedHighlightSegments: [AnnotateTextSnapSegment] = []
@@ -744,6 +749,11 @@ final class DrawingCanvasNSView: NSView {
       }
 
     case 53: // Escape
+      if !polylineVertices.isEmpty {
+        resetDrawingInteraction()
+        invalidateDrawing()
+        return
+      }
       // Cancel cut out first — mode tools share the shared bottom slot one at a time.
       if state.isCutOutInteractionActive {
         Task { @MainActor in
@@ -760,12 +770,24 @@ final class DrawingCanvasNSView: NSView {
         invalidateDrawing()
         return
       }
+      // Cancel single-image crop if active
+      if state.croppingEmbeddedImageID != nil {
+        Task { @MainActor in
+          state.endEmbeddedImageCrop()
+        }
+        invalidateDrawing()
+        return
+      }
       Task { @MainActor in
         state.deselectAnnotation()
       }
       invalidateDrawing()
 
-    case 36: // Enter - confirm crop / commit cut out
+    case 36, 76: // Enter / Return
+      if !polylineVertices.isEmpty {
+        _ = commitActivePolylineIfNeeded()
+        return
+      }
       if state.isCutOutInteractionActive, state.cutOutPreviewStrip != nil {
         Task { @MainActor in
           state.commitCutOut()
@@ -776,6 +798,22 @@ final class DrawingCanvasNSView: NSView {
       if state.isCropInteractionActive {
         Task { @MainActor in
           state.confirmCropInteraction()
+        }
+        invalidateDrawing()
+        return
+      }
+      if state.croppingEmbeddedImageID != nil {
+        Task { @MainActor in
+          state.endEmbeddedImageCrop()
+        }
+        invalidateDrawing()
+        return
+      }
+
+    case 11 where event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command: // ⌘B - Bold text
+      if let textAnnotation = state.selectedTextAnnotation, state.editingTextAnnotationId == nil {
+        Task { @MainActor in
+          state.toggleTextBold(id: textAnnotation.id)
         }
         invalidateDrawing()
         return
@@ -982,6 +1020,16 @@ final class DrawingCanvasNSView: NSView {
     case .text:
       var handles = rotationHandleRects(for: annotation, in: coordinateSpace)
       handles.append(contentsOf: cornerHandleRects(for: annotation, in: coordinateSpace))
+      let textBounds = annotation.resizeBounds
+      let textTransform = annotation.rotationTransform ?? .identity
+      for (sideHandle, pt): (ResizeHandle, CGPoint) in [
+        (.left, CGPoint(x: textBounds.minX, y: textBounds.midY)),
+        (.right, CGPoint(x: textBounds.maxX, y: textBounds.midY)),
+      ] {
+        let imgPt = pt.applying(textTransform)
+        let resolvedPt = coordinateSpace == .canvas ? imageToDisplay(imgPt) : imgPt
+        handles.append((sideHandle, handleRect(at: resolvedPt, in: coordinateSpace)))
+      }
       if annotation.properties.textPresentation == .callout,
          let tailTarget = annotation.properties.calloutTailTarget {
         let point = coordinateSpace == .canvas ? imageToDisplay(tailTarget) : tailTarget
@@ -995,8 +1043,13 @@ final class DrawingCanvasNSView: NSView {
       let startPoint = coordinateSpace == .canvas ? imageToDisplay(geometry.start) : geometry.start
       let endPoint = coordinateSpace == .canvas ? imageToDisplay(geometry.end) : geometry.end
       var handles: [(ResizeHandle, CGRect)] = []
-      if geometry.style != .straight,
-         let controlPoint = geometry.resolvedControlPoint {
+      if geometry.style == .polyline {
+        for (idx, wp) in geometry.waypoints.enumerated() {
+          let point = coordinateSpace == .canvas ? imageToDisplay(wp) : wp
+          handles.append((.polylineWaypoint(idx), handleRect(at: point, in: coordinateSpace)))
+        }
+      } else if geometry.style != .straight,
+                let controlPoint = geometry.resolvedControlPoint {
         let point = coordinateSpace == .canvas ? imageToDisplay(controlPoint) : controlPoint
         handles.append((.arrowControl, handleRect(at: point, in: coordinateSpace)))
       }
@@ -1007,6 +1060,24 @@ final class DrawingCanvasNSView: NSView {
       return handles
 
     default:
+      if case .embeddedImage = annotation.type,
+         state.croppingEmbeddedImageID == annotation.id {
+        var handles = cornerHandleRects(for: annotation, in: coordinateSpace)
+        let bounds = annotation.resizeBounds
+        let transform = annotation.rotationTransform ?? .identity
+        let edgeMidpoints: [(ResizeHandle, CGPoint)] = [
+          (.top, CGPoint(x: bounds.midX, y: bounds.maxY)),
+          (.bottom, CGPoint(x: bounds.midX, y: bounds.minY)),
+          (.left, CGPoint(x: bounds.minX, y: bounds.midY)),
+          (.right, CGPoint(x: bounds.maxX, y: bounds.midY)),
+        ]
+        for (edgeHandle, pt) in edgeMidpoints {
+          let imgPt = pt.applying(transform)
+          let resolvedPt = coordinateSpace == .canvas ? imageToDisplay(imgPt) : imgPt
+          handles.append((edgeHandle, handleRect(at: resolvedPt, in: coordinateSpace)))
+        }
+        return handles
+      }
       var handles = rotationHandleRects(for: annotation, in: coordinateSpace)
       if case .counter = annotation.type, let geometry = annotation.counterArrowGeometry {
         let point = coordinateSpace == .canvas ? imageToDisplay(geometry.end) : geometry.end
@@ -1389,6 +1460,7 @@ final class DrawingCanvasNSView: NSView {
     let wasEditingText = state.editingTextAnnotationId != nil
     window?.makeFirstResponder(self)
     state.endExternalCombineDrop()
+    state.endEmbeddedImageCrop()
     if wasEditingText {
       state.commitTextEditing(selectsCommittedText: true)
     } else {
@@ -1490,6 +1562,27 @@ final class DrawingCanvasNSView: NSView {
     autoSelectedAnnotationId = nil
     drawingToolGesture = nil
 
+    // Multi-segment polyline arrow placement: click adds vertices, double-click finalizes.
+    if !polylineVertices.isEmpty {
+      if state.selectedTool == .arrow && state.arrowStyle == .polyline {
+        let snapped = event.modifierFlags.contains(.shift)
+          ? AnnotateArrowRouting.snapPoint(imagePoint, from: polylineVertices.last!)
+          : imagePoint
+        if let prev = polylineVertices.last, hypot(snapped.x - prev.x, snapped.y - prev.y) >= 2 {
+          polylineVertices.append(snapped)
+        }
+        currentPath = polylineVertices
+        if event.clickCount >= 2, polylineVertices.count >= 2 {
+          _ = commitActivePolylineIfNeeded()
+        } else {
+          invalidateLiveLayers()
+        }
+        return
+      } else {
+        polylineVertices = []
+      }
+    }
+
     let transientFirstClickIDs = inlineFirstClickRecord?.createdAnnotationIDs ?? []
 
     // Double-clicking the rotation handle straightens the item.
@@ -1525,6 +1618,20 @@ final class DrawingCanvasNSView: NSView {
         Task { @MainActor in
           state.setSelectedAnnotationIds([annotation.id])
           state.translationEditorID = annotation.id
+        }
+        invalidateDrawing()
+        return
+      }
+      if let annotation = hitTestAnnotation(at: imagePoint),
+         !transientFirstClickIDs.contains(annotation.id),
+         case .embeddedImage = annotation.type {
+        inlineFirstClickRecord = nil
+        Task { @MainActor in
+          if state.croppingEmbeddedImageID == annotation.id {
+            state.endEmbeddedImageCrop()
+          } else {
+            state.beginEmbeddedImageCrop(id: annotation.id)
+          }
         }
         invalidateDrawing()
         return
@@ -1710,6 +1817,13 @@ final class DrawingCanvasNSView: NSView {
       }
       resetDrawingInteraction()
     default:
+      if state.selectedTool == .arrow && state.arrowStyle == .polyline {
+        polylineVertices = [imagePoint]
+        dragStart = imagePoint
+        currentPath = [imagePoint, imagePoint]
+        invalidateLiveLayers()
+        return
+      }
       drawingRawEndPoint = imagePoint
     }
   }
@@ -2054,6 +2168,15 @@ final class DrawingCanvasNSView: NSView {
       }
       invalidateLiveLayers()
     default:
+      if !polylineVertices.isEmpty, let anchor = polylineVertices.last {
+        let snapped = event.modifierFlags.contains(.shift)
+          ? AnnotateArrowRouting.snapPoint(imagePoint, from: anchor)
+          : imagePoint
+        currentPath = polylineVertices + [snapped]
+        invalidateLiveLayers()
+        updateLiveCanvas()
+        return
+      }
       drawingRawEndPoint = imagePoint
       updateConstrainedDrawingPreview(shiftHeld: event.modifierFlags.contains(.shift))
     }
@@ -2162,8 +2285,18 @@ final class DrawingCanvasNSView: NSView {
     case .arrowControl:
       var item = original
       guard case .arrow(let geometry) = item.type,
-            geometry.style != .straight else { return }
+            geometry.style != .straight, geometry.style != .polyline else { return }
       let updated = geometry.withControlPoint(imagePoint)
+      item.type = .arrow(updated)
+      item.bounds = updated.bounds()
+      gestureLocalItems[resizeId] = item
+      noteGestureMutation(original: original, updated: item)
+
+    case .polylineWaypoint(let waypointIndex):
+      var item = original
+      guard case .arrow(let geometry) = item.type,
+            geometry.style == .polyline else { return }
+      let updated = geometry.withWaypoint(at: waypointIndex, movedTo: imagePoint)
       item.type = .arrow(updated)
       item.bounds = updated.bounds()
       gestureLocalItems[resizeId] = item
@@ -2222,14 +2355,18 @@ final class DrawingCanvasNSView: NSView {
         if case .embeddedImage = original.type { return true }
         return false
       }()
+      let isEmbeddedCrop = isEmbeddedImage && state.croppingEmbeddedImageID == resizeId
       let isText: Bool = {
         if case .text = original.type { return true }
         return false
       }()
-      // 文字拖角等比缩放：字号跟框走，换行不变（Keynote 式）。
-      let proportional = event.modifierFlags.contains(.shift)
-        || (state.isCombineMode && isEmbeddedImage)
-        || isText
+      let isTextWidthOnly = isText && (handle == .left || handle == .right)
+      // 文字拖角等比缩放；拖左右边柄只改换行宽度不改字号；单图裁剪模式自由裁剪。
+      let proportional = isEmbeddedCrop
+        ? event.modifierFlags.contains(.shift)
+        : (event.modifierFlags.contains(.shift)
+          || (state.isCombineMode && isEmbeddedImage)
+          || (isText && !isTextWidthOnly))
       // Rotated items resize in their own unrotated frame, then shift so the
       // opposite corner stays where it was on screen.
       let transform = original.rotationTransform
@@ -2238,12 +2375,32 @@ final class DrawingCanvasNSView: NSView {
         currentPoint: transform.map { imagePoint.applying($0.inverted()) } ?? imagePoint,
         proportional: proportional
       )
-      // 文字的旋转补偿在 applyingTextScale 内部完成，这里保留局部坐标。
+      if isEmbeddedCrop {
+        let cropResult = EmbeddedImageCropMath.updatedBoundsAndCrop(
+          proposedBounds: newBounds,
+          originalBounds: originalBounds,
+          originalCrop: original.properties.imageCropRect
+        )
+        var finalBounds = cropResult.bounds
+        if let transform {
+          finalBounds = AnnotationRotationGesture.anchoredBounds(forLocalResize: finalBounds, originalTransform: transform)
+        }
+        var updated = original
+        updated.bounds = finalBounds
+        updated.properties.imageCropRect = cropResult.cropRect
+        gestureLastResizeBounds = finalBounds
+        gestureLocalItems[resizeId] = updated
+        noteGestureMutation(original: original, updated: updated)
+        return
+      }
+      // 文字的旋转补偿在 applyingTextScale / applyingTextWidthResize 内部完成，这里保留局部坐标。
       if let transform, !isText {
         newBounds = AnnotationRotationGesture.anchoredBounds(forLocalResize: newBounds, originalTransform: transform)
       }
       gestureLastResizeBounds = newBounds
-      let updated = isText ? original.applyingTextScale(to: newBounds) : original.applyingResizeBounds(newBounds)
+      let updated = isText
+        ? (isTextWidthOnly ? original.applyingTextWidthResize(to: newBounds) : original.applyingTextScale(to: newBounds))
+        : original.applyingResizeBounds(newBounds)
       gestureLocalItems[resizeId] = updated
       noteGestureMutation(original: original, updated: updated)
     }
@@ -2347,6 +2504,10 @@ final class DrawingCanvasNSView: NSView {
           if let lastPoint = gestureLastPoint {
             state.updateArrowControlPoint(id: resizeId, controlPoint: lastPoint)
           }
+        case .polylineWaypoint(let waypointIndex):
+          if let lastPoint = gestureLastPoint {
+            state.updateArrowWaypoint(id: resizeId, index: waypointIndex, point: lastPoint)
+          }
         case .counterArrowTip:
           if let item = gestureLocalItems[resizeId] {
             state.updateCounterArrowTarget(id: resizeId, target: item.properties.counterArrowTarget)
@@ -2366,8 +2527,18 @@ final class DrawingCanvasNSView: NSView {
           }
         default:
           if let lastBounds = gestureLastResizeBounds {
-            if let item = gestureOriginalItems[resizeId], case .text = item.type {
-              state.scaleTextAnnotation(id: resizeId, proposedBounds: lastBounds)
+            if state.croppingEmbeddedImageID == resizeId, let localItem = gestureLocalItems[resizeId] {
+              state.updateEmbeddedImageCrop(
+                id: resizeId,
+                bounds: localItem.bounds,
+                cropRect: localItem.properties.imageCropRect
+              )
+            } else if let item = gestureOriginalItems[resizeId], case .text = item.type {
+              if handle == .left || handle == .right {
+                state.resizeTextAnnotationWidth(id: resizeId, proposedBounds: lastBounds)
+              } else {
+                state.scaleTextAnnotation(id: resizeId, proposedBounds: lastBounds)
+              }
             } else {
               state.updateAnnotationBounds(id: resizeId, bounds: lastBounds)
             }
@@ -2457,6 +2628,11 @@ final class DrawingCanvasNSView: NSView {
       clearGestureState()
       updateCursor(for: event)
       invalidateDrawing()
+      return
+    }
+
+    // While placing a polyline arrow, keep drawing open until double-click / Enter / right-click.
+    if !polylineVertices.isEmpty {
       return
     }
 
@@ -2552,6 +2728,25 @@ final class DrawingCanvasNSView: NSView {
     invalidateDrawing()
   }
 
+  @discardableResult
+  func commitActivePolylineIfNeeded() -> Bool {
+    guard !polylineVertices.isEmpty else { return false }
+    let vertices = polylineVertices
+    resetDrawingInteraction()
+    guard vertices.count >= 2 else {
+      invalidateDrawing()
+      return false
+    }
+    createAnnotation(
+      tool: .arrow,
+      from: vertices[0],
+      to: vertices[vertices.count - 1],
+      path: vertices
+    )
+    invalidateDrawing()
+    return true
+  }
+
   private func calculateResizedBounds(
     handle: ResizeHandle,
     currentPoint: CGPoint,
@@ -2585,6 +2780,20 @@ final class DrawingCanvasNSView: NSView {
       newBounds.origin.y = clampedY
       newBounds.size.width = clampedX - originalBounds.minX
       newBounds.size.height = originalBounds.maxY - clampedY
+    case .top:
+      let clampedY = max(currentPoint.y, originalBounds.minY + minSize)
+      newBounds.size.height = clampedY - originalBounds.minY
+    case .bottom:
+      let clampedY = min(currentPoint.y, originalBounds.maxY - minSize)
+      newBounds.origin.y = clampedY
+      newBounds.size.height = originalBounds.maxY - clampedY
+    case .left:
+      let clampedX = min(currentPoint.x, originalBounds.maxX - minSize)
+      newBounds.origin.x = clampedX
+      newBounds.size.width = originalBounds.maxX - clampedX
+    case .right:
+      let clampedX = max(currentPoint.x, originalBounds.minX + minSize)
+      newBounds.size.width = clampedX - originalBounds.minX
     case .lineStart, .lineEnd:
       break
     default:
@@ -2635,6 +2844,12 @@ final class DrawingCanvasNSView: NSView {
         return false
       case .drawClamped:
         guard outsideClampedDragEnteredCanvas else { return false }
+        if tool.requiresDragToCreateAnnotation {
+          let constrainedPoints = path + [end]
+          guard constrainedPoints.contains(where: { hypot($0.x - start.x, $0.y - start.y) > 0 }) else {
+            return false
+          }
+        }
         return maxDrawingDistance(from: start, to: end, path: path) >= Self.drawingCommitDragThreshold
       case .drawExpanding:
         if Self.outsidePressRequiresDrag(tool: tool) {
@@ -2674,6 +2889,7 @@ final class DrawingCanvasNSView: NSView {
 
   private func resetDrawingInteraction() {
     isDrawing = false
+    polylineVertices = []
     pressOnlyDeselects = false
     outsidePressMode = nil
     outsideRawDragStart = nil
@@ -2772,10 +2988,22 @@ final class DrawingCanvasNSView: NSView {
   }
 
   private func createTextAnnotation(at point: CGPoint) {
-    let properties = state.annotationCreationProperties(for: .text)
+    var properties = state.annotationCreationProperties(for: .text)
+    let isOverMosaic = state.annotations.contains { annotation in
+      guard case .blur = annotation.type else { return false }
+      return annotation.bounds.standardized.insetBy(dx: -8, dy: -8).contains(point)
+    }
+    if isOverMosaic && properties.fillColor == .clear {
+      properties.hasTextOutline = true
+      properties.isBold = true
+    }
     let initialBounds = AnnotateTextLayout.bounds(
       text: "",
-      font: AnnotateTextLayout.font(size: properties.fontSize, fontName: properties.fontName),
+      font: AnnotateTextLayout.resolvedFont(
+        size: properties.fontSize,
+        fontName: properties.fontName,
+        isBold: properties.isBold
+      ).font,
       origin: .zero,
       constrainedWidth: AnnotateTextLayout.minWidth,
       presentation: properties.textPresentation
@@ -3283,6 +3511,42 @@ final class DrawingCanvasNSView: NSView {
       // the body); nothing is painted over or boxed around the stroke here.
       break
     default:
+      // 单图非破坏裁剪模式下先铺一层微弱未裁剪全图轮廓与半透明遮罩，再画裁剪选区。
+      if case .embeddedImage(let assetID) = annotation.type,
+         let embeddedImage = state.embeddedImageAssets[assetID],
+         state.croppingEmbeddedImageID == annotation.id {
+        let cropRect = annotation.properties.imageCropRect ?? EmbeddedImageCropMath.fullRect
+        let fullBounds = EmbeddedImageCropMath.uncroppedBounds(croppedBounds: annotation.bounds, cropRect: cropRect)
+        context.saveGState()
+        if let transform = annotation.rotationTransform {
+          context.concatenate(transform)
+        }
+        // 仅在被裁剪掉的四个外围区域绘制半透明原图预览，方便用户拖回扩边。
+        let outerPath = CGMutablePath()
+        outerPath.addRect(fullBounds)
+        outerPath.addRect(annotation.bounds)
+        context.addPath(outerPath)
+        context.clip(using: .evenOdd)
+        NSGraphicsContext.saveGraphicsState()
+        let nsCtx = NSGraphicsContext(cgContext: context, flipped: false)
+        NSGraphicsContext.current = nsCtx
+        embeddedImage.draw(in: fullBounds, from: .zero, operation: .sourceOver, fraction: 0.35)
+        NSGraphicsContext.restoreGraphicsState()
+        context.setFillColor(NSColor.black.withAlphaComponent(0.45).cgColor)
+        context.fill(fullBounds)
+        context.restoreGState()
+
+        context.saveGState()
+        if let transform = annotation.rotationTransform {
+          context.concatenate(transform)
+        }
+        let dash = selectionChromeMetrics.imageLength(forScreenPoints: 4)
+        context.setStrokeColor(NSColor.white.withAlphaComponent(0.55).cgColor)
+        context.setLineWidth(selectionChromeMetrics.imageLength(forScreenPoints: 1))
+        context.setLineDash(phase: 0, lengths: [dash, dash])
+        context.stroke(fullBounds)
+        context.restoreGState()
+      }
       // Every other type reads as selected via a bounding box that frames the
       // annotation instead of overlapping its body; rotated items get a box
       // that turns with them. A single selected text also gets a faint body tint:
@@ -3311,7 +3575,8 @@ final class DrawingCanvasNSView: NSView {
   }
 
   private func drawArrowControlGuides(for geometry: ArrowGeometry, in context: CGContext) {
-    guard let controlPoint = geometry.resolvedControlPoint else { return }
+    guard geometry.style == .curvedLeft || geometry.style == .curvedRight,
+          let controlPoint = geometry.resolvedControlPoint else { return }
 
     let dashLength = selectionChromeMetrics.imageLength(forScreenPoints: 4)
     context.saveGState()
@@ -3466,10 +3731,34 @@ final class DrawingCanvasNSView: NSView {
         context.setLineWidth(selectionChromeMetrics.imageLength(
           forScreenPoints: AnnotateSelectionChromeMetrics.selectionLineWidth
         ))
-      case .lineStart, .lineEnd, .arrowControl, .counterArrowTip, .magnifierSource:
-        // Circular grips for line/arrow endpoint and Bezier control editing.
+      case .lineStart, .lineEnd, .arrowControl, .polylineWaypoint, .counterArrowTip, .magnifierSource:
+        // Circular grips for line/arrow endpoint, polyline vertex, and Bezier control editing.
         context.fillEllipse(in: rect)
         context.strokeEllipse(in: rect)
+      case .top, .bottom:
+        let pillRect = CGRect(
+          x: rect.midX - rect.width * 0.72,
+          y: rect.midY - rect.height * 0.28,
+          width: rect.width * 1.44,
+          height: rect.height * 0.56
+        )
+        let pill = CGPath(roundedRect: pillRect, cornerWidth: pillRect.height / 2, cornerHeight: pillRect.height / 2, transform: nil)
+        context.addPath(pill)
+        context.fillPath()
+        context.addPath(pill)
+        context.strokePath()
+      case .left, .right:
+        let pillRect = CGRect(
+          x: rect.midX - rect.width * 0.28,
+          y: rect.midY - rect.height * 0.72,
+          width: rect.width * 0.56,
+          height: rect.height * 1.44
+        )
+        let pill = CGPath(roundedRect: pillRect, cornerWidth: pillRect.width / 2, cornerHeight: pillRect.width / 2, transform: nil)
+        context.addPath(pill)
+        context.fillPath()
+        context.addPath(pill)
+        context.strokePath()
       default:
         context.fill(rect)
         context.stroke(rect)
@@ -3573,6 +3862,17 @@ final class DrawingCanvasNSView: NSView {
   override func mouseMoved(with event: NSEvent) {
     let displayPoint = convert(event.locationInWindow, from: nil)
     updateCanvasMouseLocation(for: displayPoint)
+    if !polylineVertices.isEmpty, let anchor = polylineVertices.last {
+      let raw = displayToImage(displayPoint)
+      let snapped = event.modifierFlags.contains(.shift)
+        ? AnnotateArrowRouting.snapPoint(raw, from: anchor)
+        : raw
+      currentPath = polylineVertices + [snapped]
+      invalidateLiveLayers()
+      updateLiveCanvas()
+      NSCursor.crosshair.set()
+      return
+    }
     updateCursor(for: event)
     updateMeasureHover(at: displayToImage(displayPoint))
     updateMagnifierHover(at: displayToImage(displayPoint))
@@ -3801,7 +4101,7 @@ final class DrawingCanvasNSView: NSView {
 
   private func setCursorForHandle(_ handle: ResizeHandle) {
     switch handle {
-    case .lineStart, .lineEnd, .arrowControl, .textCalloutTail, .counterArrowTip:
+    case .lineStart, .lineEnd, .arrowControl, .polylineWaypoint, .textCalloutTail, .counterArrowTip:
       NSCursor.crosshair.set()
     case .magnifierSource:
       NSCursor.openHand.set()

@@ -304,6 +304,20 @@ struct AnnotateQuickPropertiesBar: View {
       }
 
       activePropertySlot(
+        isVisible: showTextFont,
+        isEnabled: state.quickPropertiesSupportsTextFont,
+        showsLeadingDivider: true,
+        width: nil
+      ) {
+        QuickTextBoldAndOutlineControl(
+          isBold: state.quickTextBoldBinding,
+          hasOutline: state.quickTextOutlineBinding,
+          buttonWidth: density.controlButtonWidth,
+          groupSpacing: density.groupSpacing
+        )
+      }
+
+      activePropertySlot(
         isVisible: showWatermark,
         isEnabled: state.quickPropertiesSupportsWatermark,
         showsLeadingDivider: hasBeforeWatermarkText,
@@ -536,6 +550,18 @@ struct AnnotateQuickPropertiesBar: View {
           buttonWidth: density.controlButtonWidth,
           groupSpacing: density.groupSpacing,
           update: { change in state.updateMagnifierStyle(change) }
+        )
+      }
+
+      activePropertySlot(
+        isVisible: state.quickPropertiesSupportsEmbeddedImage,
+        isEnabled: true,
+        showsLeadingDivider: hasBeforeTextSnap || showTextSnap || showMeasureAxis || showMeasureUnit || showMagnifier,
+        width: nil
+      ) {
+        QuickEmbeddedImageCropControl(
+          state: state,
+          groupSpacing: density.groupSpacing
         )
       }
 
@@ -1462,6 +1488,43 @@ private struct QuickTextFontSizeControl: View {
   }
 }
 
+private struct QuickTextBoldAndOutlineControl: View {
+  @Binding var isBold: Bool
+  @Binding var hasOutline: Bool
+  let buttonWidth: CGFloat
+  let groupSpacing: CGFloat
+
+  var body: some View {
+    QuickPropertiesGroup(title: "字重·描边", spacing: groupSpacing) {
+      HStack(spacing: 4) {
+        Button {
+          isBold.toggle()
+        } label: {
+          Text("B")
+            .font(.system(size: 12, weight: .bold))
+            .foregroundColor(isBold ? LiquidGlassTokens.inkPrimary : .secondary)
+            .frame(width: buttonWidth, height: QuickPropertiesMetrics.chip)
+            .liquidGlassControl(isActive: isBold, activeGlassTint: nil)
+        }
+        .buttonStyle(.plain)
+        .tip("加粗 (⌘B)")
+
+        Button {
+          hasOutline.toggle()
+        } label: {
+          Image(systemName: "a.square")
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundColor(hasOutline ? LiquidGlassTokens.inkPrimary : .secondary)
+            .frame(width: buttonWidth, height: QuickPropertiesMetrics.chip)
+            .liquidGlassControl(isActive: hasOutline, activeGlassTint: nil)
+        }
+        .buttonStyle(.plain)
+        .tip("高反差描边（马赛克/花底图清晰可读）")
+      }
+    }
+  }
+}
+
 /// Highlighter text-snapping toggle. Uses the app's shared snapping glyph so it
 /// reads the same as the crop toolbar's edge-snapping toggle.
 private struct QuickTextSnapControl: View {
@@ -2198,6 +2261,63 @@ private struct QuickLineStyleControl: View {
           }
           .buttonStyle(.plain)
           .tip(style.displayName)
+        }
+      }
+    }
+  }
+}
+
+private struct QuickEmbeddedImageCropControl: View {
+  @ObservedObject var state: AnnotateState
+  let groupSpacing: CGFloat
+
+  private var selectedID: UUID? {
+    state.selectedAnnotationId
+  }
+
+  private var isCropping: Bool {
+    guard let id = selectedID else { return false }
+    return state.croppingEmbeddedImageID == id
+  }
+
+  var body: some View {
+    QuickPropertiesGroup(title: "贴图裁剪", spacing: groupSpacing) {
+      HStack(spacing: 5) {
+        Button {
+          guard let id = selectedID else { return }
+          if isCropping {
+            state.endEmbeddedImageCrop()
+          } else {
+            state.beginEmbeddedImageCrop(id: id)
+          }
+        } label: {
+          HStack(spacing: 4) {
+            GlyphView(name: "lucide.crop", pointSize: 11, weight: .medium)
+            Text(isCropping ? "完成裁剪" : "裁剪单图")
+              .font(Typography.labelSmall)
+          }
+          .foregroundColor(isCropping ? LiquidGlassTokens.inkPrimary : .secondary)
+          .padding(.horizontal, 8)
+          .frame(height: QuickPropertiesMetrics.chip)
+          .liquidGlassControl(isActive: isCropping, activeGlassTint: nil)
+        }
+        .buttonStyle(.plain)
+        .tip("双击贴图也可进入或退出局部裁剪")
+
+        if state.quickSelectedEmbeddedImageIsCropped {
+          Button {
+            guard let id = selectedID else { return }
+            state.resetEmbeddedImageCrop(id: id)
+          } label: {
+            Text("还原裁剪")
+              .font(Typography.labelSmall)
+              .foregroundColor(.secondary)
+              .padding(.horizontal, 8)
+              .frame(height: QuickPropertiesMetrics.chip)
+              .liquidGlassControl(isActive: false, activeGlassTint: nil)
+          }
+          .buttonStyle(.plain)
+          .tip("恢复为完整原图尺寸")
         }
       }
     }

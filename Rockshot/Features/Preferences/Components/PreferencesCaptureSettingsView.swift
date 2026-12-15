@@ -64,6 +64,8 @@ struct CaptureSettingsView: View {
   @ObservedObject private var quickAccessManager = QuickAccessManager.shared
 
   @AppStorage(PreferencesKeys.screenshotFormat) private var screenshotFormat = "png"
+  @AppStorage(PreferencesKeys.screenshotAreaSelectionStyle)
+  private var areaSelectionStyle = AreaSelectionStyleOption.defaultValue.rawValue
   @AppStorage(PreferencesKeys.clipboardImageContent)
   private var clipboardImageContent = ClipboardImageContentOption.defaultValue.rawValue
   @AppStorage(PreferencesKeys.scrollingCaptureShowHints) private var scrollingCaptureShowHints = true
@@ -365,6 +367,23 @@ struct CaptureSettingsView: View {
           )
 
           PrefSection(L10n.PreferencesCapture.screenshotOptionsSection) {
+            SettingRow(
+              title: AreaSelectionStyleOption.prefersChinese
+                ? "区域截图交互方式"
+                : "Area Capture Mode",
+              description: AreaSelectionStyleOption.prefersChinese
+                ? "默认松手即刻完成截图（⇧⌘7 固定打开统一悬浮工具条）；也可将主区域截图设为悬浮工具条模式"
+                : "Capture immediately on mouse release by default (⇧⌘7 always opens the unified floating toolbar), or use the floating toolbar for area capture"
+            ) {
+              Picker("", selection: $areaSelectionStyle) {
+                ForEach(AreaSelectionStyleOption.allCases) { option in
+                  Text(option.displayName).tag(option.rawValue)
+                }
+              }
+              .labelsHidden()
+              .pickerStyle(.menu)
+            }
+
             SettingRow(
               title: L10n.PreferencesCapture.imageFormatTitle,
               description: L10n.PreferencesCapture.imageFormatDescription

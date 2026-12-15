@@ -106,7 +106,11 @@ struct ClipPreviewView: View {
 
   @ViewBuilder
   private var content: some View {
-    if let videoURL = ClipVisualStyle.videoURL(of: item) {
+    if let gifURL = ClipAnimatedGIFView.gifURL(for: item) {
+      ClipAnimatedGIFView(url: gifURL)
+        .frame(maxWidth: .infinity, minHeight: 220, maxHeight: 320)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    } else if let videoURL = ClipVisualStyle.videoURL(of: item) {
       ClipInlineVideoPreview(url: videoURL)
     } else {
       switch item {
@@ -275,6 +279,50 @@ private struct ClipInlineVideoPreview: View {
     let next = AVPlayer(url: targetURL)
     player = next
     next.play()
+  }
+}
+
+struct ClipAnimatedGIFView: NSViewRepresentable {
+  let url: URL
+
+  static func gifURL(for item: ClipFeedItem) -> URL? {
+    switch item {
+    case .capture(let record, _, _, _):
+      guard record.fileURL.pathExtension.lowercased() == "gif",
+            FileManager.default.fileExists(atPath: record.fileURL.path) else { return nil }
+      return record.fileURL
+    case .clip(let record):
+      if let repURL = ClipLibraryStore.shared.payloads.imageRepresentationURLs(id: record.id)
+        .first(where: { $0.pathExtension.lowercased() == "gif" }),
+         FileManager.default.fileExists(atPath: repURL.path) {
+        return repURL
+      }
+      if let fileURL = record.fileURLs.first(where: { $0.pathExtension.lowercased() == "gif" }),
+         FileManager.default.fileExists(atPath: fileURL.path) {
+        return fileURL
+      }
+      return nil
+    }
+  }
+
+  func makeNSView(context _: Context) -> NSImageView {
+    let view = NSImageView()
+    view.imageScaling = .scaleProportionallyDown
+    view.animates = true
+    view.canDrawSubviewsIntoLayer = true
+    view.image = SandboxFileAccessManager.shared.withScopedAccess(to: url) {
+      NSImage(contentsOf: url)
+    }
+    return view
+  }
+
+  func updateNSView(_ view: NSImageView, context _: Context) {
+    view.animates = true
+  }
+
+  static func dismantleNSView(_ view: NSImageView, coordinator _: ()) {
+    view.animates = false
+    view.image = nil
   }
 }
 

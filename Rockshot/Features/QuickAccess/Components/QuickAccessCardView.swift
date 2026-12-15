@@ -31,6 +31,7 @@ struct QuickAccessCardView: View {
   @ObservedObject private var swipeActionStore = QuickAccessSwipeActionStore.shared
   @ObservedObject private var cloudManager = CloudManager.shared
   @State private var isHovering = false
+  @State private var isInlineMediaPlaying = true
   @State private var isDragging = false
   @State private var isSwiping = false
   @State private var isDismissing = false
@@ -66,7 +67,7 @@ struct QuickAccessCardView: View {
           .allowsHitTesting(!(isPinActionOnCard && showsActionOverlay))
       }
 
-      if let duration = item.formattedDuration {
+      if !(item.isVideo && item.processingState == .idle), let duration = item.formattedDuration {
         durationBadge(duration)
       }
 
@@ -94,6 +95,10 @@ struct QuickAccessCardView: View {
         cornerButtons
           .opacity(showsActionOverlay ? 1 : 0)
           .allowsHitTesting(showsActionOverlay)
+      }
+
+      if item.isVideo && item.processingState == .idle {
+        playbackBadge
       }
     }
     .frame(width: scaledWidth, height: scaledHeight)
@@ -620,13 +625,62 @@ struct QuickAccessCardView: View {
   private var thumbnailLayer: some View {
     // Clipped scaled-to-fill images can still expose their hidden area to hit
     // testing, so the thumbnail stays decorative and the card owns interaction.
-    Image(nsImage: item.thumbnail)
-      .resizable()
-      .aspectRatio(contentMode: .fill)
-      .frame(width: scaledWidth, height: scaledHeight)
-      .clipped()
-      .contentShape(Rectangle())
-      .allowsHitTesting(false)
+    ZStack {
+      Image(nsImage: item.thumbnail)
+        .resizable()
+        .aspectRatio(contentMode: .fill)
+        .frame(width: scaledWidth, height: scaledHeight)
+        .clipped()
+
+      if item.isVideo && item.processingState == .idle {
+        if item.url.pathExtension.lowercased() == "gif" {
+          QuickAccessAnimatedGIFView(url: item.url, isPlaying: isInlineMediaPlaying)
+            .frame(width: scaledWidth, height: scaledHeight)
+            .clipped()
+        } else {
+          QuickAccessLoopingVideoView(url: item.url, isPlaying: isInlineMediaPlaying)
+            .frame(width: scaledWidth, height: scaledHeight)
+            .clipped()
+        }
+      }
+    }
+    .frame(width: scaledWidth, height: scaledHeight)
+    .clipped()
+    .contentShape(Rectangle())
+    .allowsHitTesting(false)
+  }
+
+  private var playbackBadge: some View {
+    let label = item.formattedDuration ?? (item.url.pathExtension.lowercased() == "gif" ? "GIF" : "Video")
+    let cornerOccupiedOnHover = overlayAction(in: .bottomTrailing) != nil && showsActionOverlay
+    return VStack {
+      Spacer()
+      HStack {
+        Spacer()
+        Button {
+          isInlineMediaPlaying.toggle()
+        } label: {
+          HStack(spacing: 4) {
+            Image(systemName: isInlineMediaPlaying ? "pause.fill" : "play.fill")
+              .font(.system(size: 8.5, weight: .bold))
+            Text(label)
+              .font(.system(size: 10, weight: .semibold, design: .monospaced))
+          }
+          .foregroundColor(.white)
+          .padding(.horizontal, 6)
+          .padding(.vertical, 3)
+          .background(
+            Capsule()
+              .fill(Color.black.opacity(0.72))
+          )
+          .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(6)
+        .opacity(cornerOccupiedOnHover ? 0 : 1)
+        .allowsHitTesting(!cornerOccupiedOnHover)
+      }
+    }
   }
 
   private func durationBadge(_ duration: String) -> some View {

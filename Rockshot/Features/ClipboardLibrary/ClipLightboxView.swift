@@ -123,7 +123,11 @@ struct ClipLightboxView: View {
 
   @ViewBuilder
   private var imageArea: some View {
-    if let image = fullImage ?? ClipThumbnailCache.shared.thumbnail(for: item) {
+    if let gifURL = ClipAnimatedGIFView.gifURL(for: item) {
+      ClipAnimatedGIFView(url: gifURL)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .shadow(color: .black.opacity(0.4), radius: 20, y: 8)
+    } else if let image = fullImage ?? ClipThumbnailCache.shared.thumbnail(for: item) {
       if actualSize, let pixels = Self.pointSize(of: image) {
         ScrollView([.horizontal, .vertical]) {
           Image(nsImage: image)

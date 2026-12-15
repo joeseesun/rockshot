@@ -626,4 +626,29 @@ final class AnnotateExporterTests: XCTestCase {
   private var rgbaBitmapInfo: CGBitmapInfo {
     CGBitmapInfo.byteOrder32Big.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue))
   }
+
+  func testEmbeddedImageCropMathPreservesVisibleContentWhenCroppedAndPersists() throws {
+    let originalBounds = CGRect(x: 100, y: 100, width: 200, height: 100)
+    let proposed = CGRect(x: 150, y: 125, width: 100, height: 50)
+    let result = EmbeddedImageCropMath.updatedBoundsAndCrop(
+      proposedBounds: proposed,
+      originalBounds: originalBounds,
+      originalCrop: nil
+    )
+    XCTAssertEqual(result.bounds, proposed)
+    let crop = try XCTUnwrap(result.cropRect)
+    XCTAssertEqual(crop.minX, 0.25, accuracy: 0.001)
+    XCTAssertEqual(crop.minY, 0.25, accuracy: 0.001)
+    XCTAssertEqual(crop.width, 0.5, accuracy: 0.001)
+    XCTAssertEqual(crop.height, 0.5, accuracy: 0.001)
+
+    let pixelCrop = EmbeddedImageCropMath.pixelCropRect(normalized: crop, imageWidth: 400, imageHeight: 200)
+    XCTAssertEqual(pixelCrop, CGRect(x: 100, y: 50, width: 200, height: 100))
+
+    let uncropped = EmbeddedImageCropMath.uncroppedBounds(croppedBounds: result.bounds, cropRect: crop)
+    XCTAssertEqual(uncropped.minX, originalBounds.minX, accuracy: 0.5)
+    XCTAssertEqual(uncropped.minY, originalBounds.minY, accuracy: 0.5)
+    XCTAssertEqual(uncropped.width, originalBounds.width, accuracy: 0.5)
+    XCTAssertEqual(uncropped.height, originalBounds.height, accuracy: 0.5)
+  }
 }

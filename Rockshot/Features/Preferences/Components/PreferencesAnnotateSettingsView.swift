@@ -35,9 +35,9 @@ struct AnnotateSettingsView: View {
   private var annotateHighlighterTextSnappingEnabled = true
   @AppStorage(PreferencesKeys.annotateShowsAIDock) private var annotateShowsAIDock = false
   @AppStorage(PreferencesKeys.annotateShowsModeSwitcher) private var annotateShowsModeSwitcher = false
-  @AppStorage(PreferencesKeys.annotateShowsSidebarOnOpen) private var annotateShowsSidebarOnOpen = true
+  @AppStorage(PreferencesKeys.annotateShowsSidebarOnOpen) private var annotateShowsSidebarOnOpen = false
   @AppStorage(PreferencesKeys.annotateInlineToolbarSide)
-  private var inlineToolbarSide = InlineAreaVerticalSide.above
+  private var inlineToolbarSide = InlineAreaVerticalSide.below
   @State private var isCustomizingToolbar = false
   @State private var isCustomizingInlineToolbar = false
 

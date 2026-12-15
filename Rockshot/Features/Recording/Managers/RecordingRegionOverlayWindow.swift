@@ -344,6 +344,7 @@ final class RecordingRegionOverlayView: NSView {
   private func handleAt(point: CGPoint) -> RecordingResizeHandle? {
     let rect = localHighlightRect()
     let hs = handleHitSize
+    let edgeBand: CGFloat = 14
 
     // Corner handles (check first, higher priority)
     if CGRect(x: rect.minX - hs, y: rect.maxY - hs, width: hs * 2, height: hs * 2).contains(point) {
@@ -359,24 +360,34 @@ final class RecordingRegionOverlayView: NSView {
       return .bottomRight
     }
 
-    // Edge handles
-    if CGRect(x: rect.midX - hs, y: rect.maxY - hs, width: hs * 2, height: hs * 2).contains(point) {
-      return .top
+    // Full-length edge bands along all four borders
+    if point.x >= rect.minX - edgeBand, point.x <= rect.maxX + edgeBand {
+      if abs(point.y - rect.maxY) <= edgeBand { return .top }
+      if abs(point.y - rect.minY) <= edgeBand { return .bottom }
     }
-    if CGRect(x: rect.midX - hs, y: rect.minY - hs, width: hs * 2, height: hs * 2).contains(point) {
-      return .bottom
-    }
-    if CGRect(x: rect.minX - hs, y: rect.midY - hs, width: hs * 2, height: hs * 2).contains(point) {
-      return .left
-    }
-    if CGRect(x: rect.maxX - hs, y: rect.midY - hs, width: hs * 2, height: hs * 2).contains(point) {
-      return .right
+    if point.y >= rect.minY - edgeBand, point.y <= rect.maxY + edgeBand {
+      if abs(point.x - rect.minX) <= edgeBand { return .left }
+      if abs(point.x - rect.maxX) <= edgeBand { return .right }
     }
 
     return nil
   }
 
   private func cursorFor(handle: RecordingResizeHandle) -> NSCursor {
+    if #available(macOS 15.0, *) {
+      let position: NSCursor.FrameResizePosition
+      switch handle {
+      case .topLeft: position = .topLeft
+      case .top: position = .top
+      case .topRight: position = .topRight
+      case .right: position = .right
+      case .bottomRight: position = .bottomRight
+      case .bottom: position = .bottom
+      case .bottomLeft: position = .bottomLeft
+      case .left: position = .left
+      }
+      return NSCursor.frameResize(position: position, directions: .all)
+    }
     switch handle {
     case .topLeft, .bottomRight:
       // NW-SE diagonal resize (↖↘)

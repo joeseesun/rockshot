@@ -356,7 +356,14 @@ struct InsetColorPopover: View {
         Spacer()
 
         ColorPicker("", selection: Binding(
-          get: { (state.insetColor ?? state.canvasFillColor ?? RGBAColor(hex: 0xFFFFFF)).color },
+          get: {
+            (
+              state.insetColor
+                ?? state.canvasFillColor
+                ?? AnnotateBeautifyStyle.rememberedInsetColor()
+                ?? AnnotateBeautifyStyle.defaultNeutralInsetRGBA
+            ).color
+          },
           set: { newColor in
             state.insetColor = RGBAColor(color: newColor)
           }

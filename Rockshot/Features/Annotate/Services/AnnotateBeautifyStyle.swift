@@ -13,9 +13,14 @@
 
 import AppKit
 import Foundation
+import SwiftUI
 
 enum AnnotateBeautifyStyle {
   static let storageKey = PreferencesKeys.annotateLastBackdrop
+  static let solidColorStorageKey = PreferencesKeys.annotateLastSolidColor
+  static let insetColorStorageKey = PreferencesKeys.annotateLastInsetColor
+  static let defaultNeutralSolidColor = Color(red: 0.12, green: 0.16, blue: 0.23)
+  static let defaultNeutralInsetRGBA = RGBAColor(hex: 0x1E293B)
 
   /// 最近一次用过的背景，连同当时截图的尺寸。
   struct Remembered: Codable, Equatable {
@@ -63,11 +68,54 @@ enum AnnotateBeautifyStyle {
     let remembered = Remembered(payload: payload, referenceSize: imageSize)
     guard let data = try? JSONEncoder().encode(remembered) else { return }
     defaults.set(data, forKey: storageKey)
+    if payload.backgroundStyle.kind == .solidColor,
+       let rgba = payload.backgroundStyle.solidColorRGBA {
+      rememberSolidRGBA(rgba, defaults: defaults)
+    }
+    if let insetColor = payload.insetColor {
+      rememberInsetColor(insetColor, defaults: defaults)
+    }
   }
 
   static func remembered(defaults: UserDefaults = .standard) -> Remembered? {
     guard let data = defaults.data(forKey: storageKey) else { return nil }
     return try? JSONDecoder().decode(Remembered.self, from: data)
+  }
+
+  static func rememberSolidColor(_ color: Color, defaults: UserDefaults = .standard) {
+    guard let rgba = RGBAColor(color: color) else { return }
+    rememberSolidRGBA(rgba, defaults: defaults)
+  }
+
+  private static func rememberSolidRGBA(_ rgba: RGBAColor, defaults: UserDefaults) {
+    guard let data = try? JSONEncoder().encode(rgba) else { return }
+    defaults.set(data, forKey: solidColorStorageKey)
+  }
+
+  static func rememberedSolidColor(defaults: UserDefaults = .standard) -> Color? {
+    if let data = defaults.data(forKey: solidColorStorageKey),
+       let rgba = try? JSONDecoder().decode(RGBAColor.self, from: data) {
+      return rgba.color
+    }
+    if let payload = remembered(defaults: defaults)?.payload,
+       payload.backgroundStyle.kind == .solidColor,
+       let rgba = payload.backgroundStyle.solidColorRGBA {
+      return rgba.color
+    }
+    return nil
+  }
+
+  static func rememberInsetColor(_ color: RGBAColor, defaults: UserDefaults = .standard) {
+    guard let data = try? JSONEncoder().encode(color) else { return }
+    defaults.set(data, forKey: insetColorStorageKey)
+  }
+
+  static func rememberedInsetColor(defaults: UserDefaults = .standard) -> RGBAColor? {
+    if let data = defaults.data(forKey: insetColorStorageKey),
+       let rgba = try? JSONDecoder().decode(RGBAColor.self, from: data) {
+      return rgba
+    }
+    return remembered(defaults: defaults)?.payload.insetColor
   }
 
   // ------------------------------------------------------------

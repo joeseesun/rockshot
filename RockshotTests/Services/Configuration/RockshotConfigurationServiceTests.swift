@@ -586,6 +586,30 @@ final class RockshotConfigurationServiceTests: XCTestCase {
     XCTAssertEqual(try String(contentsOf: targetURL, encoding: .utf8), "schema_version = 1\n")
   }
 
+  func testAreaSelectionStyleAndSidebarDefaultRoundTripThroughTOML() throws {
+    let defaultDoc = try SimpleTOMLParser.parse(RockshotConfigurationDefaultDocument.toml())
+    XCTAssertEqual(defaultDoc.value(at: "capture", "screenshot", "area_selection_style")?.stringValue, "instant")
+    XCTAssertEqual(defaultDoc.value(at: "annotate", "show_sidebar_on_open")?.boolValue, false)
+
+    let defaults = UserDefaultsFactory.make()
+    let exportedDoc = try SimpleTOMLParser.parse(RockshotConfigurationExporter.exportTOML(defaults: defaults))
+    XCTAssertEqual(exportedDoc.value(at: "capture", "screenshot", "area_selection_style")?.stringValue, "instant")
+    XCTAssertEqual(exportedDoc.value(at: "annotate", "show_sidebar_on_open")?.boolValue, false)
+
+    let overrideTOML = """
+      schema_version = 1
+
+      [capture.screenshot]
+      area_selection_style = "floating"
+
+      [annotate]
+      show_sidebar_on_open = true
+      """
+    _ = try RockshotConfigurationImporter.importTOML(overrideTOML, defaults: defaults)
+    XCTAssertEqual(AreaSelectionStyleOption.current(defaults: defaults), .floating)
+    XCTAssertEqual(defaults.object(forKey: PreferencesKeys.annotateShowsSidebarOnOpen) as? Bool, true)
+  }
+
   private func isSymbolicLink(at url: URL) -> Bool {
     (try? FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeSymbolicLink
   }

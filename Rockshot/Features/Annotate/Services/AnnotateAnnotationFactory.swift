@@ -107,11 +107,24 @@ enum AnnotationFactory {
         resolvedStyle = initialStyle
       }
       let resolvedDirection: ArrowBendDirection = (resolvedStyle == .curvedLeft) ? .primary : .alternate
+      let resolvedStart: CGPoint
+      let resolvedEnd: CGPoint
+      let resolvedWaypoints: [CGPoint]
+      if resolvedStyle == .polyline, path.count >= 2 {
+        resolvedStart = path[0]
+        resolvedEnd = path[path.count - 1]
+        resolvedWaypoints = Array(path.dropFirst().dropLast())
+      } else {
+        resolvedStart = start
+        resolvedEnd = end
+        resolvedWaypoints = []
+      }
       type = .arrow(ArrowGeometry(
-        start: start,
-        end: end,
+        start: resolvedStart,
+        end: resolvedEnd,
         style: resolvedStyle,
         bendDirection: resolvedDirection,
+        waypoints: resolvedWaypoints,
         arrowType: context.arrowType,
         startHead: context.arrowStartHead,
         endHead: context.arrowEndHead,

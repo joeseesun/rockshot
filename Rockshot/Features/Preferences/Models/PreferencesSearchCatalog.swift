@@ -283,7 +283,7 @@ enum PreferencesSearchCatalog {
     ])
 
     // 5. 快捷键
-    items.append(
+    items.append(contentsOf: [
       PreferencesSearchItem(
         id: "shortcuts.section",
         title: L10n.Preferences.shortcutsTab,
@@ -292,8 +292,17 @@ enum PreferencesSearchCatalog {
         pane: nil,
         settingTitle: nil,
         keywords: ["快捷键", "热键", "接管", "系统截图", "冲突", "⇧⌘3", "⇧⌘4", "⇧⌘5", "⌘⇧V", "shortcuts", "hotkey", "keybinding"]
-      )
-    )
+      ),
+      PreferencesSearchItem(
+        id: "shortcuts.translateSelection",
+        title: L10n.Translate.selectionTranslateTitle,
+        subtitle: L10n.Preferences.shortcutsTab,
+        tab: .shortcuts,
+        pane: nil,
+        settingTitle: L10n.Translate.selectionTranslateTitle,
+        keywords: ["划词翻译", "选中翻译", "快捷键", "热键", "⌥⇧D", "selection translate", "translate selection", "hotkey"]
+      ),
+    ])
 
     // 6. AI 与翻译
     items.append(contentsOf: [

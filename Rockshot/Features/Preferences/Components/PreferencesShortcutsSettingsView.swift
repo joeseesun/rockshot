@@ -79,6 +79,7 @@ struct ShortcutsSettingsView: View {
   private let manager = KeyboardShortcutManager.shared
   private let validator = ShortcutValidationService.shared
   @ObservedObject private var annotateManager = AnnotateShortcutManager.shared
+  @ObservedObject private var navigationState = PreferencesNavigationState.shared
   private let videoEditorManager = VideoEditorShortcutManager.shared
   @ObservedObject private var historyFloatingManager = HistoryFloatingManager.shared
 
@@ -237,6 +238,12 @@ struct ShortcutsSettingsView: View {
         hasSystemConflict = await SystemScreenshotShortcutManager.shared.checkHasConflictingSystemShortcuts()
       }
     }
+    .onAppear {
+      expandPageIfNeeded(for: navigationState.revealRequest)
+    }
+    .onChange(of: navigationState.revealRequest) { request in
+      expandPageIfNeeded(for: request)
+    }
   }
 
   // MARK: - Overview
@@ -385,6 +392,22 @@ struct ShortcutsSettingsView: View {
   }
 
   // MARK: - Pages
+
+  private func expandPageIfNeeded(for request: PreferencesRevealRequest?) {
+    guard let request, request.tab == .shortcuts, let setting = request.setting else { return }
+    let captureTargets: Set<String> = [
+      L10n.Translate.selectionTranslateTitle,
+      L10n.Translate.actionTitle,
+      L10n.Actions.captureTextOCR,
+      L10n.Actions.captureFullscreen,
+      L10n.Actions.captureArea,
+      L10n.Actions.captureAreaAnnotate,
+      L10n.Actions.capturePin,
+    ]
+    if captureTargets.contains(setting) {
+      expandedPages.insert(.capture)
+    }
+  }
 
   private func expansion(for page: ShortcutsPage) -> Binding<Bool> {
     Binding(

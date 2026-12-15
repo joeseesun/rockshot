@@ -37,10 +37,10 @@ PreferencesManager.swift / PreferencesProviding.swift: 偏好读写服务，与�
 Models/PreferencesNavigationState.swift: PreferencesSection、PreferencesTab、PreferencesRevealRequest、导航状态（分区、展开集合、跳转、行闪烁）。
 Models/PreferencesSearchCatalog.swift: 全局设置检索目录，覆盖全部 8 个分区、折叠块与核心设置行（支持中英文多词检索并直连 reveal 跳转）。
 Models/PreferencesUpdateStatus.swift: 在线更新状态源。UpdaterManager 委托回调写入；侧栏小点与关于页读取。
-Models/PreferencesKeys.swift: 全部 UserDefaults 键。
+Models/PreferencesKeys.swift: 全部 UserDefaults 键及 AreaSelectionStyleOption（instant 默认松手即拍 / floating 悬浮工具条）。
 Models/AboutContributor.swift / CloudShareLinkStyle.swift / CloudUploadFloatingPosition.swift / PreferencesOCRModelListViewModel.swift: 各块的数据模型。
 Components/PreferencesForm.swift: PrefForm、PrefSection（构造器与 SwiftUI Section 对应）、小号 switch 样式。新设置页一律用它，禁止 Form(.grouped)。
-Components/PreferencesAnnotateSettingsView.swift: 标注页。工具分组含「记住上次使用的工具」（默认关闭）、「默认标注工具」（默认选择模式）、「工具栏工具」（打开 AnnotateToolbarCustomizeSheet）、「截图并标注工具栏」位置（annotate.inlineToolbarSide：above / below，放不下时换侧）与「截图并标注复制后退出」（annotate.closeAfterInlineCopy，默认开启）。
+Components/PreferencesAnnotateSettingsView.swift: 标注页。工具分组含「记住上次使用的工具」（默认关闭）、「默认标注工具」（默认选择模式）、「开窗默认展开左侧美化栏」（默认关闭）、「工具栏工具」（打开 AnnotateToolbarCustomizeSheet）、「截图并标注工具栏」位置（annotate.inlineToolbarSide：above / below，放不下时换侧）与「截图并标注复制后退出」（annotate.closeAfterInlineCopy，默认开启）。
 Components/PreferencesSettingRow.swift: SettingRow（标题、ⓘ 提示、右侧控件；跳转锚点 = 标题）。
 Components/PreferencesSidebarView.swift: 左栏，顶部全局搜索框（⌘F 聚焦、Esc 清空）+ 8 个分区单色图标与文字，↑↓ 切换，「关于」有更新小点。
 Components/PreferencesDropShelfSettingsView.swift: 独立「中转架」设置页，集中管理晃两下/按空格/菜单栏 Dropzone/右缘磁吸/拖起自动弹出、自动收边与默认锁定开关。
@@ -54,7 +54,7 @@ Components/PreferencesAISettingsView.swift / PreferencesAIAgentCLIRow.swift: AI 
 Components/PreferencesAIModelHubSections.swift: 按功能分别指定模型（高级路由矩阵）与语音字幕子页（默认字幕识别、本机离线语音模型及折叠云端语音识别接口）。
 Components/PreferencesAIProviderPresetSheet.swift: 渐进式服务商与本机模型预设弹窗（在线本机服务置顶并自动选中、账号登录分组、浏览器一键授权、搜索过滤、单下拉框模型选择、高级接口地址折叠与一键跨翻译/AI 标注启用），供 AI 模型与截图翻译共用。
 Components/PreferencesAIOAuthControls.swift: 浏览器 OAuth 共享控件。AIProviderOAuthController 持有进行中的授权并负责取消释放端口；账号登录卡、中转平台授权按钮与本机在线发现横幅供预设弹窗、自定义接口弹窗与 AI 模型页共用。
-Components/PreferencesTranslateSettingsView.swift / PreferencesTranslateAgentCLIDetailCard.swift: 截图翻译子页（快捷键与同行互译语言对、单行翻译服务选择、高级折叠多服务同时对比/目标语言策略/Agent CLI 试译）。
+Components/PreferencesTranslateSettingsView.swift / PreferencesTranslateAgentCLIDetailCard.swift: 截图翻译子页（内嵌可直录快捷键、同行互译语言对、单行翻译服务选择、高级折叠多服务对比/目标语言策略/Agent CLI 试译），支持深链跳转 Shortcuts 块并自动展开对应折叠卡片。
 Components/PreferencesClipboardAppFilterSection.swift: 剪贴板设置块的来源应用黑白名单与「仅跳过图片应用」（含本机已装大图应用一键胶囊）组件。
 Components/其余文件: 各块的子组件与弹窗（快速访问预览卡、云凭据导入导出、自定义 OCR 模型、上传器编辑等）。
 Components/CustomUploader/: 自定义 HTTP 上传器的列表与编辑弹窗。

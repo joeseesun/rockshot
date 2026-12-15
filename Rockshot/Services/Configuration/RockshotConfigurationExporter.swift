@@ -83,6 +83,7 @@ enum RockshotConfigurationExporter {
 
     writer.section("capture.screenshot")
     writer.value("format", defaults.string(forKey: PreferencesKeys.screenshotFormat) ?? ImageFormatOption.png.rawValue)
+    writer.value("area_selection_style", AreaSelectionStyleOption.current(defaults: defaults).rawValue)
     writer.value("clipboard_content", ClipboardImageContentOption.current(defaults: defaults).rawValue)
     writer.value("include_rockshot", defaults.boolValue(PreferencesKeys.screenshotIncludeOwnApp, default: false))
     writer.value("show_cursor", defaults.boolValue(PreferencesKeys.screenshotShowCursor, default: false))
@@ -269,7 +270,7 @@ enum RockshotConfigurationExporter {
     writer.value("remember_last_tool", AnnotateToolPreference.remembersLastTool(userDefaults: defaults))
     writer.value("show_ai_button", defaults.boolValue(PreferencesKeys.annotateShowsAIDock, default: false))
     writer.value("show_mode_switcher", defaults.boolValue(PreferencesKeys.annotateShowsModeSwitcher, default: false))
-    writer.value("show_sidebar_on_open", defaults.boolValue(PreferencesKeys.annotateShowsSidebarOnOpen, default: true))
+    writer.value("show_sidebar_on_open", defaults.boolValue(PreferencesKeys.annotateShowsSidebarOnOpen, default: false))
     writer.value("close_after_inline_copy", defaults.boolValue(PreferencesKeys.annotateCloseAfterInlineCopy, default: true))
     writer.value("close_after_drag", defaults.boolValue(PreferencesKeys.annotateCloseAfterDrag, default: true))
     writer.value("bring_forward_after_drag", defaults.boolValue(PreferencesKeys.annotateBringForwardAfterDrag, default: false))
@@ -304,7 +305,7 @@ enum RockshotConfigurationExporter {
     writer.value(
       "inline_toolbar_side",
       defaults.string(forKey: PreferencesKeys.annotateInlineToolbarSide)
-        .flatMap(InlineAreaVerticalSide.init(rawValue:))?.rawValue ?? InlineAreaVerticalSide.above.rawValue
+        .flatMap(InlineAreaVerticalSide.init(rawValue:))?.rawValue ?? InlineAreaVerticalSide.below.rawValue
     )
 
     writer.section("annotate.redaction")

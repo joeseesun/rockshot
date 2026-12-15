@@ -14,6 +14,8 @@ struct PersistedArrowGeometry: Codable, Equatable {
   var end: CGPoint
   var style: String
   var controlPoint: CGPoint?
+  var waypoints: [CGPoint]?
+  var cornerRadius: CGFloat?
   var arrowType: String?
   var startHead: String?
   var endHead: String?
@@ -24,6 +26,8 @@ struct PersistedArrowGeometry: Codable, Equatable {
     end = geometry.end
     style = geometry.style.rawValue
     controlPoint = geometry.resolvedControlPoint
+    waypoints = geometry.waypoints.isEmpty ? nil : geometry.waypoints
+    cornerRadius = geometry.cornerRadius == 8 ? nil : geometry.cornerRadius
     arrowType = geometry.arrowType.rawValue
     startHead = geometry.startHead.rawValue
     endHead = geometry.endHead.rawValue
@@ -46,6 +50,8 @@ struct PersistedArrowGeometry: Codable, Equatable {
       end: end,
       style: ArrowStyle(rawValue: style) ?? .straight,
       controlPoint: controlPoint,
+      waypoints: waypoints ?? [],
+      cornerRadius: cornerRadius ?? 8,
       arrowType: resolvedType,
       // Older saves have no endpoint fields → keep the historical single-headed arrow.
       startHead: startHead.flatMap(ArrowEndpointStyle.init(rawValue:)) ?? .none,
@@ -62,6 +68,8 @@ struct PersistedAnnotationProperties: Codable, Equatable {
   var cornerRadius: CGFloat
   var fontSize: CGFloat
   var fontName: String
+  var isBold: Bool?
+  var hasTextOutline: Bool?
   var opacity: CGFloat
   var rotationDegrees: CGFloat
   var watermarkStyle: String
@@ -70,6 +78,7 @@ struct PersistedAnnotationProperties: Codable, Equatable {
   var counterArrowTarget: CGPoint?
   var calloutTailTarget: CGPoint?
   var lineStyle: String?
+  var imageCropRect: CGRect?
 
   init(properties: AnnotationProperties) {
     strokeColor = RGBAColor(color: properties.strokeColor) ?? RGBAColor(red: 1, green: 0, blue: 0, alpha: 1)
@@ -78,6 +87,8 @@ struct PersistedAnnotationProperties: Codable, Equatable {
     cornerRadius = properties.cornerRadius
     fontSize = properties.fontSize
     fontName = properties.fontName
+    isBold = properties.isBold ? true : nil
+    hasTextOutline = properties.hasTextOutline ? true : nil
     opacity = properties.opacity
     rotationDegrees = properties.rotationDegrees
     watermarkStyle = properties.watermarkStyle.rawValue
@@ -86,6 +97,7 @@ struct PersistedAnnotationProperties: Codable, Equatable {
     counterArrowTarget = properties.counterArrowTarget
     calloutTailTarget = properties.calloutTailTarget
     lineStyle = properties.lineStyle.rawValue
+    imageCropRect = properties.imageCropRect
   }
 
   var annotationProperties: AnnotationProperties {
@@ -97,13 +109,16 @@ struct PersistedAnnotationProperties: Codable, Equatable {
       cornerRadius: cornerRadius,
       fontSize: fontSize,
       fontName: fontName,
+      isBold: isBold ?? false,
+      hasTextOutline: hasTextOutline ?? false,
       opacity: opacity,
       rotationDegrees: rotationDegrees,
       watermarkStyle: WatermarkStyle(rawValue: watermarkStyle) ?? .single,
       spotlightOpacity: spotlightOpacity ?? 0.5,
       textPresentation: TextPresentation(rawValue: textPresentation ?? "") ?? .plain,
       calloutTailTarget: calloutTailTarget,
-      counterArrowTarget: counterArrowTarget
+      counterArrowTarget: counterArrowTarget,
+      imageCropRect: imageCropRect
     )
   }
 }

@@ -238,7 +238,7 @@ final class RecordingToolbarState: ObservableObject {
   @Published var showCursor: Bool
   @Published var studioRecording: Bool
   /// Studio recording applies to video output with a visible cursor only.
-  var isStudioRecordingActive: Bool { studioRecording && outputMode != .gif && showCursor }
+  var isStudioRecordingActive: Bool { studioRecording && showCursor }
   @Published var highlightClicks: Bool
   @Published var showKeystrokes: Bool
   @Published var dimNonSelectedArea: Bool
@@ -420,7 +420,7 @@ final class RecordingToolbarWindow: NSPanel {
     set { state.onCaptureModeChanged = newValue }
   }
 
-  init(anchorRect: CGRect) {
+  init(anchorRect: CGRect, showsPreRecordToolbar: Bool = true) {
     self.anchorRect = anchorRect
 
     super.init(
@@ -431,7 +431,9 @@ final class RecordingToolbarWindow: NSPanel {
     )
 
     configureWindow()
-    showPreRecordToolbar()
+    if showsPreRecordToolbar {
+      showPreRecordToolbar()
+    }
   }
 
   deinit {

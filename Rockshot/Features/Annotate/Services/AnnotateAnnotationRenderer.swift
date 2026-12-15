@@ -140,7 +140,12 @@ nonisolated struct AnnotationRenderer {
       drawWatermark(content, in: annotation.bounds, properties: annotation.properties)
 
     case .embeddedImage(let assetId):
-      drawEmbeddedImage(assetId: assetId, annotationId: annotation.id, in: annotation.bounds)
+      drawEmbeddedImage(
+        assetId: assetId,
+        annotationId: annotation.id,
+        in: annotation.bounds,
+        cropRect: annotation.properties.imageCropRect
+      )
 
     case .spotlight:
       // Spotlight is rendered as a unified overlay pass, skip per-item drawing
@@ -284,12 +289,25 @@ nonisolated struct AnnotationRenderer {
         resolvedStyle = initialStyle
       }
       let resolvedDirection: ArrowBendDirection = (resolvedStyle == .curvedLeft) ? .primary : .alternate
+      let resolvedStart: CGPoint
+      let resolvedEnd: CGPoint
+      let resolvedWaypoints: [CGPoint]
+      if resolvedStyle == .polyline, currentPath.count >= 2 {
+        resolvedStart = currentPath[0]
+        resolvedEnd = currentPath[currentPath.count - 1]
+        resolvedWaypoints = Array(currentPath.dropFirst().dropLast())
+      } else {
+        resolvedStart = start
+        resolvedEnd = currentPoint
+        resolvedWaypoints = []
+      }
       drawArrow(
         ArrowGeometry(
-          start: start,
-          end: currentPoint,
+          start: resolvedStart,
+          end: resolvedEnd,
           style: resolvedStyle,
           bendDirection: resolvedDirection,
+          waypoints: resolvedWaypoints,
           arrowType: arrowType,
           startHead: arrowStartHead,
           endHead: arrowEndHead,
@@ -597,7 +615,12 @@ nonisolated struct AnnotationRenderer {
 
   private func drawText(_ content: String, in bounds: CGRect, properties: AnnotationProperties) {
     let displayText = content.isEmpty ? "" : content
-    let font = AnnotateTextLayout.font(size: properties.fontSize, fontName: properties.fontName)
+    let fontResult = AnnotateTextLayout.resolvedFont(
+      size: properties.fontSize,
+      fontName: properties.fontName,
+      isBold: properties.isBold
+    )
+    let font = fontResult.font
 
     // The text bounds are the bubble itself, so the surface grows in lockstep
     // with the text instead of leaving a separate, fixed-size background behind.
@@ -622,11 +645,16 @@ nonisolated struct AnnotationRenderer {
     let paragraphStyle = NSMutableParagraphStyle()
     paragraphStyle.lineBreakMode = .byWordWrapping
 
-    let attributes: [NSAttributedString.Key: Any] = [
+    let textColor = NSColor(properties.strokeColor)
+    var fillAttributes: [NSAttributedString.Key: Any] = [
       .font: font,
-      .foregroundColor: NSColor(properties.strokeColor),
+      .foregroundColor: textColor,
       .paragraphStyle: paragraphStyle,
     ]
+    if fontResult.needsSyntheticBold {
+      fillAttributes[.strokeColor] = textColor
+      fillAttributes[.strokeWidth] = -2.0
+    }
 
     let textBounds = bounds.standardized
     let textRect = AnnotateTextLayout.textRect(
@@ -638,7 +666,19 @@ nonisolated struct AnnotationRenderer {
     let text = displayText as NSString
     context.saveGState()
     context.clip(to: textBounds)
-    text.draw(in: textRect, withAttributes: attributes)
+    if properties.hasTextOutline {
+      let outlineWidthPercent = min(max(12.0 + (24.0 / max(font.pointSize, 8.0)) * 4.0, 12.0), 22.0)
+      let outlineAttributes: [NSAttributedString.Key: Any] = [
+        .font: font,
+        .strokeColor: AnnotateTextLayout.outlineColor(for: properties.strokeColor),
+        .strokeWidth: outlineWidthPercent,
+        .paragraphStyle: paragraphStyle,
+      ]
+      context.setLineJoin(.round)
+      context.setLineCap(.round)
+      text.draw(in: textRect, withAttributes: outlineAttributes)
+    }
+    text.draw(in: textRect, withAttributes: fillAttributes)
     context.restoreGState()
   }
 
@@ -755,20 +795,47 @@ nonisolated struct AnnotationRenderer {
     context.restoreGState()
   }
 
-  private func drawEmbeddedImage(assetId: UUID, annotationId: UUID, in bounds: CGRect) {
+  private func drawEmbeddedImage(
+    assetId: UUID,
+    annotationId: UUID,
+    in bounds: CGRect,
+    cropRect: CGRect? = nil
+  ) {
     let isInteractive = interactiveEmbeddedImageAnnotationId == annotationId
     let interpolationQuality: CGInterpolationQuality = isInteractive ? .low : .high
+    let normalizedCrop = EmbeddedImageCropMath.normalizedOrNil(cropRect)
 
     if let cgImage = embeddedCGImageProvider?(assetId) {
+      let resolvedImage: CGImage
+      if let crop = normalizedCrop {
+        let pixelRect = EmbeddedImageCropMath.pixelCropRect(
+          normalized: crop,
+          imageWidth: cgImage.width,
+          imageHeight: cgImage.height
+        )
+        resolvedImage = cgImage.cropping(to: pixelRect) ?? cgImage
+      } else {
+        resolvedImage = cgImage
+      }
       context.saveGState()
       context.interpolationQuality = interpolationQuality
-      context.draw(cgImage, in: bounds)
+      context.draw(resolvedImage, in: bounds)
       context.restoreGState()
       return
     }
 
     guard let image = embeddedImageProvider?(assetId) else { return }
-    let sourceRect = CGRect(origin: .zero, size: image.size)
+    let sourceRect: CGRect
+    if let crop = normalizedCrop {
+      sourceRect = CGRect(
+        x: crop.minX * image.size.width,
+        y: (1 - crop.maxY) * image.size.height,
+        width: crop.width * image.size.width,
+        height: crop.height * image.size.height
+      )
+    } else {
+      sourceRect = CGRect(origin: .zero, size: image.size)
+    }
     context.saveGState()
     context.interpolationQuality = interpolationQuality
     image.draw(

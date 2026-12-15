@@ -4,8 +4,8 @@
 //
 /**
  * [INPUT]: 依赖 AppKit、SwiftUI、Combine、CoreGraphics、AnnotateState、OCRService、QRCodeService、TranslationCardManager 与 WindowSelectionQueryService。
- * [OUTPUT]: 提供 InlineAreaAnnotateDisplay 与 InlineAreaAnnotateSession（选区内即时标注会话、同步首帧窗口吸附、OCR 提取与截图翻译收尾编排）。
- * [POS]: 截图后选区内直接标注的会话编排层，结束或取消时负责释放后台推理与隐私扫描任务。
+ * [OUTPUT]: 提供 InlineAreaAnnotateDisplay、InlineAreaCrop 与 InlineAreaAnnotateSession（选区内即时标注会话、同步首帧窗口吸附、OCR 提取、截图翻译与录屏/编辑器接力入口）。
+ * [POS]: 截图后选区内直接标注的会话编排层，结束或取消时负责释放后台推理与隐私扫描任务；录屏与桌面美化编辑器接力见 InlineAreaAnnotateSession+Handoffs.swift。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -61,7 +61,7 @@ private final class InlineAreaMagnifierHostViewBox {
 
 @MainActor
 final class InlineAreaAnnotateSession: ObservableObject {
-  private struct InlineAreaCrop {
+  struct InlineAreaCrop {
     let image: NSImage
     let localRect: CGRect
   }
@@ -96,13 +96,14 @@ final class InlineAreaAnnotateSession: ObservableObject {
   private let primaryDisplayID: CGDirectDisplayID
   private let screenFramesByDisplayID: [CGDirectDisplayID: CGRect]
   private let frozenSession: FrozenAreaCaptureSession
-  private let saveDirectory: URL
-  private let outputFormat: ImageFormat
+  let saveDirectory: URL
+  let outputFormat: ImageFormat
   private let defaults: UserDefaults
-  private let context: CaptureContext
+  let context: CaptureContext
   private let onComplete: (CaptureResult) -> Void
   private let onStartScrollingCapture: ((CGRect) -> Void)?
-  private let windows = NSHashTable<NSWindow>.weakObjects()
+  let onStartRecording: ((CGRect, RecordingOutputMode, Bool) -> Void)?
+  let windows = NSHashTable<NSWindow>.weakObjects()
   private var localKeyMonitor: Any?
   private var globalKeyMonitor: Any?
   private var selectionLocalMonitor: Any?
@@ -130,7 +131,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
   /// different, lower-level mechanism unaffected by that quirk. Session activates the app via
   /// `NSApp.activate` at start, so — unlike live-passthrough capture — this doesn't need
   /// `BackgroundCursorControl`'s background-cursor-control workaround.
-  private var cursorHider = LivePassthroughCursorHider()
+  var cursorHider = LivePassthroughCursorHider()
   /// Polls the real pointer during `.selecting` so the drawn crosshair, magnifier, coordinate
   /// bubble and window hover keep tracking even when AppKit stops delivering hover/mouse-moved
   /// events to the overlay panels. On macOS 27 `onContinuousHover` was observed to report only
@@ -154,6 +155,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
     prefetchedContentTask: ShareableContentPrefetchTask? = nil,
     excludeOwnApplication: Bool = false,
     onStartScrollingCapture: ((CGRect) -> Void)? = nil,
+    onStartRecording: ((CGRect, RecordingOutputMode, Bool) -> Void)? = nil,
     onComplete: @escaping (CaptureResult) -> Void
   ) {
     self.primaryDisplayID = primaryDisplayID
@@ -168,6 +170,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
     self.defaults = defaults
     self.context = context
     self.onStartScrollingCapture = onStartScrollingCapture
+    self.onStartRecording = onStartRecording
     self.onComplete = onComplete
     let autoDetectWindow = defaults.object(forKey: PreferencesKeys.screenshotAutoDetectWindowUnderCursor) as? Bool ?? true
     self.selectingShortcutTips = CaptureShortcutTipsStore.nextTips(
@@ -1086,7 +1089,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
     }
   }
 
-  private func cropImage(for localRect: CGRect) -> InlineAreaCrop? {
+  func cropImage(for localRect: CGRect) -> InlineAreaCrop? {
     do {
       let screenRect = screenRect(for: localRect)
       let displayIDs = Self.displayIDsIntersecting(
@@ -1126,7 +1129,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
     }
   }
 
-  private func screenRect(for localRect: CGRect) -> CGRect {
+  func screenRect(for localRect: CGRect) -> CGRect {
     Self.screenRect(for: localRect, in: desktopFrame)
   }
 
@@ -1140,7 +1143,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
   }
 
   /// A provider (process, network) or a translation must not outlive the capture.
-  private func stopIntelligence() {
+  func stopIntelligence() {
     state.agent.stop()
     state.cancelAutoTranslate()
     state.cancelChatRedactionScan()
@@ -1293,7 +1296,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
     localDesktopPoint(for: NSEvent.mouseLocation)
   }
 
-  private func teardownSession(closeWindow: Bool) {
+  func teardownSession(closeWindow: Bool) {
     didComplete = true
     isMoveModifierActive = false
     selectionPointerLocation = nil
@@ -1317,13 +1320,13 @@ final class InlineAreaAnnotateSession: ObservableObject {
     }
   }
 
-  private func complete(_ result: CaptureResult, closeWindow: Bool = true) {
+  func complete(_ result: CaptureResult, closeWindow: Bool = true) {
     guard !didComplete else { return }
     teardownSession(closeWindow: closeWindow)
     onComplete(result)
   }
 
-  private static func imageScale(_ image: NSImage) -> CGFloat {
+  static func imageScale(_ image: NSImage) -> CGFloat {
     guard let rep = image.representations.first as? NSBitmapImageRep,
           image.size.width > 0,
           image.size.height > 0 else { return 1 }

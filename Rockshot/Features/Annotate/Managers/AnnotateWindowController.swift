@@ -4,7 +4,7 @@
 //
 /**
  * [INPUT]: 依赖 AppKit、Combine、SwiftUI、AnnotateState、AnnotateWindow 与 AnnotateExporter。
- * [OUTPUT]: 提供 AnnotateWindowController、AnnotateDragCompletionAction、AnnotateDragRestorePresentation 与 AnnotateSaveClosePolicy。
+ * [OUTPUT]: 提供 AnnotateWindowController、AnnotateDragCompletionAction、AnnotateDragRestorePresentation 与 AnnotateSaveClosePolicy（含按图幅自适应轻量窗口尺寸与展开美化侧栏入口）。
  * [POS]: 标注编辑器主窗口生命周期管理层，负责开窗布局、快捷键派发、无修改零重渲染关窗策略、保存导出与关窗时异步任务清理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -106,12 +106,66 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
   private func applyStartupToolPreference() {
     state.selectedTool = AnnotateToolPreference.initialTool()
     // Only opens: a restored combine session has already surfaced the sidebar.
-    if UserDefaults.standard.object(forKey: PreferencesKeys.annotateShowsSidebarOnOpen) as? Bool ?? true {
+    if UserDefaults.standard.object(forKey: PreferencesKeys.annotateShowsSidebarOnOpen) as? Bool ?? false {
       state.showSidebar = true
     }
     state.onToolActivated = { tool in
       AnnotateToolPreference.remember(tool)
     }
+  }
+
+  nonisolated static func preferredWindowSize(
+    for imageSize: CGSize,
+    visibleScreenSize: CGSize,
+    showsSidebar: Bool
+  ) -> NSSize {
+    let maxWidth = max(640, min(1240, floor(visibleScreenSize.width * 0.86)))
+    let maxHeight = max(420, min(820, floor(visibleScreenSize.height * 0.86)))
+    let sidebarWidth: CGFloat = showsSidebar ? 280 : 0
+    let rawWidth = ceil(max(imageSize.width, 320)) + 96 + sidebarWidth
+    let rawHeight = ceil(max(imageSize.height, 200)) + 136
+    let width = min(max(rawWidth, 640), maxWidth)
+    let height = min(max(rawHeight, 420), maxHeight)
+    return NSSize(width: width, height: height)
+  }
+
+  private static func makeInitialWindow(for state: AnnotateState) -> AnnotateWindow {
+    let initialShowsSidebar = UserDefaults.standard.object(forKey: PreferencesKeys.annotateShowsSidebarOnOpen) as? Bool ?? false
+    let screenFrame = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+      ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+    let initialSize = preferredWindowSize(
+      for: state.sourceImage?.size ?? CGSize(width: 640, height: 400),
+      visibleScreenSize: screenFrame.size,
+      showsSidebar: initialShowsSidebar || state.showSidebar
+    )
+    let origin = NSPoint(
+      x: screenFrame.minX + (screenFrame.width - initialSize.width) / 2,
+      y: screenFrame.minY + (screenFrame.height - initialSize.height) / 2
+    )
+    return AnnotateWindow(contentRect: NSRect(origin: origin, size: initialSize))
+  }
+
+  func resizeWindowToFitCurrentImage() {
+    guard let window else { return }
+    let screenFrame = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+      ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+    let imageSize = state.sourceImage?.size ?? CGSize(width: 640, height: 400)
+    let targetSize = Self.preferredWindowSize(
+      for: imageSize,
+      visibleScreenSize: screenFrame.size,
+      showsSidebar: state.showSidebar
+    )
+    let origin = NSPoint(
+      x: screenFrame.minX + (screenFrame.width - targetSize.width) / 2,
+      y: screenFrame.minY + (screenFrame.height - targetSize.height) / 2
+    )
+    window.setFrame(NSRect(origin: origin, size: targetSize), display: true)
+  }
+
+  func revealBackdropStudio() {
+    state.showSidebar = true
+    state.applyDefaultBackdropIfNeeded()
+    resizeWindowToFitCurrentImage()
   }
 
   init(item: QuickAccessItem, sessionData: AnnotationSessionData? = nil) {
@@ -170,26 +224,14 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
       }
     }
 
-    // Fixed window size for consistent experience
-    let windowWidth: CGFloat = 1200
-    let windowHeight: CGFloat = 768
-
-    let screenFrame = NSScreen.main?.frame ?? NSScreen.screens.first?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-
-    let origin = NSPoint(
-      x: (screenFrame.width - windowWidth) / 2,
-      y: (screenFrame.height - windowHeight) / 2
-    )
-
-    let window = AnnotateWindow(
-      contentRect: NSRect(origin: origin, size: NSSize(width: windowWidth, height: windowHeight))
-    )
+    let window = Self.makeInitialWindow(for: self.state)
 
     super.init(window: window)
 
     window.delegate = self
     window.interactionState = state
     applyStartupToolPreference()
+    resizeWindowToFitCurrentImage()
     setupContent()
     setupKeyboardShortcutObservers()
     setupSourceURLObservation()
@@ -292,25 +334,14 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
       }
     }
 
-    let windowWidth: CGFloat = 1200
-    let windowHeight: CGFloat = 768
-
-    let screenFrame = NSScreen.main?.frame ?? NSScreen.screens.first?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-
-    let origin = NSPoint(
-      x: (screenFrame.width - windowWidth) / 2,
-      y: (screenFrame.height - windowHeight) / 2
-    )
-
-    let window = AnnotateWindow(
-      contentRect: NSRect(origin: origin, size: NSSize(width: windowWidth, height: windowHeight))
-    )
+    let window = Self.makeInitialWindow(for: self.state)
 
     super.init(window: window)
 
     window.delegate = self
     window.interactionState = state
     applyStartupToolPreference()
+    resizeWindowToFitCurrentImage()
     setupContent()
     setupKeyboardShortcutObservers()
     setupSourceURLObservation()
@@ -391,15 +422,8 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
       self.state.bindCaptureImage(image, url: url, applyDefaultPreset: true)
     }
 
-    if let window {
-      let screenFrame = NSScreen.main?.frame ?? NSScreen.screens.first?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-      let origin = NSPoint(
-        x: screenFrame.minX + (screenFrame.width - window.frame.width) / 2,
-        y: screenFrame.minY + (screenFrame.height - window.frame.height) / 2
-      )
-      window.setFrameOrigin(origin)
-    }
     applyStartupToolPreference()
+    resizeWindowToFitCurrentImage()
   }
 
   @available(*, unavailable)

@@ -286,11 +286,7 @@ extension AnnotateSidebarView {
         value: Binding(
           get: { state.padding },
           set: { newValue in
-            state.padding = newValue
-            // 边距从 0 拉开时，没有背景的截图先垫一层白底，避免露出透明格。
-            if newValue > 0, state.backgroundStyle == .none {
-              state.backgroundStyle = .solidColor(.white)
-            }
+            state.activateBackdropFromPaddingSlider(newValue)
           }
         ),
         range: 0 ... 300,
@@ -356,10 +352,7 @@ extension AnnotateSidebarView {
         value: Binding(
           get: { state.inset },
           set: { newValue in
-            state.inset = newValue
-            if newValue > 0, state.backgroundStyle == .none {
-              state.selectBackground(.solidColor(.white))
-            }
+            state.activateBackdropFromInsetSliderIfNeeded(newValue)
           }
         ),
         range: 0 ... 200,
@@ -369,7 +362,12 @@ extension AnnotateSidebarView {
       )
 
       if snapshot.inset > 0 {
-        let dotColor = (snapshot.insetColor ?? state.canvasFillColor ?? RGBAColor(hex: 0xFFFFFF)).color
+        let dotColor = (
+          snapshot.insetColor
+            ?? state.canvasFillColor
+            ?? AnnotateBeautifyStyle.rememberedInsetColor()
+            ?? AnnotateBeautifyStyle.defaultNeutralInsetRGBA
+        ).color
         Button {
           isInsetColorPopoverPresented = true
         } label: {

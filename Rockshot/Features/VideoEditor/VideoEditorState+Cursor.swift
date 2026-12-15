@@ -64,7 +64,7 @@ extension VideoEditorState {
     sequenceMap: TimelineSequenceMap,
     playbackPlacements: [TimelineSequence.Placement]
   ) -> [TimeInterval] {
-    guard !isGIF, hasEditableCursor, cursorSettings.clickSound,
+    guard !isGIF, exportSettings.outputFormat != .gif, hasEditableCursor, cursorSettings.clickSound,
           let clicks = recordingMetadata?.cursorCapture?.clicks
     else { return [] }
     return VideoEditorClickSound.outputTimes(

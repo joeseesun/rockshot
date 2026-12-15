@@ -571,6 +571,9 @@ private struct DragFallbackSignature: Equatable {
       String(quantize(properties.opacity)),
       String(quantize(properties.rotationDegrees)),
       properties.watermarkStyle.rawValue,
+      properties.isBold ? "B" : "R",
+      properties.hasTextOutline ? "O" : "N",
+      properties.imageCropRect.map(rectSignature) ?? "nil",
       properties.counterArrowTarget.map(pointSignature) ?? "nil"
     ].joined(separator: "|")
   }

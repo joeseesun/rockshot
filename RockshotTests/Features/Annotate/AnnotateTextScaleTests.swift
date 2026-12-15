@@ -340,4 +340,43 @@ final class AnnotateTextScaleTests: XCTestCase {
     canvas.handleOutsideCanvasClick()
     XCTAssertTrue(state.selectedAnnotationIds.isEmpty)
   }
+
+  func testWidthResizeChangesWrappingWidthAndPreservesFontSize() {
+    let item = makeText("Long wrapping annotation sample line", fontSize: 22)
+    let oldFontSize = item.properties.fontSize
+    let widened = item.applyingTextWidthResize(to: CGRect(
+      x: item.bounds.minX,
+      y: item.bounds.minY,
+      width: item.bounds.width * 1.8,
+      height: item.bounds.height
+    ))
+    XCTAssertEqual(widened.properties.fontSize, oldFontSize, accuracy: 0.01)
+    XCTAssertGreaterThan(widened.bounds.width, item.bounds.width * 1.6)
+  }
+
+  func testBoldAndOutlinePersistThroughPropertiesRoundTripAndAutoEnableOverBlur() throws {
+    let (state, _) = try makeIsolatedState()
+    state.sourceImage = NSImage(size: CGSize(width: 800, height: 600))
+    let blurItem = AnnotationItem(
+      type: .blur(.pixelated),
+      bounds: CGRect(x: 50, y: 50, width: 300, height: 200),
+      properties: AnnotationProperties()
+    )
+    let textItem = makeText("Over blur")
+    state.annotations = [blurItem, textItem]
+
+    let textProps = AnnotationProperties(isBold: true, hasTextOutline: true)
+    let persisted = PersistedAnnotationProperties(properties: textProps)
+    let decoded = try JSONDecoder().decode(PersistedAnnotationProperties.self, from: JSONEncoder().encode(persisted))
+    XCTAssertTrue(decoded.annotationProperties.isBold)
+    XCTAssertTrue(decoded.annotationProperties.hasTextOutline)
+
+    state.selectedTool = .text
+    state.quickTextBoldBinding.wrappedValue = true
+    XCTAssertTrue(state.annotationCreationProperties(for: .text).isBold)
+
+    state.toggleTextBold(id: textItem.id)
+    let toggled = try XCTUnwrap(state.annotations.first(where: { $0.id == textItem.id }))
+    XCTAssertTrue(toggled.properties.isBold)
+  }
 }

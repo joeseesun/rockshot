@@ -377,6 +377,8 @@ nonisolated enum ArrowStyle: String, CaseIterable, Identifiable, Equatable {
   case straight
   case curvedRight
   case curvedLeft
+  case elbow
+  case polyline
 
   var id: String {
     rawValue
@@ -384,7 +386,7 @@ nonisolated enum ArrowStyle: String, CaseIterable, Identifiable, Equatable {
 
   var supportsBendDirection: Bool {
     switch self {
-    case .straight: false
+    case .straight, .elbow, .polyline: false
     case .curvedRight, .curvedLeft: true
     }
   }
@@ -394,6 +396,8 @@ nonisolated enum ArrowStyle: String, CaseIterable, Identifiable, Equatable {
     case .straight: L10n.AnnotateUI.straight
     case .curvedRight: L10n.AnnotateUI.curvedRight
     case .curvedLeft: L10n.AnnotateUI.curvedLeft
+    case .elbow: "90° 折线"
+    case .polyline: "自由折线"
     }
   }
 
@@ -402,6 +406,8 @@ nonisolated enum ArrowStyle: String, CaseIterable, Identifiable, Equatable {
     case .straight: "arrow.up.right"
     case .curvedRight: "arrowshape.turn.up.right"
     case .curvedLeft: "arrowshape.turn.up.left"
+    case .elbow: "arrow.turn.down.right"
+    case .polyline: "point.topleft.down.to.point.bottomright.curvepath"
     }
   }
 
@@ -410,6 +416,8 @@ nonisolated enum ArrowStyle: String, CaseIterable, Identifiable, Equatable {
     case .straight: L10n.AnnotateUI.straightArrowHelp
     case .curvedRight: L10n.AnnotateUI.curvedRightArrowHelp
     case .curvedLeft: L10n.AnnotateUI.curvedLeftArrowHelp
+    case .elbow: "90° 正交直角折线箭头（可拖动中段调整弯折位置）"
+    case .polyline: "点击依次添加拐点，双击或回车结束（按住 Shift 吸附 45°/90°）"
     }
   }
 
@@ -418,7 +426,9 @@ nonisolated enum ArrowStyle: String, CaseIterable, Identifiable, Equatable {
     case "straight": self = .straight
     case "curvedRight": self = .curvedRight
     case "curvedLeft": self = .curvedLeft
-    case "curve", "elbow": self = .curvedRight // Legacy compatibility mapping
+    case "elbow": self = .elbow
+    case "polyline": self = .polyline
+    case "curve": self = .curvedRight // Legacy compatibility mapping
     default: return nil
     }
   }
@@ -491,6 +501,10 @@ nonisolated enum ArrowType: String, Codable, CaseIterable, Identifiable {
       case .classic: return "arrow.turn.up.left"
       case .tapered: return "arrowshape.turn.up.left"
       }
+    case .elbow:
+      return "arrow.turn.down.right"
+    case .polyline:
+      return "point.topleft.down.to.point.bottomright.curvepath"
     }
   }
 }
@@ -563,6 +577,10 @@ nonisolated struct ArrowGeometry: Equatable {
   var end: CGPoint
   var style: ArrowStyle
   var controlPoint: CGPoint?
+  /// Intermediate vertices (excluding `start` and `end`) for `.polyline` arrows.
+  var waypoints: [CGPoint]
+  /// Corner rounding radius in image coordinates for `.elbow` and `.polyline`.
+  var cornerRadius: CGFloat
   var arrowType: ArrowType
   var startHead: ArrowEndpointStyle
   var endHead: ArrowEndpointStyle
@@ -634,9 +652,14 @@ nonisolated struct ArrowGeometry: Equatable {
   }
 
   func taperedMetrics(strokeWidth: CGFloat) -> TaperedArrowMetrics {
-    let dx = end.x - start.x
-    let dy = end.y - start.y
-    return Self.taperedMetrics(strokeWidth: strokeWidth, chordLength: hypot(dx, dy))
+    let pathLength: CGFloat
+    switch style {
+    case .elbow, .polyline:
+      pathLength = AnnotateArrowRouting.totalLength(of: resolvedPolylinePoints())
+    case .straight, .curvedRight, .curvedLeft:
+      pathLength = hypot(end.x - start.x, end.y - start.y)
+    }
+    return Self.taperedMetrics(strokeWidth: strokeWidth, chordLength: pathLength)
   }
 
   init(
@@ -645,6 +668,8 @@ nonisolated struct ArrowGeometry: Equatable {
     style: ArrowStyle,
     bendDirection: ArrowBendDirection = .primary,
     controlPoint: CGPoint? = nil,
+    waypoints: [CGPoint] = [],
+    cornerRadius: CGFloat = 8,
     arrowType: ArrowType = .tapered,
     startHead: ArrowEndpointStyle = .none,
     endHead: ArrowEndpointStyle = .arrow,
@@ -653,6 +678,8 @@ nonisolated struct ArrowGeometry: Equatable {
     self.start = start
     self.end = end
     self.style = style
+    self.waypoints = waypoints
+    self.cornerRadius = max(0, cornerRadius)
     self.arrowType = arrowType
     self.startHead = startHead
     self.endHead = endHead
@@ -683,12 +710,24 @@ nonisolated struct ArrowGeometry: Equatable {
 
   var bendDirection: ArrowBendDirection {
     switch style {
-    case .straight:
+    case .straight, .elbow, .polyline:
       return .primary
     case .curvedRight:
       return .alternate
     case .curvedLeft:
       return .primary
+    }
+  }
+
+  /// Ordered vertices from `start` through any corners to `end`.
+  func resolvedPolylinePoints() -> [CGPoint] {
+    switch style {
+    case .elbow:
+      return AnnotateArrowRouting.elbowPoints(start: start, end: end, controlPoint: controlPoint)
+    case .polyline:
+      return [start] + waypoints + [end]
+    case .straight, .curvedRight, .curvedLeft:
+      return [start, end]
     }
   }
 
@@ -699,22 +738,27 @@ nonisolated struct ArrowGeometry: Equatable {
   }
 
   func path() -> CGPath {
-    let path = CGMutablePath()
-    path.move(to: start)
-
     switch style {
+    case .elbow, .polyline:
+      return AnnotateArrowRouting.roundedPolylinePath(
+        points: resolvedPolylinePoints(),
+        cornerRadius: cornerRadius
+      )
     case .straight:
+      let path = CGMutablePath()
+      path.move(to: start)
       path.addLine(to: end)
-
+      return path
     case .curvedRight, .curvedLeft:
+      let path = CGMutablePath()
+      path.move(to: start)
       if let control = resolvedControlPoint {
         path.addQuadCurve(to: end, control: control)
       } else {
         path.addLine(to: end)
       }
+      return path
     }
-
-    return path
   }
 
   /// Closed filled path for tapered arrow display type.
@@ -722,54 +766,72 @@ nonisolated struct ArrowGeometry: Equatable {
   func taperedArrowPath(strokeWidth: CGFloat) -> CGPath {
     let path = CGMutablePath()
 
-    let dx = end.x - start.x
-    let dy = end.y - start.y
-    let chordLength = hypot(dx, dy)
-    guard chordLength > 1 else { return path }
+    // Sample centerline points and unit tangents (supports straight, quadratic curves, elbow, and polyline).
+    var points: [CGPoint] = []
+    var tangents: [CGPoint] = []
+    let chordLength: CGFloat
+    let metrics: TaperedArrowMetrics
 
-    let metrics = Self.taperedMetrics(strokeWidth: strokeWidth, chordLength: chordLength)
+    if style == .elbow || style == .polyline {
+      let centerline = AnnotateArrowRouting.sampledCenterline(
+        points: resolvedPolylinePoints(),
+        cornerRadius: cornerRadius,
+        samplesPerSegment: 8
+      )
+      guard centerline.points.count >= 2 else { return path }
+      points = centerline.points
+      tangents = centerline.tangents
+      chordLength = AnnotateArrowRouting.totalLength(of: points)
+      guard chordLength > 1 else { return path }
+      metrics = Self.taperedMetrics(strokeWidth: strokeWidth, chordLength: chordLength)
+    } else {
+      let dx = end.x - start.x
+      let dy = end.y - start.y
+      chordLength = hypot(dx, dy)
+      guard chordLength > 1 else { return path }
+      metrics = Self.taperedMetrics(strokeWidth: strokeWidth, chordLength: chordLength)
+
+      let steps = 48
+      points.reserveCapacity(steps + 1)
+      tangents.reserveCapacity(steps + 1)
+
+      for i in 0...steps {
+        let t = CGFloat(i) / CGFloat(steps)
+        let p: CGPoint
+        let tangent: CGPoint
+
+        if style != .straight, let control = resolvedControlPoint {
+          let oneMinusT = 1.0 - t
+          p = CGPoint(
+            x: oneMinusT * oneMinusT * start.x + 2 * oneMinusT * t * control.x + t * t * end.x,
+            y: oneMinusT * oneMinusT * start.y + 2 * oneMinusT * t * control.y + t * t * end.y
+          )
+          let tx = 2 * oneMinusT * (control.x - start.x) + 2 * t * (end.x - control.x)
+          let ty = 2 * oneMinusT * (control.y - start.y) + 2 * t * (end.y - control.y)
+          tangent = CGPoint(x: tx, y: ty)
+        } else {
+          p = CGPoint(x: start.x + t * dx, y: start.y + t * dy)
+          tangent = CGPoint(x: dx, y: dy)
+        }
+
+        points.append(p)
+
+        let len = hypot(tangent.x, tangent.y)
+        if len > 0.0001 {
+          tangents.append(CGPoint(x: tangent.x / len, y: tangent.y / len))
+        } else if let lastTangent = tangents.last {
+          tangents.append(lastTangent)
+        } else {
+          tangents.append(CGPoint(x: dx / max(chordLength, 1), y: dy / max(chordLength, 1)))
+        }
+      }
+    }
+
+    let steps = points.count - 1
     let wStart = metrics.shaftBaseWidth
     let wEnd = metrics.shaftNeckWidth
     let wHead = metrics.headWidth
     let resolvedHeadLength = metrics.headLength
-
-    // Sample centerline points and unit tangents (supports straight + quadratic curves).
-    let steps = 48
-    var points: [CGPoint] = []
-    var tangents: [CGPoint] = []
-    points.reserveCapacity(steps + 1)
-    tangents.reserveCapacity(steps + 1)
-
-    for i in 0...steps {
-      let t = CGFloat(i) / CGFloat(steps)
-      let p: CGPoint
-      let tangent: CGPoint
-
-      if style != .straight, let control = resolvedControlPoint {
-        let oneMinusT = 1.0 - t
-        p = CGPoint(
-          x: oneMinusT * oneMinusT * start.x + 2 * oneMinusT * t * control.x + t * t * end.x,
-          y: oneMinusT * oneMinusT * start.y + 2 * oneMinusT * t * control.y + t * t * end.y
-        )
-        let tx = 2 * oneMinusT * (control.x - start.x) + 2 * t * (end.x - control.x)
-        let ty = 2 * oneMinusT * (control.y - start.y) + 2 * t * (end.y - control.y)
-        tangent = CGPoint(x: tx, y: ty)
-      } else {
-        p = CGPoint(x: start.x + t * dx, y: start.y + t * dy)
-        tangent = CGPoint(x: dx, y: dy)
-      }
-
-      points.append(p)
-
-      let len = hypot(tangent.x, tangent.y)
-      if len > 0.0001 {
-        tangents.append(CGPoint(x: tangent.x / len, y: tangent.y / len))
-      } else if let lastTangent = tangents.last {
-        tangents.append(lastTangent)
-      } else {
-        tangents.append(CGPoint(x: dx / max(chordLength, 1), y: dy / max(chordLength, 1)))
-      }
-    }
 
     // Neck = point on the centerline one headLength back from the tip.
     var neckIndex = steps
@@ -853,6 +915,13 @@ nonisolated struct ArrowGeometry: Equatable {
     case .straight:
       return deduplicated([start, end])
 
+    case .elbow, .polyline:
+      return deduplicated(AnnotateArrowRouting.sampledCenterline(
+        points: resolvedPolylinePoints(),
+        cornerRadius: cornerRadius,
+        samplesPerSegment: max(4, curveSegments / 2)
+      ).points)
+
     case .curvedRight, .curvedLeft:
       guard let control = resolvedControlPoint else {
         return deduplicated([start, end])
@@ -880,6 +949,9 @@ nonisolated struct ArrowGeometry: Equatable {
     case .straight:
       return atan2(end.y - start.y, end.x - start.x)
 
+    case .elbow, .polyline:
+      return AnnotateArrowRouting.tangentAngleAtEnd(points: resolvedPolylinePoints())
+
     case .curvedRight, .curvedLeft:
       if let control = resolvedControlPoint, control != end {
         return atan2(end.y - control.y, end.x - control.x)
@@ -893,6 +965,9 @@ nonisolated struct ArrowGeometry: Equatable {
     switch style {
     case .straight:
       return atan2(start.y - end.y, start.x - end.x)
+
+    case .elbow, .polyline:
+      return AnnotateArrowRouting.tangentAngleAtStart(points: resolvedPolylinePoints())
 
     case .curvedRight, .curvedLeft:
       if let control = resolvedControlPoint, control != start {
@@ -935,7 +1010,9 @@ nonisolated struct ArrowGeometry: Equatable {
       start: CGPoint(x: start.x + dx, y: start.y + dy),
       end: CGPoint(x: end.x + dx, y: end.y + dy),
       style: style,
-      controlPoint: resolvedControlPoint.map { CGPoint(x: $0.x + dx, y: $0.y + dy) },
+      controlPoint: controlPoint.map { CGPoint(x: $0.x + dx, y: $0.y + dy) },
+      waypoints: waypoints.map { CGPoint(x: $0.x + dx, y: $0.y + dy) },
+      cornerRadius: cornerRadius,
       arrowType: arrowType,
       startHead: startHead,
       endHead: endHead,
@@ -948,7 +1025,9 @@ nonisolated struct ArrowGeometry: Equatable {
       start: Self.remap(point: start, from: oldBounds, to: newBounds),
       end: Self.remap(point: end, from: oldBounds, to: newBounds),
       style: style,
-      controlPoint: resolvedControlPoint.map { Self.remap(point: $0, from: oldBounds, to: newBounds) },
+      controlPoint: controlPoint.map { Self.remap(point: $0, from: oldBounds, to: newBounds) },
+      waypoints: waypoints.map { Self.remap(point: $0, from: oldBounds, to: newBounds) },
+      cornerRadius: cornerRadius,
       arrowType: arrowType,
       startHead: startHead,
       endHead: endHead,
@@ -958,14 +1037,13 @@ nonisolated struct ArrowGeometry: Equatable {
 
   /// Returns a copy with updated endpoints while preserving the control point's
   /// normalized position relative to the endpoint chord.
-  ///
-  /// The longitudinal progress and signed normal offset are both normalized by
-  /// the old chord length, then reconstructed using the new chord. This keeps a
-  /// manually adjusted curve's shape stable when either endpoint is moved.
   func withEndpoints(start newStart: CGPoint, end newEnd: CGPoint) -> ArrowGeometry {
     let newControlPoint: CGPoint?
-    if style == .straight {
+    if style == .straight || style == .polyline {
       newControlPoint = nil
+    } else if style == .elbow {
+      // Preserve explicit user elbow offset if set; otherwise let elbow route recompute midpoint.
+      newControlPoint = controlPoint
     } else if let currentControlPoint = resolvedControlPoint {
       newControlPoint = Self.controlPointPreservingRelativeShape(
         currentControlPoint,
@@ -983,6 +1061,27 @@ nonisolated struct ArrowGeometry: Equatable {
       end: newEnd,
       style: style,
       controlPoint: newControlPoint,
+      waypoints: waypoints,
+      cornerRadius: cornerRadius,
+      arrowType: arrowType,
+      startHead: startHead,
+      endHead: endHead,
+      hasOutline: hasOutline
+    )
+  }
+
+  /// Updates an intermediate waypoint (for `.polyline` arrows).
+  func withWaypoint(at index: Int, movedTo newPoint: CGPoint) -> ArrowGeometry {
+    guard waypoints.indices.contains(index) else { return self }
+    var nextWaypoints = waypoints
+    nextWaypoints[index] = newPoint
+    return ArrowGeometry(
+      start: start,
+      end: end,
+      style: style,
+      controlPoint: controlPoint,
+      waypoints: nextWaypoints,
+      cornerRadius: cornerRadius,
       arrowType: arrowType,
       startHead: startHead,
       endHead: endHead,
@@ -992,10 +1091,23 @@ nonisolated struct ArrowGeometry: Equatable {
 
   /// Returns a copy with a directly manipulated control point. Crossing the
   /// endpoint chord synchronizes the curved style with the actual bend side.
-  /// A control point on the chord has no meaningful side, so the current style
-  /// is retained until the point moves clearly to one side.
+  /// For `.elbow` arrows, stores the middle-leg shift directly without altering style.
   func withControlPoint(_ newControlPoint: CGPoint) -> ArrowGeometry {
-    guard style != .straight else { return self }
+    guard style != .straight, style != .polyline else { return self }
+    if style == .elbow {
+      return ArrowGeometry(
+        start: start,
+        end: end,
+        style: .elbow,
+        controlPoint: newControlPoint,
+        waypoints: waypoints,
+        cornerRadius: cornerRadius,
+        arrowType: arrowType,
+        startHead: startHead,
+        endHead: endHead,
+        hasOutline: hasOutline
+      )
+    }
 
     let updatedStyle: ArrowStyle
     let chordLength = hypot(end.x - start.x, end.y - start.y)
@@ -1023,6 +1135,8 @@ nonisolated struct ArrowGeometry: Equatable {
       end: end,
       style: updatedStyle,
       controlPoint: newControlPoint,
+      waypoints: waypoints,
+      cornerRadius: cornerRadius,
       arrowType: arrowType,
       startHead: startHead,
       endHead: endHead,
@@ -1036,13 +1150,28 @@ nonisolated struct ArrowGeometry: Equatable {
     }
     
     let newControlPoint: CGPoint?
-    if newStyle == .straight {
+    var newWaypoints = waypoints
+    switch newStyle {
+    case .straight:
       newControlPoint = nil
-    } else if style == .straight {
-      let resolvedDirection: ArrowBendDirection = (newStyle == .curvedLeft) ? .primary : .alternate
-      newControlPoint = Self.defaultCurveControlPoint(start: start, end: end, bendDirection: resolvedDirection)
-    } else {
-      newControlPoint = resolvedControlPoint.map { Self.mirroredControlPoint($0, start: start, end: end) }
+      newWaypoints = []
+    case .elbow:
+      newControlPoint = AnnotateArrowRouting.elbowControlHandlePoint(start: start, end: end, controlPoint: nil)
+      newWaypoints = []
+    case .polyline:
+      newControlPoint = nil
+      if newWaypoints.isEmpty {
+        let mid = CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)
+        newWaypoints = [mid]
+      }
+    case .curvedRight, .curvedLeft:
+      newWaypoints = []
+      if style == .straight || style == .elbow || style == .polyline {
+        let resolvedDirection: ArrowBendDirection = (newStyle == .curvedLeft) ? .primary : .alternate
+        newControlPoint = Self.defaultCurveControlPoint(start: start, end: end, bendDirection: resolvedDirection)
+      } else {
+        newControlPoint = resolvedControlPoint.map { Self.mirroredControlPoint($0, start: start, end: end) }
+      }
     }
     
     let resolvedDirection: ArrowBendDirection = (newStyle == .curvedLeft) ? .primary : .alternate
@@ -1052,6 +1181,8 @@ nonisolated struct ArrowGeometry: Equatable {
       style: newStyle,
       bendDirection: resolvedDirection,
       controlPoint: newControlPoint,
+      waypoints: newWaypoints,
+      cornerRadius: cornerRadius,
       arrowType: arrowType,
       startHead: startHead,
       endHead: endHead,
@@ -1075,23 +1206,23 @@ nonisolated struct ArrowGeometry: Equatable {
     let newControlPoint = resolvedControlPoint
       .map { Self.mirroredControlPoint($0, start: start, end: end) }
       ?? Self.defaultCurveControlPoint(start: start, end: end, bendDirection: resolvedDirection)
-    return ArrowGeometry(start: start, end: end, style: newStyle, bendDirection: resolvedDirection, controlPoint: newControlPoint, arrowType: arrowType, startHead: startHead, endHead: endHead, hasOutline: hasOutline)
+    return ArrowGeometry(start: start, end: end, style: newStyle, bendDirection: resolvedDirection, controlPoint: newControlPoint, waypoints: waypoints, cornerRadius: cornerRadius, arrowType: arrowType, startHead: startHead, endHead: endHead, hasOutline: hasOutline)
   }
 
   func withArrowType(_ newType: ArrowType) -> ArrowGeometry {
-    ArrowGeometry(start: start, end: end, style: style, bendDirection: bendDirection, controlPoint: controlPoint, arrowType: newType, startHead: startHead, endHead: endHead, hasOutline: hasOutline)
+    ArrowGeometry(start: start, end: end, style: style, bendDirection: bendDirection, controlPoint: controlPoint, waypoints: waypoints, cornerRadius: cornerRadius, arrowType: newType, startHead: startHead, endHead: endHead, hasOutline: hasOutline)
   }
 
   func withStartHead(_ newHead: ArrowEndpointStyle) -> ArrowGeometry {
-    ArrowGeometry(start: start, end: end, style: style, bendDirection: bendDirection, controlPoint: controlPoint, arrowType: arrowType, startHead: newHead, endHead: endHead, hasOutline: hasOutline)
+    ArrowGeometry(start: start, end: end, style: style, bendDirection: bendDirection, controlPoint: controlPoint, waypoints: waypoints, cornerRadius: cornerRadius, arrowType: arrowType, startHead: newHead, endHead: endHead, hasOutline: hasOutline)
   }
 
   func withEndHead(_ newHead: ArrowEndpointStyle) -> ArrowGeometry {
-    ArrowGeometry(start: start, end: end, style: style, bendDirection: bendDirection, controlPoint: controlPoint, arrowType: arrowType, startHead: startHead, endHead: newHead, hasOutline: hasOutline)
+    ArrowGeometry(start: start, end: end, style: style, bendDirection: bendDirection, controlPoint: controlPoint, waypoints: waypoints, cornerRadius: cornerRadius, arrowType: arrowType, startHead: startHead, endHead: newHead, hasOutline: hasOutline)
   }
 
   func withOutline(_ hasOutline: Bool) -> ArrowGeometry {
-    ArrowGeometry(start: start, end: end, style: style, bendDirection: bendDirection, controlPoint: controlPoint, arrowType: arrowType, startHead: startHead, endHead: endHead, hasOutline: hasOutline)
+    ArrowGeometry(start: start, end: end, style: style, bendDirection: bendDirection, controlPoint: controlPoint, waypoints: waypoints, cornerRadius: cornerRadius, arrowType: arrowType, startHead: startHead, endHead: endHead, hasOutline: hasOutline)
   }
 
   private static func normalizedControlPoint(
@@ -1102,8 +1233,10 @@ nonisolated struct ArrowGeometry: Equatable {
     current: CGPoint?
   ) -> CGPoint? {
     switch style {
-    case .straight:
+    case .straight, .polyline:
       return nil
+    case .elbow:
+      return current ?? AnnotateArrowRouting.elbowControlHandlePoint(start: start, end: end, controlPoint: nil)
     case .curvedRight, .curvedLeft:
       return current ?? defaultCurveControlPoint(start: start, end: end, bendDirection: bendDirection)
     }
@@ -1121,7 +1254,7 @@ nonisolated struct ArrowGeometry: Equatable {
     }
 
     switch style {
-    case .straight:
+    case .straight, .elbow, .polyline:
       return .primary
 
     case .curvedRight, .curvedLeft:
@@ -1568,6 +1701,8 @@ nonisolated struct AnnotationProperties: Equatable {
   var cornerRadius: CGFloat
   var fontSize: CGFloat
   var fontName: String
+  var isBold: Bool
+  var hasTextOutline: Bool
   var opacity: CGFloat
   var rotationDegrees: CGFloat
   var watermarkStyle: WatermarkStyle
@@ -1575,6 +1710,8 @@ nonisolated struct AnnotationProperties: Equatable {
   var textPresentation: TextPresentation
   var calloutTailTarget: CGPoint?
   var counterArrowTarget: CGPoint?
+  /// Non-destructive crop rect in normalized top-left coordinates (0...1) for `.embeddedImage`.
+  var imageCropRect: CGRect?
 
   init(
     strokeColor: Color = .red,
@@ -1584,13 +1721,16 @@ nonisolated struct AnnotationProperties: Equatable {
     cornerRadius: CGFloat = 0,
     fontSize: CGFloat = 16,
     fontName: String = "SF Pro",
+    isBold: Bool = false,
+    hasTextOutline: Bool = false,
     opacity: CGFloat = 1,
     rotationDegrees: CGFloat = 0,
     watermarkStyle: WatermarkStyle = .single,
     spotlightOpacity: CGFloat = 0.5,
     textPresentation: TextPresentation = .plain,
     calloutTailTarget: CGPoint? = nil,
-    counterArrowTarget: CGPoint? = nil
+    counterArrowTarget: CGPoint? = nil,
+    imageCropRect: CGRect? = nil
   ) {
     self.strokeColor = strokeColor
     self.fillColor = fillColor
@@ -1599,6 +1739,8 @@ nonisolated struct AnnotationProperties: Equatable {
     self.cornerRadius = cornerRadius
     self.fontSize = fontSize
     self.fontName = fontName
+    self.isBold = isBold
+    self.hasTextOutline = hasTextOutline
     self.opacity = opacity
     self.rotationDegrees = rotationDegrees
     self.watermarkStyle = watermarkStyle
@@ -1606,6 +1748,7 @@ nonisolated struct AnnotationProperties: Equatable {
     self.textPresentation = textPresentation
     self.calloutTailTarget = calloutTailTarget
     self.counterArrowTarget = counterArrowTarget
+    self.imageCropRect = imageCropRect
   }
 
   static func clampedControlValue(_ value: CGFloat) -> CGFloat {
@@ -2204,7 +2347,7 @@ extension AnnotationItem {
     let targetWidth = oldContentWidth * scale + newInsets.width * 2 + 1
     let measured = AnnotateTextLayout.bounds(
       text: content,
-      font: AnnotateTextLayout.font(size: newFontSize, fontName: properties.fontName),
+      font: AnnotateTextLayout.resolvedFont(size: newFontSize, fontName: properties.fontName, isBold: properties.isBold).font,
       origin: .zero,
       constrainedWidth: targetWidth,
       presentation: presentation
@@ -2234,6 +2377,48 @@ extension AnnotationItem {
         )
       }
     }
+    if let transform = rotationTransform {
+      let anchored = AnnotationRotationGesture.anchoredBounds(forLocalResize: newBounds, originalTransform: transform)
+      copy = copy.translatedBy(dx: anchored.minX - newBounds.minX, dy: anchored.minY - newBounds.minY)
+    }
+    return copy
+  }
+
+  /// Resize text box width horizontally without changing font size (side-handle wrapping).
+  func applyingTextWidthResize(to proposedBounds: CGRect) -> AnnotationItem {
+    guard case .text(let content) = type else { return applyingResizeBounds(proposedBounds) }
+
+    let oldBounds = bounds.standardized
+    let proposed = proposedBounds.standardized
+    guard oldBounds.width > 0.5 else { return self }
+    guard abs(proposed.width - oldBounds.width) >= 0.5 else { return self }
+
+    let targetWidth = AnnotateTextLayout.clampedWidth(proposed.width)
+    let font = AnnotateTextLayout.resolvedFont(
+      size: properties.fontSize,
+      fontName: properties.fontName,
+      isBold: properties.isBold
+    ).font
+    let measured = AnnotateTextLayout.bounds(
+      text: content,
+      font: font,
+      origin: .zero,
+      constrainedWidth: targetWidth,
+      presentation: properties.textPresentation
+    )
+
+    let anchorsRight = abs(proposed.maxX - oldBounds.maxX) < abs(proposed.minX - oldBounds.minX)
+    let anchorX = anchorsRight ? oldBounds.maxX : oldBounds.minX
+    let anchorY = oldBounds.maxY
+    let newBounds = CGRect(
+      x: anchorsRight ? anchorX - measured.width : anchorX,
+      y: anchorY - measured.height,
+      width: measured.width,
+      height: measured.height
+    )
+
+    var copy = self
+    copy.bounds = newBounds
     if let transform = rotationTransform {
       let anchored = AnnotationRotationGesture.anchoredBounds(forLocalResize: newBounds, originalTransform: transform)
       copy = copy.translatedBy(dx: anchored.minX - newBounds.minX, dy: anchored.minY - newBounds.minY)

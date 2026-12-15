@@ -455,7 +455,7 @@ final class AnnotateCoreTests: XCTestCase {
 
     XCTAssertEqual(insertedCount, 2)
     XCTAssertEqual(state.annotations.count, 2)
-    XCTAssertEqual(state.selectedAnnotationIds.count, 2)
+    XCTAssertTrue(state.selectedAnnotationIds.isEmpty)
     XCTAssertTrue(state.hasUnsavedChanges)
     XCTAssertTrue(state.canUndo)
     for annotation in state.annotations {
@@ -502,6 +502,7 @@ final class AnnotateCoreTests: XCTestCase {
       return
     }
     XCTAssertEqual(annotation.properties, expectedBlurProperties)
+    state.setSelectedAnnotationIds([annotation.id])
     XCTAssertEqual(state.quickPropertiesTool, .blur)
     XCTAssertTrue(state.quickPropertiesSupportsBlurType)
     XCTAssertTrue(state.quickPropertiesSupportsStrokeWidth)
@@ -1835,31 +1836,23 @@ final class AnnotateCoreTests: XCTestCase {
   // 9a
   @MainActor
   func testCanvasHighlighterClickOnHighlightNearTextSelectsInsteadOfSnapping() async throws {
-    try skipIfRunningInCI("Vision text detection is nondeterministic in CI")
     let state = makeAnnotateState(defaults: UserDefaultsFactory.make())
     let size = CGSize(width: 600, height: 300)
     let image = NSImage(size: size)
     image.lockFocus()
     NSColor.white.setFill()
     NSBezierPath(rect: CGRect(origin: .zero, size: size)).fill()
-    ("Highlight this sentence" as NSString).draw(
-      at: NSPoint(x: 40, y: 230),
-      withAttributes: [
-        .font: NSFont.systemFont(ofSize: 34),
-        .foregroundColor: NSColor.black
-      ]
-    )
     image.unlockFocus()
     state.loadImage(image)
     state.isHighlighterTextSnappingEnabled = true
     state.activateTool(.highlighter)
-    state.prepareTextLineProfileIfNeeded()
 
-    for _ in 0 ..< 200 where state.textLineProfile == nil {
-      try await Task.sleep(nanoseconds: 50_000_000)
-    }
-    let profile = try XCTUnwrap(state.textLineProfile, "Vision found no text in the rendered sample")
-    let line = try XCTUnwrap(profile.lines.first)
+    let line = AnnotateTextLine(
+      bounds: CGRect(x: 40, y: 230, width: 320, height: 36),
+      wordEdges: [40, 180, 250, 360]
+    )
+    let profile = AnnotateTextLineProfile(lines: [line])
+    state.setTextLineProfileForTesting(profile)
 
     let highlight = AnnotationItem(
       type: .highlight([
@@ -2341,7 +2334,11 @@ final class AnnotateCoreTests: XCTestCase {
 
   @MainActor
   func testCanvasCounterToolClickInMarginPlacesCounterInsteadOfSelectingBorderShape() throws {
-    let state = makeAnnotateState()
+    let defaults = UserDefaultsFactory.make()
+    defaults.set(true, forKey: PreferencesKeys.annotateAutoExpandCanvasEnabled)
+    let state = makeAnnotateState(defaults: defaults)
+    let cgImage = try XCTUnwrap(TestImageFactory.solidColor(width: 400, height: 300))
+    state.loadImage(NSImage(cgImage: cgImage, size: NSSize(width: 400, height: 300)))
     let border = AnnotationItem(
       type: .rectangle,
       bounds: CGRect(x: 0, y: 50, width: 100, height: 80),
@@ -5007,5 +5004,43 @@ final class AnnotateCoreTests: XCTestCase {
     // Assert that the default spotlight opacity for the spotlight tool has persisted
     let spotlightProperties = reloadedState.annotationCreationProperties(for: .spotlight)
     XCTAssertEqual(spotlightProperties.spotlightOpacity, 0.75, accuracy: 0.001)
+  }
+
+  @MainActor
+  func testEditingSelectedCounterSizeAndColorPersistsAndStaysIsolatedFromArrowStrokeWidth() throws {
+    let defaults = UserDefaultsFactory.make()
+    let state = makeAnnotateState(defaults: defaults)
+    state.sourceImage = NSImage(size: CGSize(width: 800, height: 600))
+
+    // 设置线条默认粗细为 4，并选中新建的编号
+    state.activateTool(.arrow)
+    state.quickStrokeWidthBinding.wrappedValue = 4
+
+    state.activateTool(.counter)
+    let counter1 = AnnotationItem(
+      type: .counter(1),
+      bounds: CGRect(x: 100, y: 100, width: 36, height: 36),
+      properties: state.annotationCreationProperties(for: .counter)
+    )
+    state.annotations.append(counter1)
+    state.setSelectedAnnotationIds([counter1.id])
+
+    // 在选中态下通过快捷栏调整编号大小到 10、颜色到蓝，应立即记为后续新建默认值，且不污染箭头线宽
+    state.quickStrokeWidthBinding.wrappedValue = 10
+    state.quickStrokeColorBinding.wrappedValue = .blue
+
+    let updated = try XCTUnwrap(state.annotations.first(where: { $0.id == counter1.id }))
+    XCTAssertEqual(updated.properties.strokeWidth, 10, accuracy: 0.01)
+
+    let nextCounterProps = state.annotationCreationProperties(for: .counter)
+    XCTAssertEqual(nextCounterProps.strokeWidth, 10, accuracy: 0.01)
+    XCTAssertEqual(nextCounterProps.strokeColor, .blue)
+
+    // 箭头线宽仍保持 4，不被编号大小 10 覆盖；跨会话重新加载也保留编号大小 10
+    let arrowProps = state.annotationCreationProperties(for: .arrow)
+    XCTAssertEqual(arrowProps.strokeWidth, 4, accuracy: 0.01)
+
+    let reloaded = makeAnnotateState(defaults: defaults)
+    XCTAssertEqual(reloaded.annotationCreationProperties(for: .counter).strokeWidth, 10, accuracy: 0.01)
   }
 }

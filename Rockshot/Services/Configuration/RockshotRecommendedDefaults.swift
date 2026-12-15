@@ -12,7 +12,7 @@ import Foundation
 
 @MainActor
 enum RockshotRecommendedDefaults {
-  static let currentProfileVersion = 5
+  static let currentProfileVersion = 7
 
   static func recommendedValues() -> [String: Any] {
     [
@@ -24,9 +24,11 @@ enum RockshotRecommendedDefaults {
       PreferencesKeys.annotateAutoExpandCanvasEnabled: true,
       PreferencesKeys.annotateCropSnapToEdgesEnabled: true,
       PreferencesKeys.annotateHighlighterTextSnappingEnabled: true,
-      PreferencesKeys.annotateShowsSidebarOnOpen: true,
+      PreferencesKeys.annotateShowsSidebarOnOpen: false,
+      PreferencesKeys.annotateInlineToolbarSide: InlineAreaVerticalSide.below.rawValue,
 
       // Capture & Recording
+      PreferencesKeys.screenshotAreaSelectionStyle: AreaSelectionStyleOption.instant.rawValue,
       PreferencesKeys.screenshotAutoDetectWindowUnderCursor: true,
       PreferencesKeys.screenshotFreezeArea: true,
       PreferencesKeys.screenshotShowMagnifierByDefault: true,
@@ -112,6 +114,43 @@ enum RockshotRecommendedDefaults {
       if userDefaults.object(forKey: PreferencesKeys.screenshotFreezeArea) as? Bool != true {
         userDefaults.set(true, forKey: PreferencesKeys.screenshotFreezeArea)
         didMigrate = true
+      }
+    }
+
+    // Profile v6: slim adaptive Annotate window (sidebar collapsed on open) and
+    // QQ/PixPin-style unified floating bar docked below the selection by default.
+    if appliedVersion < 6 {
+      if userDefaults.object(forKey: PreferencesKeys.annotateShowsSidebarOnOpen) as? Bool == true {
+        userDefaults.set(false, forKey: PreferencesKeys.annotateShowsSidebarOnOpen)
+        didMigrate = true
+      }
+      if userDefaults.string(forKey: PreferencesKeys.annotateInlineToolbarSide) == InlineAreaVerticalSide.above.rawValue {
+        userDefaults.set(InlineAreaVerticalSide.below.rawValue, forKey: PreferencesKeys.annotateInlineToolbarSide)
+        didMigrate = true
+      }
+    }
+
+    // Profile v7: keep ⇧⌘4 on instant capture by default (⇧⌘7 owns the unified floating bar),
+    // and heal enabled-but-empty Snip to Translate when default ⇧⌘1 is free.
+    if appliedVersion < 7 {
+      if userDefaults.string(forKey: PreferencesKeys.screenshotAreaSelectionStyle) == AreaSelectionStyleOption.floating.rawValue {
+        userDefaults.set(AreaSelectionStyleOption.instant.rawValue, forKey: PreferencesKeys.screenshotAreaSelectionStyle)
+        didMigrate = true
+      }
+      if userDefaults === UserDefaults.standard, !DatabaseManager.isRunningUnderXCTest {
+        let shortcutManager = KeyboardShortcutManager.shared
+        let defaultTranslate = ShortcutConfig.defaultTranslate
+        let isDefaultTaken = GlobalShortcutKind.allCases.contains { other in
+          other != .translate
+            && shortcutManager.isShortcutEnabled(for: other)
+            && shortcutManager.shortcut(for: other) == defaultTranslate
+        }
+        if shortcutManager.isShortcutEnabled(for: .translate),
+           shortcutManager.shortcut(for: .translate) == nil,
+           !isDefaultTaken {
+          shortcutManager.setTranslateShortcut(defaultTranslate)
+          didMigrate = true
+        }
       }
     }
 

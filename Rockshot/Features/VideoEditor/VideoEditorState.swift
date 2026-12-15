@@ -982,9 +982,19 @@ final class VideoEditorState: ObservableObject {
     sourceURL.pathExtension.lowercased()
   }
 
-  /// Whether the source file is an animated GIF
-  var isGIF: Bool {
+  /// Whether the final saved file on disk is a GIF.
+  var isSourceFileGIF: Bool {
     fileExtension == "gif"
+  }
+
+  /// Whether this GIF has a Studio cursor-less video sidecar so it uses the full Studio editor pipeline.
+  var isStudioBackedGIF: Bool {
+    isSourceFileGIF && assetURL.pathExtension.lowercased() != "gif"
+  }
+
+  /// Whether the editor is running in frame-timeline GIF mode (plain GIF without Studio video source).
+  var isGIF: Bool {
+    assetURL.pathExtension.lowercased() == "gif"
   }
 
   var formattedDuration: String {
@@ -1107,6 +1117,11 @@ final class VideoEditorState: ObservableObject {
     initialZoomTransitionDuration = loadedTransitionDuration
     zoomTransitionDuration = loadedTransitionDuration
     recordingMetadata = initialMetadata
+    if url.pathExtension.lowercased() == "gif", editorAssetURL.pathExtension.lowercased() != "gif" {
+      exportSettings.outputFormat = .gif
+      exportSettings.audioMode = .mute
+      initialExportSettings = exportSettings
+    }
     reloadCursorLayer()
 
     setupTimeObserver()

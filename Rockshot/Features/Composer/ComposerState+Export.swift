@@ -5,7 +5,7 @@
 /**
  * [INPUT]: 依赖 ComposerState 的页面与拼图结果；依赖 ComposerImageIO 写 PNG；依赖 ClipboardHelper（复制图片与文件）、
  *          AppToastManager（反馈）、DiagnosticLogger（日志）、AppKit 的 NSOpenPanel / NSSavePanel / NSWorkspace。
- * [OUTPUT]: 提供 ComposerState 的导出动作：exportAllPages、copyCurrentPage、copyAllPages、saveBentoPNG、copyBento。
+ * [OUTPUT]: 提供 ComposerState 的导出动作：exportAllPages、copyCurrentPage、copyAllPages、saveBentoPNG、copyBento、openBentoInAnnotate。
  * [POS]: 状态源的出口层。只做「选位置 → 写文件或剪贴板 → 提示」，不碰渲染。
  *        导出全部时在所选目录下新建「<原图名>-slices」子文件夹，里面是 01.png、02.png…，不会覆盖已有文件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -90,6 +90,28 @@ extension ComposerState {
   func copyBento() {
     guard let image = bentoPreview else { return }
     copy(image: image)
+  }
+
+  /// 将当前高分辨率拼图成品写入临时 PNG 并一键送入标注窗口（可继续画箭头、马赛克、批注文字）。
+  func openBentoInAnnotate() {
+    guard let image = bentoPreview,
+          let data = ComposerImageIO.pngData(from: image) else {
+      toast(L10n.Composer.exportFailed, style: .error)
+      return
+    }
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("rockshot-collage", isDirectory: true)
+    do {
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      let fileURL = dir.appendingPathComponent("collage-\(UUID().uuidString).png")
+      try data.write(to: fileURL, options: .atomic)
+      AnnotateManager.shared.openAnnotation(url: fileURL)
+    } catch {
+      toast(L10n.Composer.exportFailed, style: .error)
+      DiagnosticLogger.shared.log(
+        .error, .export, "Composer open in Annotate failed", context: ["error": "\(error)"]
+      )
+    }
   }
 
   /// 从系统剪贴板粘贴图片（支持本地图片文件 URL 或直接复制的位图）。

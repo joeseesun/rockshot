@@ -207,6 +207,86 @@ final class VideoEditorCursorLayerTests: XCTestCase {
     XCTAssertFalse(layer.isActive)
   }
 
+  func testExpandedClickEffectsDoubleRippleBounceSpotlightAndRightClickColor() throws {
+    let capture = RecordingCursorCapture(clicks: [
+      RecordedClick(time: 1.0, button: .left, phase: .down, normalizedX: 0.5, normalizedY: 0.5),
+      RecordedClick(time: 1.25, button: .left, phase: .up, normalizedX: 0.5, normalizedY: 0.5),
+      RecordedClick(time: 2.0, button: .right, phase: .down, normalizedX: 0.6, normalizedY: 0.6),
+      RecordedClick(time: 2.3, button: .right, phase: .up, normalizedX: 0.6, normalizedY: 0.6),
+    ])
+    let samples = [sample(0, 0.5, 0.5), sample(3, 0.6, 0.6)]
+
+    var settings = VideoEditorCursorSettings.default
+    settings.smoothing = 0
+    settings.clickSizeScale = 1.5
+    settings.distinguishRightClick = true
+
+    settings.clickEffect = .doubleRipple
+    let doubleResolver = VideoEditorCursorResolver(samples: samples, capture: capture, settings: settings)
+    let doubleFrame = try XCTUnwrap(doubleResolver.resolve(sourceTime: 1.20))
+    XCTAssertEqual(doubleFrame.pulses.count, 2)
+    XCTAssertEqual(doubleFrame.pulses[0].radiusMultiplier, 1.5, accuracy: 1e-4)
+    XCTAssertEqual(doubleFrame.pulses[1].radiusMultiplier, 0.78 * 1.5, accuracy: 1e-4)
+
+    settings.clickEffect = .bounce
+    let bounceResolver = VideoEditorCursorResolver(samples: samples, capture: capture, settings: settings)
+    let pressedFrame = try XCTUnwrap(bounceResolver.resolve(sourceTime: 1.12))
+    XCTAssertLessThan(pressedFrame.pressScale, 0.85)
+    let settledFrame = try XCTUnwrap(bounceResolver.resolve(sourceTime: 1.6))
+    XCTAssertEqual(settledFrame.pressScale, 1.0, accuracy: 1e-4)
+
+    settings.clickEffect = .spotlight
+    let spotlightResolver = VideoEditorCursorResolver(samples: samples, capture: capture, settings: settings)
+    let rightClickFrame = try XCTUnwrap(spotlightResolver.resolve(sourceTime: 2.1))
+    XCTAssertEqual(rightClickFrame.pulses.first?.kind, .filledDisc)
+    XCTAssertEqual(rightClickFrame.pulses.first?.color, settings.rightClickColor)
+  }
+
+  func testLegacyCursorSettingsJSONDecodesWithDefaultClickExtras() throws {
+    let legacyJSON = #"{"isVisible":true,"scale":1.5,"smoothing":0.5,"hideWhenIdle":false,"idleDelay":1.5,"clickEffect":"ripple","clickColor":{"red":0.2,"green":0.55,"blue":1.0,"alpha":0.6},"alwaysUseArrow":false}"#
+    let decoded = try JSONDecoder().decode(VideoEditorCursorSettings.self, from: Data(legacyJSON.utf8))
+    XCTAssertEqual(decoded.clickSizeScale, 1.0)
+    XCTAssertFalse(decoded.distinguishRightClick)
+    XCTAssertEqual(decoded.rightClickColor, .defaultRightClick)
+  }
+
+  @MainActor
+  func testStudioBackedGIFUsesSourceVideoAndExportsGIF() throws {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("StudioGIFStateTests-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let gifURL = dir.appendingPathComponent("demo.gif")
+    let sidecarMP4 = dir.appendingPathComponent("sidecar.mp4")
+    try Data([0x47, 0x49, 0x46]).write(to: gifURL)
+    try Data([0x00, 0x00, 0x00, 0x18]).write(to: sidecarMP4)
+
+    let metadata = RecordingMetadata(
+      captureSize: CGSize(width: 400, height: 300),
+      samplesPerSecond: 60,
+      mouseSamples: [RecordedMouseSample(time: 0, normalizedX: 0.5, normalizedY: 0.5, isInsideCapture: true)],
+      cursorCapture: RecordingCursorCapture(),
+      isCursorBaked: false
+    )
+    let sessionData = VideoEditorSessionData(
+      sourceSnapshotURL: sidecarMP4,
+      recordingMetadata: metadata
+    )
+
+    let studioGIFState = VideoEditorState(url: gifURL, sessionData: sessionData)
+    XCTAssertTrue(studioGIFState.isSourceFileGIF)
+    XCTAssertTrue(studioGIFState.isStudioBackedGIF)
+    XCTAssertFalse(studioGIFState.isGIF)
+    XCTAssertTrue(studioGIFState.hasEditableCursor)
+    XCTAssertEqual(studioGIFState.exportSettings.outputFormat, .gif)
+
+    let plainGIFState = VideoEditorState(url: gifURL)
+    XCTAssertTrue(plainGIFState.isSourceFileGIF)
+    XCTAssertFalse(plainGIFState.isStudioBackedGIF)
+    XCTAssertTrue(plainGIFState.isGIF)
+  }
+
   private func brightness(of image: CIImage, at point: CGPoint) -> CGFloat {
     var pixel = [UInt8](repeating: 0, count: 4)
     CIContext().render(image, toBitmap: &pixel, rowBytes: 4,

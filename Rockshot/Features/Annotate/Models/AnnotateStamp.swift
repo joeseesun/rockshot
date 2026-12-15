@@ -102,6 +102,8 @@ nonisolated enum StampSticker: String, CaseIterable, Identifiable {
   case zhReceived, zhAwesome, zhApproved, zhDone, zhKeyPoint, zhHighlight, zhNeedsFix, zhQuestion, zhUrgent, zhRecommend, zhPitfall, zhPlusOne
   // Round icon stickers
   case thumbsUp, heart, star, check, cross, warning, question, idea, pin, smile, eyes, party, fire
+  // Wayfinding & directional stickers
+  case arrowUp, arrowDown, arrowLeft, arrowRight, noEntry, flagStart
 
   nonisolated enum Shape {
     case badge
@@ -137,7 +139,9 @@ nonisolated enum StampSticker: String, CaseIterable, Identifiable {
   ]
   static let badges: [StampSticker] = chineseBadges + englishBadges
   static let icons: [StampSticker] = [
-    .thumbsUp, .heart, .star, .check, .cross, .warning, .question, .idea, .pin, .smile, .eyes, .party, .fire
+    .thumbsUp, .heart, .star, .check, .cross, .warning, .question, .idea, .pin,
+    .arrowUp, .arrowDown, .arrowLeft, .arrowRight, .noEntry, .flagStart,
+    .smile, .eyes, .party, .fire
   ]
 
   var isChineseBadge: Bool {
@@ -235,16 +239,22 @@ nonisolated enum StampSticker: String, CaseIterable, Identifiable {
     case .eyes: return "eyes"
     case .party: return "party.popper.fill"
     case .fire: return "flame.fill"
+    case .arrowUp: return "arrow.up"
+    case .arrowDown: return "arrow.down"
+    case .arrowLeft: return "arrow.left"
+    case .arrowRight: return "arrow.right"
+    case .noEntry: return "nosign"
+    case .flagStart: return "flag.fill"
     }
   }
 
   /// Solid body color. Flat on purpose: no gradient, gloss or highlight.
   var fill: RGB {
     switch self {
-    case .approved, .done, .check, .zhReceived: return StampPalette.green
-    case .rejected, .blocked, .cross, .pin, .zhKeyPoint, .zhUrgent: return StampPalette.red
+    case .approved, .done, .check, .zhReceived, .flagStart: return StampPalette.green
+    case .rejected, .blocked, .cross, .pin, .noEntry, .zhKeyPoint, .zhUrgent: return StampPalette.red
     case .lgtm, .zhApproved, .zhPlusOne: return StampPalette.teal
-    case .fixed, .fyi, .thumbsUp, .zhDone: return StampPalette.blue
+    case .fixed, .fyi, .thumbsUp, .zhDone, .arrowUp, .arrowDown, .arrowLeft, .arrowRight: return StampPalette.blue
     case .new, .question, .party, .zhQuestion: return StampPalette.violet
     case .beta, .hot, .warning, .fire, .zhAwesome, .zhPitfall: return StampPalette.orange
     case .todo, .note, .star, .idea, .smile, .zhHighlight, .zhRecommend: return StampPalette.yellow
@@ -308,6 +318,12 @@ nonisolated enum StampSticker: String, CaseIterable, Identifiable {
     case .eyes: return L10n.AnnotateStamp.stickerEyes
     case .party: return L10n.AnnotateStamp.stickerParty
     case .fire: return L10n.AnnotateStamp.stickerFire
+    case .arrowUp: return "↑"
+    case .arrowDown: return "↓"
+    case .arrowLeft: return "←"
+    case .arrowRight: return "→"
+    case .noEntry: return L10n.AnnotateStamp.stickerBlocked
+    case .flagStart: return "⚑"
     }
   }
 }

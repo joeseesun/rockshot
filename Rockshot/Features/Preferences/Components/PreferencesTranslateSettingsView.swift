@@ -33,8 +33,12 @@ struct TranslateSettingsContentView: View {
   @ObservedObject private var store = CustomOCRModelStore.shared
   @ObservedObject private var detector = AnnotateAgentCLIDetector.shared
 
-  @State private var translateShortcutDisplay: String?
-  @State private var translateSelectionShortcutDisplay: String?
+  @State private var translateShortcut: ShortcutConfig? = KeyboardShortcutManager.shared.shortcut(for: .translate)
+  @State private var translateSelectionShortcut: ShortcutConfig? = KeyboardShortcutManager.shared.shortcut(for: .translateSelection)
+  @State private var translateShortcutEnabled: Bool = KeyboardShortcutManager.shared.isShortcutEnabled(for: .translate)
+  @State private var translateSelectionShortcutEnabled: Bool = KeyboardShortcutManager.shared.isShortcutEnabled(for: .translateSelection)
+  @State private var translateValidationIssue: ShortcutValidationIssue?
+  @State private var translateSelectionValidationIssue: ShortcutValidationIssue?
   @State private var enabledSelections: [TranslationEngineSelection] = [.freeGoogle]
   @State private var isParallelModeEnabled = false
   @State private var configuringCLI: AnnotateAgentCLIKind?
@@ -115,15 +119,37 @@ struct TranslateSettingsContentView: View {
         description: L10n.Translate.settingsShortcutRowDescription
       ) {
         HStack(spacing: 8) {
-          Text(translateShortcutDisplay ?? L10n.Translate.settingsShortcutDisabledBadge)
-            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-            .foregroundStyle(translateShortcutDisplay == nil ? .secondary : .primary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Color.primary.opacity(0.07), in: Capsule(style: .continuous))
+          ShortcutRecorderView(
+            label: L10n.Translate.actionTitle,
+            shortcut: $translateShortcut,
+            defaultShortcut: .defaultTranslate,
+            isEnabled: Binding(
+              get: { translateShortcutEnabled },
+              set: {
+                translateShortcutEnabled = $0
+                KeyboardShortcutManager.shared.setShortcutEnabled($0, for: .translate)
+              }
+            ),
+            validationIssue: translateValidationIssue,
+            showsLabel: false
+          ) { newConfig in
+            switch ShortcutValidationService.shared.validateGlobalShortcut(newConfig, for: .translate) {
+            case .accept(let issue):
+              translateValidationIssue = issue
+              translateShortcut = newConfig
+              KeyboardShortcutManager.shared.setTranslateShortcut(newConfig)
+              return true
+            case .reject(let issue):
+              translateValidationIssue = issue
+              return false
+            }
+          }
 
-          Button(L10n.Translate.settingsCompactModifyButton) {
-            PreferencesNavigationState.shared.reveal(tab: .shortcuts)
+          Button(L10n.Preferences.shortcutsTab) {
+            PreferencesNavigationState.shared.reveal(
+              tab: .shortcuts,
+              setting: L10n.Translate.actionTitle
+            )
           }
           .controlSize(.small)
         }
@@ -135,15 +161,37 @@ struct TranslateSettingsContentView: View {
         descriptionStyle: .subtitle
       ) {
         HStack(spacing: 8) {
-          Text(translateSelectionShortcutDisplay ?? L10n.Translate.settingsShortcutDisabledBadge)
-            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-            .foregroundStyle(translateSelectionShortcutDisplay == nil ? .secondary : .primary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Color.primary.opacity(0.07), in: Capsule(style: .continuous))
+          ShortcutRecorderView(
+            label: L10n.Translate.selectionTranslateTitle,
+            shortcut: $translateSelectionShortcut,
+            defaultShortcut: .defaultTranslateSelection,
+            isEnabled: Binding(
+              get: { translateSelectionShortcutEnabled },
+              set: {
+                translateSelectionShortcutEnabled = $0
+                KeyboardShortcutManager.shared.setShortcutEnabled($0, for: .translateSelection)
+              }
+            ),
+            validationIssue: translateSelectionValidationIssue,
+            showsLabel: false
+          ) { newConfig in
+            switch ShortcutValidationService.shared.validateGlobalShortcut(newConfig, for: .translateSelection) {
+            case .accept(let issue):
+              translateSelectionValidationIssue = issue
+              translateSelectionShortcut = newConfig
+              KeyboardShortcutManager.shared.setTranslateSelectionShortcut(newConfig)
+              return true
+            case .reject(let issue):
+              translateSelectionValidationIssue = issue
+              return false
+            }
+          }
 
-          Button(L10n.Translate.settingsCompactModifyButton) {
-            PreferencesNavigationState.shared.reveal(tab: .shortcuts)
+          Button(L10n.Preferences.shortcutsTab) {
+            PreferencesNavigationState.shared.reveal(
+              tab: .shortcuts,
+              setting: L10n.Translate.selectionTranslateTitle
+            )
           }
           .controlSize(.small)
         }
@@ -490,18 +538,10 @@ struct TranslateSettingsContentView: View {
   }
 
   private func refreshShortcutDisplay() {
-    if KeyboardShortcutManager.shared.isShortcutEnabled(for: .translate),
-       let config = KeyboardShortcutManager.shared.shortcut(for: .translate) {
-      translateShortcutDisplay = config.displayString
-    } else {
-      translateShortcutDisplay = nil
-    }
-    if KeyboardShortcutManager.shared.isShortcutEnabled(for: .translateSelection),
-       let config = KeyboardShortcutManager.shared.shortcut(for: .translateSelection) {
-      translateSelectionShortcutDisplay = config.displayString
-    } else {
-      translateSelectionShortcutDisplay = nil
-    }
+    translateShortcut = KeyboardShortcutManager.shared.shortcut(for: .translate)
+    translateShortcutEnabled = KeyboardShortcutManager.shared.isShortcutEnabled(for: .translate)
+    translateSelectionShortcut = KeyboardShortcutManager.shared.shortcut(for: .translateSelection)
+    translateSelectionShortcutEnabled = KeyboardShortcutManager.shared.isShortcutEnabled(for: .translateSelection)
   }
 
   private func cliSubtitle(_ kind: AnnotateAgentCLIKind) -> String {

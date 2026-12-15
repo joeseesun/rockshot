@@ -30,6 +30,7 @@ struct TextEditOverlay: View {
         let displayFont = AnnotateTextLayout.displayFont(
           size: annotation.properties.fontSize,
           fontName: annotation.properties.fontName,
+          isBold: annotation.properties.isBold,
           scale: scale
         )
         let fieldWidth = max(displayBounds.width, minTextFieldWidth)
@@ -66,6 +67,9 @@ struct TextEditOverlay: View {
             font: displayFont,
             textContainerInset: textContainerInset,
             textColor: NSColor(annotation.properties.strokeColor),
+            outlineColor: annotation.properties.hasTextOutline
+              ? Color(nsColor: AnnotateTextLayout.outlineColor(for: annotation.properties.strokeColor))
+              : nil,
             onTextChange: { newText in
               if state.editingTextAnnotationId == editingId {
                 state.updateAnnotationText(id: editingId, text: newText)
@@ -75,6 +79,7 @@ struct TextEditOverlay: View {
             onCancel: cancelEdit,
             onUndo: { state.undo() },
             onRedo: { state.redo() },
+            onToggleBold: { state.toggleTextBold(id: editingId) },
             interactionBridge: interactionBridge
           )
         }
@@ -168,11 +173,13 @@ private struct InlineAnnotationTextEditor: NSViewRepresentable {
   let font: NSFont
   let textContainerInset: NSSize
   let textColor: NSColor
+  let outlineColor: Color?
   let onTextChange: (String) -> Void
   let onCommit: (String) -> Void
   let onCancel: () -> Void
   let onUndo: () -> Void
   let onRedo: () -> Void
+  let onToggleBold: () -> Void
   var interactionBridge: CanvasInteractionBridge?
 
   func makeCoordinator() -> Coordinator {
@@ -187,6 +194,7 @@ private struct InlineAnnotationTextEditor: NSViewRepresentable {
     textView.onCancel = onCancel
     textView.onUndo = onUndo
     textView.onRedo = onRedo
+    textView.onToggleBold = onToggleBold
 
     textView.drawsBackground = false
     textView.backgroundColor = .clear
@@ -219,8 +227,16 @@ private struct InlineAnnotationTextEditor: NSViewRepresentable {
     textView.onCancel = onCancel
     textView.onUndo = onUndo
     textView.onRedo = onRedo
+    textView.onToggleBold = onToggleBold
     textView.interactionBridge = interactionBridge
     interactionBridge?.textEditor = textView
+    textView.shadow = outlineColor.map { color in
+      let s = NSShadow()
+      s.shadowColor = NSColor(color)
+      s.shadowBlurRadius = 2.5
+      s.shadowOffset = .zero
+      return s
+    }
 
     if !textView.hasMarkedText(), textView.string != text {
       context.coordinator.isApplyingExternalText = true
@@ -291,6 +307,7 @@ private struct InlineAnnotationTextEditor: NSViewRepresentable {
     var onCancel: (() -> Void)?
     var onUndo: (() -> Void)?
     var onRedo: (() -> Void)?
+    var onToggleBold: (() -> Void)?
     weak var interactionBridge: CanvasInteractionBridge?
     private var wantsInitialFocus = false
     private var hasPendingInputMethodPlacementRefresh = false
@@ -368,6 +385,10 @@ private struct InlineAnnotationTextEditor: NSViewRepresentable {
       }
       if event.keyCode == 6 && flags == [.command, .shift] {
         onRedo?()
+        return true
+      }
+      if event.keyCode == 11 && flags == .command {
+        onToggleBold?()
         return true
       }
 

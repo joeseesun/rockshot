@@ -280,6 +280,16 @@ enum RockshotConfigurationImporter {
     collectBool(&reader, "capture", "screenshot", "include_window_shadow", mutations: &mutations) {
       defaults.set($0, forKey: PreferencesKeys.captureIncludeWindowShadow)
     }
+    collectEnumString(
+      &reader,
+      "capture",
+      "screenshot",
+      "area_selection_style",
+      allowed: AreaSelectionStyleOption.allCases.map(\.rawValue),
+      mutations: &mutations
+    ) {
+      defaults.set($0, forKey: PreferencesKeys.screenshotAreaSelectionStyle)
+    }
     collectBool(&reader, "capture", "scrolling", "show_hints", mutations: &mutations) {
       defaults.set($0, forKey: PreferencesKeys.scrollingCaptureShowHints)
     }

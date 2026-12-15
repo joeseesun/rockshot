@@ -49,7 +49,7 @@ AXElementSnapshot.swift: AX 元素快照值类型与可替换协议
 SmartElementQueryService.swift: 在专用串行队列解析光标下的 AX 元素并用 generation 令牌过滤过期结果，发布其矩形
 
 ### 截后处理
-PostCaptureActionHandler.swift: 按偏好执行截后动作（复制、Quick Access、标注、钉图）
+PostCaptureActionHandler.swift: 按偏好执行截后动作（复制、Quick Access、标注、钉图）；视频与 Studio 产物支持 forceOpenEditor 与 RecordingCoordinator 接力开视频编辑器
 PostCaptureRouting.swift: 决定截后动作由全局偏好、直接钉到桌面（pinToScreen）还是自动化运行接管
 ScreenshotPresetAutoApplier.swift: 给新截图套用标注画布预设
 ScreenshotLastAreaStore.swift: 记住上次区域，用于一键重截

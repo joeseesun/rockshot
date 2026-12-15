@@ -202,6 +202,56 @@ extension L10n {
       defaultValue: "Step Flow",
       comment: "Bento layout name"
     )
+    static let layoutVerticalStrip = L10n.string(
+      "combine.composer.layout-vertical-strip",
+      defaultValue: "Vertical Strip",
+      comment: "Bento layout name"
+    )
+    static let layoutHorizontalStrip = L10n.string(
+      "combine.composer.layout-horizontal-strip",
+      defaultValue: "Horizontal Strip",
+      comment: "Bento layout name"
+    )
+    static let layoutVerticalSteps = L10n.string(
+      "combine.composer.layout-vertical-steps",
+      defaultValue: "Vertical Steps",
+      comment: "Bento layout name"
+    )
+    static let layoutAutoGrid = L10n.string(
+      "combine.composer.layout-auto-grid",
+      defaultValue: "Smart Grid",
+      comment: "Bento layout name"
+    )
+    static let layoutJustifiedMasonry = L10n.string(
+      "combine.composer.layout-justified-masonry",
+      defaultValue: "Waterfall Masonry",
+      comment: "Bento layout name"
+    )
+    static let layoutTopHero = L10n.string(
+      "combine.composer.layout-top-hero",
+      defaultValue: "Top Hero",
+      comment: "Bento layout name"
+    )
+    static let groupStrip = L10n.string(
+      "combine.composer.group-strip",
+      defaultValue: "Strips & Steps",
+      comment: "Bento layout group title"
+    )
+    static let groupGrid = L10n.string(
+      "combine.composer.group-grid",
+      defaultValue: "Grid & Bento",
+      comment: "Bento layout group title"
+    )
+    static let groupCompare = L10n.string(
+      "combine.composer.group-compare",
+      defaultValue: "Compare",
+      comment: "Bento layout group title"
+    )
+    static let openAnnotate = L10n.string(
+      "combine.composer.open-annotate",
+      defaultValue: "Annotate",
+      comment: "Open composed collage directly in Annotate editor"
+    )
     static let canvas = L10n.string(
       "combine.composer.canvas",
       defaultValue: "Canvas",

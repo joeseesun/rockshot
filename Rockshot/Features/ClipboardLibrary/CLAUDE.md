@@ -19,7 +19,7 @@ ClipCardView.swift: Equatable 网格卡片（中性实底、描边 hover 反馈�
 ClipCardAccessoriesView.swift: 从 ClipCardView.swift 拆出的共享视觉徽章与微交互零件（ClipKindBadge、ClipTagChips、ClipAppIcon、ClipSecretWarningBadge、ClipSelectionCheckbox、ClipShortcutHint、ClipReuseCountBadge、ClipCopiedBadge、ClipPressStyle、ClipHoverButton）
 ClipVisualStyle.swift: 从 ClipCardView.swift 拆出的视觉规则与缩略图缓存（ClipVisualStyle 预格式化钟点与零 ICU 锁相对时间、ClipThumbnailCache 纯内存读取 cachedThumbnail/cachedBackdrop、后台 20px 底图 CGContext 降采样、App 图标负缓存与 16pt 菜单图标缓存，监听 captureHistoryFileDidChange 自动失效）
 ClipRowView.swift: Equatable 剪贴板列表行视图（固定高度 36pt/44pt）、零 NSView 行几何汇报器 ClipCellGeometryTracker 与全表共享动作汇点（ClipItemActionSink / ClipCardActions / ClipCellActionTarget）；常规行采用单叶子节点 Canvas 直绘且仅稀疏锚点行汇报几何（零子视图布局、零每行 NSView/NSTrackingArea），由 ClipPanelPointerTracker 与 ClipFeedInteractionOverlayView 统一驱动悬停、CALayer 焦点框、拖拽与按需右键菜单，悬停时按需叠放行首多选框与右侧放入中转架/复制/收藏/删除按钮，支持空白/换行占位提示与高危凭证角标
-ClipPreviewView.swift: 空格与点击播放按钮打开的大预览（元数据展示来源/时间/尺寸/去重累计次数，支持录屏与任意复制视频文件的自动内联 AVPlayer 播放及上下键切视频、底栏一键在访达中显示与在编辑器中打开、多文件列表逐条访达定位与单文件原生拖出、文本、颜色值、识别文字）与标签编辑器
+ClipPreviewView.swift: 空格与点击播放按钮打开的大预览（元数据展示来源/时间/尺寸/去重累计次数，支持录屏视频 AVPlayer 与 GIF 动图 NSImageView.animates 自动内联动态播放及上下键切换、底栏一键在访达中显示与在编辑器中打开、多文件列表逐条访达定位与单文件原生拖出、文本、颜色值、识别文字）与标签编辑器
 ClipLightboxView.swift: 图片灯箱，盖住整个面板。空格或卡片右下角放大按钮打开；← → 在当前结果的图片间切换；双击或按钮在适合窗口与实际大小（按屏幕缩放折算）间切换；原图在后台线程解码，先显示缩略图
 
 ClipboardPanelViewModel+PasteStack.swift: 粘贴栈与 AI 复制动作扩展；addToPasteStack 按从旧到新入栈，toggleLiveCollect 切换连续收集，copyAIOptimizedImage 异步缩放，copyMarkdown 导出 Markdown

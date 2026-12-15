@@ -59,6 +59,17 @@ enum ReleaseNotesCatalog {
 
   nonisolated static let bundledEntries: [ReleaseNoteEntry] = [
     ReleaseNoteEntry(
+      version: "2.9.14",
+      build: "277",
+      date: "2026-12-15",
+      headline: "PixPin/QQ 式悬浮工具条与一键直录视频 GIF · 微信式 8 向选区光标 · 背景色记忆与无损 GIF 点击特效",
+      highlights: [
+        "一体化悬浮截图录屏条（⇧⌘7）：⇧⌘4 默认还原直接截图，⇧⌘7 在选区下沿展开单行悬浮条，支持一键直录视频 / GIF（按住 ⌥ 点按钮进录前设置）、标注、长截图、OCR、翻译与美化跳转；按下其他快捷键自动退出并无缝切换。",
+        "微信式选区四角/全边缩放光标 + 轻量自适应标注窗：选区与录屏框四角与四边实时切换方向缩放指针；标注窗默认收起左栏按图幅紧凑打开，并记住上次非白色纯色/内边背景。",
+        "快访/剪贴板原位动态播放 GIF 与视频 + Studio 6 套点击特效 + 无损 GIF 重导出 + Bento 2.0（显著性居中、直角/多段折线箭头、单图非破坏裁剪）。"
+      ]
+    ),
+    ReleaseNoteEntry(
       version: "2.9.13",
       build: "276",
       date: "2026-12-14",

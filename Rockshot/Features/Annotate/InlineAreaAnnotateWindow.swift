@@ -5,11 +5,11 @@
 //  Per-display overlays for selecting and annotating a screenshot region.
 //
 //  [INPUT]: 依赖 AnnotateState（与编辑器共用的标注状态与 quickProperties 绑定）、InlineAreaAnnotateSession、
-//           InlineAnnotateToolbarLayout、AnnotateTextFontMenu、BlurStyleGlyphView、BlurOverflowMenuButton 与 ChatPrivacyGlyphView
-//  [OUTPUT]: 提供 InlineAreaAnnotateCoordinator 与选区内标注面板（含可自定义「更多」折叠的工具条、属性条、含完成/复制/钉图/滚动长截图/OCR/翻译/取消的竖向动作栏及避让碰撞几何）
+//           InlineAnnotateToolbarLayout、InlineAreaUnifiedFloatingBar、InlineAreaSelectionResizeOverlay、
+//           AnnotateTextFontMenu、BlurStyleGlyphView、BlurOverflowMenuButton 与 ChatPrivacyGlyphView
+//  [OUTPUT]: 提供 InlineAreaAnnotateCoordinator 与选区内标注面板（含单行悬浮胶囊控制条、属性条、AI 停靠区及避让碰撞几何）
 //  [POS]: 截图选区内直接标注的界面层。属性条与编辑器浮动检查器读同一组 state 绑定，行为一致。
-//         横条按独立布局（annotateInlineToolbarLayout）常驻高频工具并将低频工具收进「更多」浮层且支持就地自定义；
-//         横条先放在用户偏好的一侧（annotateInlineToolbarSide），竖向动作栏按自由纵向带避开横条与属性条防止重叠
+//         单行悬浮工具条默认位于选区下方（annotateInlineToolbarSide），集成标注工具、同区录视频/GIF、贴图、长截图、OCR、翻译、美化编辑器入口与复制/完成按钮
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
 
@@ -22,6 +22,15 @@ final class InlineAreaAnnotateCoordinator {
   private var activeWindows: [InlineAreaAnnotatePanel] = []
   private var previouslyActiveApplication: NSRunningApplication?
 
+  var isActive: Bool {
+    !activeWindows.isEmpty
+  }
+
+  func cancelActiveSession() {
+    guard isActive else { return }
+    closeActiveWindows()
+  }
+
   func start(
     screens: [NSScreen],
     primaryDisplayID: CGDirectDisplayID,
@@ -33,6 +42,7 @@ final class InlineAreaAnnotateCoordinator {
     prefetchedContentTask: ShareableContentPrefetchTask? = nil,
     excludeOwnApplication: Bool = false,
     onStartScrollingCapture: ((CGRect) -> Void)? = nil,
+    onStartRecording: ((CGRect, RecordingOutputMode, Bool) -> Void)? = nil,
     onComplete: @escaping (CaptureResult) -> Void
   ) {
     let startTimestamp = CFAbsoluteTimeGetCurrent()
@@ -71,6 +81,18 @@ final class InlineAreaAnnotateCoordinator {
       }
     }
 
+    let wrappedOnStartRecording: ((CGRect, RecordingOutputMode, Bool) -> Void)? = onStartRecording.map { handler in
+      { [weak self] rect, outputMode, autoStart in
+        guard let self else {
+          handler(rect, outputMode, autoStart)
+          return
+        }
+        self.previouslyActiveApplication?.activate(options: [])
+        self.previouslyActiveApplication = nil
+        handler(rect, outputMode, autoStart)
+      }
+    }
+
     let desktopFrame = InlineAreaAnnotateSession.desktopFrame(for: availableScreens.map(\.frame))
     let displays = availableScreens.compactMap { screen -> InlineAreaAnnotateDisplay? in
       guard let displayID = screen.displayID,
@@ -100,6 +122,7 @@ final class InlineAreaAnnotateCoordinator {
       prefetchedContentTask: prefetchedContentTask,
       excludeOwnApplication: excludeOwnApplication,
       onStartScrollingCapture: wrappedOnStartScrollingCapture,
+      onStartRecording: wrappedOnStartRecording,
       onComplete: wrappedOnComplete
     )
 
@@ -253,10 +276,10 @@ private struct InlineAreaAnnotateRootView: View {
 
   @State private var movingStartRect: CGRect?
   @State private var movingPreviewRect: CGRect?
-  @State private var resizingStartRect: CGRect?
   @State private var resizePreviewRect: CGRect?
   @State private var activeResizeHandle: InlineAreaResizeHandle?
   @State private var cursorIndicatorPoint: CGPoint?
+  @State private var isHidingNativeCursorForMoveIndicator = false
   @State private var propertiesContentWidth: CGFloat = 0
   @State private var intelligenceDockWidth: CGFloat = 0
   /// Viewport point where a gesture began on a hovered window, while it's still ambiguous
@@ -264,7 +287,7 @@ private struct InlineAreaAnnotateRootView: View {
   /// selection) — mirrors plain area screenshot's `pendingWindowDetectionStartPoint`.
   @State private var pendingWindowSelectionStart: CGPoint?
   @AppStorage(PreferencesKeys.annotateInlineToolbarSide)
-  private var preferredToolbarSide = InlineAreaVerticalSide.above
+  private var preferredToolbarSide = InlineAreaVerticalSide.below
   @AppStorage(PreferencesKeys.annotateInlineToolbarLayout)
   private var toolbarLayout = InlineAnnotateToolbarLayout.default
   @AppStorage(PreferencesKeys.screenshotShowShortcutTips)
@@ -313,11 +336,12 @@ private struct InlineAreaAnnotateRootView: View {
               usesBackdropPreview: isSelectionPreviewing,
               hostsTextEditor: session.textEditorDisplayID(for: desktopRect) == display.displayID
             )
-            if session.isMoveModifierActive, !session.isIntelligenceBusy {
-              spaceMoveHitArea(rect: viewportRect, desktopRect: desktopRect)
-            }
             if !session.isIntelligenceBusy {
-              resizeHandles(rect: viewportRect, desktopRect: desktopRect)
+              resizeHandles(
+                rect: viewportRect,
+                desktopRect: desktopRect,
+                containerSize: geometry.size
+              )
             }
             if session.controlDisplayID(for: desktopRect) == display.displayID {
               controls(rect: viewportRect, desktopRect: desktopRect, containerSize: geometry.size)
@@ -596,21 +620,6 @@ private struct InlineAreaAnnotateRootView: View {
     .position(x: rect.midX, y: rect.midY)
   }
 
-  private func spaceMoveHitArea(rect: CGRect, desktopRect: CGRect) -> some View {
-    Color.clear
-      .contentShape(Rectangle())
-      .frame(width: rect.width, height: rect.height)
-      .position(x: rect.midX, y: rect.midY)
-      .gesture(moveGesture(for: desktopRect))
-      .onHover { hovering in
-        if hovering {
-          NSCursor.openHand.set()
-        } else {
-          NSCursor.arrow.set()
-        }
-      }
-  }
-
   @ViewBuilder
   private func shortcutTipsOverlay(
     viewportRect: CGRect?,
@@ -689,7 +698,7 @@ private struct InlineAreaAnnotateRootView: View {
       controlInsets: display.controlInsets
     )
 
-    InlineAreaControlDeck(
+    InlineAreaUnifiedFloatingBar(
       session: session,
       toolbarLayout: $toolbarLayout,
       popoverEdge: placement.toolbarPopoverEdge,
@@ -719,13 +728,6 @@ private struct InlineAreaAnnotateRootView: View {
     .transaction { transaction in
       transaction.animation = nil
     }
-
-    InlineAreaActionRail(session: session)
-      .frame(width: InlineAreaLayout.actionRailWidth, height: InlineAreaLayout.actionRailHeight)
-      .position(placement.actionRailCenter)
-      .transaction { transaction in
-        transaction.animation = nil
-      }
 
     intelligenceDock(placement: placement, containerSize: containerSize)
   }
@@ -807,94 +809,71 @@ private struct InlineAreaAnnotateRootView: View {
   }
 
   @ViewBuilder
-  private func resizeHandles(rect: CGRect, desktopRect: CGRect) -> some View {
+  private func resizeHandles(
+    rect: CGRect,
+    desktopRect: CGRect,
+    containerSize: CGSize
+  ) -> some View {
     InlineAreaResizeHandlesOverlay()
       .frame(width: rect.width, height: rect.height)
       .position(x: rect.midX, y: rect.midY)
       .allowsHitTesting(false)
 
-    ForEach(InlineAreaResizeHandle.allCases) { handle in
-      InlineAreaResizeHandleHitTarget(handle: handle)
-        .position(handle.position(in: rect))
-        .gesture(resizeGesture(
-          for: handle,
-          desktopRect: desktopRect,
-          containerSize: session.desktopFrame.size
-        ))
-    }
-  }
-
-  private func resizeGesture(
-    for handle: InlineAreaResizeHandle,
-    desktopRect: CGRect,
-    containerSize: CGSize
-  ) -> some Gesture {
-    DragGesture(minimumDistance: 1, coordinateSpace: .global)
-      .onChanged { value in
-        if resizingStartRect == nil {
-          resizingStartRect = desktopRect
-        }
-        guard let start = resizingStartRect else { return }
-        let previewRect = resizedSelectionRect(
-          from: start,
-          handle: handle,
-          translation: value.translation,
-          containerSize: containerSize
-        )
+    InlineAreaSelectionResizeOverlay(
+      viewportRect: rect,
+      desktopRect: desktopRect,
+      containerSize: session.desktopFrame.size,
+      isEnabled: session.phase == .annotating && !session.isIntelligenceBusy,
+      allowsInteriorMove: session.isMoveModifierActive
+        || (session.state.selectedTool == .selection
+          && session.state.annotations.isEmpty
+          && session.state.editingTextAnnotationId == nil),
+      clampMoveRect: { session.clampedSelectionPreview(for: $0) },
+      onMovePreview: { previewRect, indicatorPoint in
         var transaction = Transaction()
         transaction.animation = nil
         withTransaction(transaction) {
-          activeResizeHandle = handle
+          resizePreviewRect = nil
+          activeResizeHandle = nil
+          movingPreviewRect = previewRect
+          cursorIndicatorPoint = indicatorPoint
+        }
+        updateNativeCursorForIndicator(previewRect != nil)
+      },
+      onMoveCommit: { finalRect in
+        var transaction = Transaction()
+        transaction.animation = nil
+        withTransaction(transaction) {
+          session.moveSelection(to: finalRect, refreshImage: true)
           movingPreviewRect = nil
+          cursorIndicatorPoint = nil
+        }
+        updateNativeCursorForIndicator(false)
+      },
+      onResizePreview: { previewRect, handle in
+        var transaction = Transaction()
+        transaction.animation = nil
+        withTransaction(transaction) {
+          movingPreviewRect = nil
+          activeResizeHandle = handle
           resizePreviewRect = previewRect
         }
-      }
-      .onEnded { value in
-        let start = resizingStartRect ?? desktopRect
-        let finalRect = resizedSelectionRect(
-          from: start,
-          handle: handle,
-          translation: value.translation,
-          containerSize: containerSize
-        )
+      },
+      onResizeCommit: { finalRect, startRect in
         var transaction = Transaction()
         transaction.animation = nil
         withTransaction(transaction) {
-          session.resizeSelection(to: finalRect, previousRect: start)
+          session.resizeSelection(to: finalRect, previousRect: startRect)
           resizePreviewRect = nil
-          resizingStartRect = nil
           activeResizeHandle = nil
         }
+      },
+      onDoubleClickFinish: {
+        guard !session.isIntelligenceBusy else { return }
+        session.copyCurrentImage(forceClose: true)
       }
-  }
-
-  private func resizedSelectionRect(
-    from start: CGRect,
-    handle: InlineAreaResizeHandle,
-    translation: CGSize,
-    containerSize: CGSize
-  ) -> CGRect {
-    let rect = start.standardized
-    let minSize = InlineAreaLayout.minimumSelectionSize
-    var minX = rect.minX
-    var maxX = rect.maxX
-    var minY = rect.minY
-    var maxY = rect.maxY
-
-    if handle.adjustsLeft {
-      minX = clamped(rect.minX + translation.width, min: 0, max: maxX - minSize)
-    }
-    if handle.adjustsRight {
-      maxX = clamped(rect.maxX + translation.width, min: minX + minSize, max: containerSize.width)
-    }
-    if handle.adjustsTop {
-      minY = clamped(rect.minY + translation.height, min: 0, max: maxY - minSize)
-    }
-    if handle.adjustsBottom {
-      maxY = clamped(rect.maxY + translation.height, min: minY + minSize, max: containerSize.height)
-    }
-
-    return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY).standardized
+    )
+    .frame(width: containerSize.width, height: containerSize.height)
   }
 
   private func selectionBorder(rect: CGRect) -> some View {
@@ -934,6 +913,8 @@ private struct InlineAreaAnnotateRootView: View {
   /// crosshair instead, so there's nothing for this to do there.
   private func updateNativeCursorForIndicator(_ isIndicatorVisible: Bool) {
     guard session.phase != .selecting else { return }
+    guard isHidingNativeCursorForMoveIndicator != isIndicatorVisible else { return }
+    isHidingNativeCursorForMoveIndicator = isIndicatorVisible
     if isIndicatorVisible {
       InlineAreaNativeCursor.hide()
     } else {
@@ -1151,7 +1132,7 @@ enum InlineAreaVerticalSide: String, CaseIterable {
   var opposite: InlineAreaVerticalSide { self == .above ? .below : .above }
 }
 
-private enum InlineAreaResizeHandle: CaseIterable, Identifiable {
+nonisolated enum InlineAreaResizeHandle: CaseIterable, Identifiable, Equatable, Sendable {
   case topLeft
   case top
   case topRight
@@ -1201,19 +1182,6 @@ private enum InlineAreaResizeHandle: CaseIterable, Identifiable {
     }
   }
 
-  var cursor: NSCursor {
-    switch self {
-    case .top, .bottom:
-      return .resizeUpDown
-    case .left, .right:
-      return .resizeLeftRight
-    case .topLeft, .bottomRight:
-      return InlineAreaResizeCursor.diagonal(nwse: true)
-    case .topRight, .bottomLeft:
-      return InlineAreaResizeCursor.diagonal(nwse: false)
-    }
-  }
-
   func position(in rect: CGRect) -> CGPoint {
     switch self {
     case .topLeft:
@@ -1232,6 +1200,22 @@ private enum InlineAreaResizeHandle: CaseIterable, Identifiable {
       return CGPoint(x: rect.minX, y: rect.maxY)
     case .left:
       return CGPoint(x: rect.minX, y: rect.midY)
+    }
+  }
+}
+
+@MainActor
+extension InlineAreaResizeHandle {
+  var cursor: NSCursor {
+    switch self {
+    case .top, .bottom:
+      return .resizeUpDown
+    case .left, .right:
+      return .resizeLeftRight
+    case .topLeft, .bottomRight:
+      return InlineAreaResizeCursor.diagonal(nwse: true)
+    case .topRight, .bottomLeft:
+      return InlineAreaResizeCursor.diagonal(nwse: false)
     }
   }
 }
@@ -1373,23 +1357,6 @@ private struct InlineAreaResizeHandlesOverlay: View {
   }
 }
 
-private struct InlineAreaResizeHandleHitTarget: View {
-  let handle: InlineAreaResizeHandle
-
-  var body: some View {
-    Color.clear
-      .frame(width: InlineAreaResizeHandleChrome.hitSize, height: InlineAreaResizeHandleChrome.hitSize)
-      .contentShape(Rectangle())
-      .onHover { hovering in
-        if hovering {
-          handle.cursor.set()
-        } else {
-          NSCursor.arrow.set()
-        }
-      }
-  }
-}
-
 struct InlineAreaControlPlacement {
   let toolbarWidth: CGFloat
   let propertiesWidth: CGFloat
@@ -1431,7 +1398,7 @@ struct InlineAreaControlPlacement {
   }
 }
 
-private enum InlineAreaToolbarMetrics {
+enum InlineAreaToolbarMetrics {
   static let iconButtonSize: CGFloat = ToolbarConstants.iconButtonSize
   static let iconSize: CGFloat = ToolbarConstants.iconSize
   static let buttonCornerRadius: CGFloat = ToolbarConstants.buttonCornerRadius
@@ -1464,7 +1431,9 @@ enum InlineAreaLayout {
   /// Distance from the selection edge when the dock has to sit inside it.
   static let intelligenceDockInnerInset: CGFloat = 12
 
-  /// Width that fits every toolbar item exactly: move grip, pinned tool groups, overflow button, undo and redo.
+  /// Width that fits every item in the unified single-line capsule:
+  /// move grip, pinned tool groups, overflow (`...`), undo/redo, recording (MP4/GIF),
+  /// scrolling capture, OCR, translate, pin, beautify studio, cancel, copy, and done.
   static func toolbarPreferredWidth(for layout: InlineAnnotateToolbarLayout = .default) -> CGFloat {
     let groups = layout.displayGroups
     let button = InlineAreaToolbarMetrics.iconButtonSize
@@ -1472,10 +1441,9 @@ enum InlineAreaLayout {
     let groupSpacing = groups.reduce(CGFloat(0)) {
       $0 + CGFloat(max($1.count - 1, 0)) * InlineAreaToolbarMetrics.groupSpacing
     }
-    let dividerCount = groups.count + 1
-    // Move grip + overflow (`...`) + undo + redo, alongside the pinned tools.
-    let buttonCount = toolCount + 4
-    let itemCount = 1 + dividerCount + groups.count + 1 + 2
+    let dividerCount = max(groups.count - 1, 0) + 4
+    let buttonCount = toolCount + 14
+    let itemCount = buttonCount + dividerCount
     return CGFloat(buttonCount) * button
       + groupSpacing
       + CGFloat(dividerCount) * InlineAreaToolbarMetrics.dividerWidth
@@ -1999,7 +1967,7 @@ enum InlineAreaControlGeometry {
   }
 }
 
-private enum InlineAreaChrome {
+enum InlineAreaChrome {
   static let controlCornerRadius: CGFloat = InlineAreaToolbarMetrics.buttonCornerRadius
   static let controlSize: CGFloat = InlineAreaToolbarMetrics.iconButtonSize
   static let propertyControlHeight: CGFloat = 24
@@ -2058,7 +2026,7 @@ private struct InlineAreaPanelChrome: ViewModifier {
   }
 }
 
-private extension View {
+extension View {
   /// `cornerRadius` is half the panel's short side, so every control panel is a capsule.
   func inlineAreaPanelChrome(cornerRadius: CGFloat) -> some View {
     modifier(InlineAreaPanelChrome(cornerRadius: cornerRadius))
@@ -2133,78 +2101,7 @@ private enum InlineAreaResizeCursor {
   }
 }
 
-private struct InlineAreaControlDeck<MoveGesture: Gesture>: View {
-  @ObservedObject var session: InlineAreaAnnotateSession
-  @Binding var toolbarLayout: InlineAnnotateToolbarLayout
-  let popoverEdge: Edge
-  let maxWidth: CGFloat
-  let moveGesture: MoveGesture
-
-  @State private var showsOverflowPopover = false
-  @State private var isCustomizingToolbar = false
-
-  var body: some View {
-    let groups = toolbarLayout.displayGroups
-
-    ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: InlineAreaToolbarMetrics.itemSpacing) {
-        InlineAreaMoveHandle()
-          .gesture(moveGesture)
-
-        InlineAreaDivider()
-
-        ForEach(Array(groups.enumerated()), id: \.offset) { index, tools in
-          if index > 0 {
-            InlineAreaDivider()
-          }
-          InlineAreaToolGroup(tools: tools, selectedTool: session.state.selectedTool) { tool in
-            session.state.activateTool(tool)
-          }
-        }
-
-        InlineAreaOverflowButton(
-          session: session,
-          toolbarLayout: $toolbarLayout,
-          popoverEdge: popoverEdge,
-          showsPopover: $showsOverflowPopover,
-          isCustomizing: $isCustomizingToolbar
-        )
-
-        InlineAreaDivider()
-
-        InlineAreaIconButton(
-          icon: "arrow.uturn.backward",
-          tooltip: L10n.Common.withShortcut(L10n.Common.undo, "⌘Z"),
-          isEnabled: session.state.canUndo && !session.state.agent.isRunning
-        ) {
-          session.state.undo()
-        }
-
-        InlineAreaIconButton(
-          icon: "arrow.uturn.forward",
-          tooltip: L10n.Common.withShortcut(L10n.Common.redo, "⇧⌘Z"),
-          isEnabled: session.state.canRedo && !session.state.agent.isRunning
-        ) {
-          session.state.redo()
-        }
-      }
-      .fixedSize(horizontal: true, vertical: false)
-      .liquidGlassGroup(spacing: Spacing.xs)
-    }
-    .frame(maxWidth: max(0, maxWidth - InlineAreaToolbarMetrics.horizontalPadding * 2))
-    .padding(.horizontal, InlineAreaToolbarMetrics.horizontalPadding)
-    .padding(.vertical, InlineAreaToolbarMetrics.verticalPadding)
-    .inlineAreaPanelChrome(cornerRadius: InlineAreaLayout.toolbarHeight / 2)
-    .contextMenu {
-      Button(L10n.AnnotateUI.customizeToolbarEllipsis) {
-        isCustomizingToolbar = true
-        showsOverflowPopover = true
-      }
-    }
-  }
-}
-
-private struct InlineAreaOverflowButton: View {
+struct InlineAreaOverflowButton: View {
   @ObservedObject var session: InlineAreaAnnotateSession
   @Binding var toolbarLayout: InlineAnnotateToolbarLayout
   let popoverEdge: Edge
@@ -2560,7 +2457,7 @@ private struct InlineAreaOverflowActionRow: View {
   }
 }
 
-private struct InlineAreaToolGroup: View {
+struct InlineAreaToolGroup: View {
   let tools: [AnnotationToolType]
   let selectedTool: AnnotationToolType
   let action: (AnnotationToolType) -> Void
@@ -2598,7 +2495,7 @@ private struct InlineAreaToolButton: View {
 }
 
 /// Drag grip for the whole selection (Space-drag does the same from the canvas).
-private struct InlineAreaMoveHandle: View {
+struct InlineAreaMoveHandle: View {
   @State private var isHovering = false
 
   var body: some View {
@@ -2624,7 +2521,7 @@ private struct InlineAreaMoveHandle: View {
   }
 }
 
-private struct InlineAreaIconButton: View {
+struct InlineAreaIconButton: View {
   let icon: String
   let tooltip: String
   var isEnabled: Bool = true
@@ -2647,7 +2544,7 @@ private struct InlineAreaIconButton: View {
   }
 }
 
-private struct InlineAreaDivider: View {
+struct InlineAreaDivider: View {
   var body: some View {
     RecordingToolbarDivider()
   }
@@ -3884,76 +3781,6 @@ private struct InlineAreaPropertyGroup<Content: View>: View {
   }
 }
 
-/// Done first (the one accent control), then Copy, Pin, Scrolling Capture, OCR, Translate,
-/// and Cancel set apart below the hairline.
-private struct InlineAreaActionRail: View {
-  @ObservedObject var session: InlineAreaAnnotateSession
-
-  var body: some View {
-    VStack(spacing: InlineAreaToolbarMetrics.actionRailSpacing) {
-      InlineAreaIconButton(
-        icon: "checkmark",
-        tooltip: L10n.Common.withShortcut(L10n.Common.done, "⌘S"),
-        isEnabled: !session.isIntelligenceBusy,
-        isProminent: true
-      ) {
-        Task { await session.finish() }
-      }
-
-      InlineAreaIconButton(
-        icon: "doc.on.doc",
-        tooltip: L10n.Common.withShortcut(L10n.AnnotateUI.copyToClipboard, "⌘C")
-      ) {
-        session.copyCurrentImage(keepOpen: NSEvent.modifierFlags.contains(.option))
-      }
-
-      InlineAreaIconButton(
-        icon: "pin",
-        tooltip: L10n.Common.withShortcut(L10n.PreferencesQuickAccess.pinToScreenAction, "⌘T"),
-        isEnabled: !session.isIntelligenceBusy
-      ) {
-        Task { await session.finishAndPin() }
-      }
-
-      InlineAreaIconButton(
-        icon: "arrow.up.and.down",
-        tooltip: session.state.annotations.isEmpty
-          ? L10n.Actions.scrollingCapture
-          : L10n.AnnotateUI.scrollingCaptureDisabledAfterAnnotating,
-        isEnabled: session.canStartScrollingCapture
-      ) {
-        session.startScrollingCapture()
-      }
-
-      InlineAreaIconButton(
-        icon: "text.viewfinder",
-        tooltip: L10n.Actions.captureTextOCR,
-        isEnabled: !session.isIntelligenceBusy
-      ) {
-        session.recognizeTextAndCopy()
-      }
-
-      InlineAreaIconButton(
-        icon: "translate",
-        tooltip: L10n.Translate.bobWindowTitle,
-        isEnabled: !session.isIntelligenceBusy
-      ) {
-        session.recognizeTextAndTranslate()
-      }
-
-      InlineAreaRailDivider()
-        .padding(.vertical, InlineAreaToolbarMetrics.actionRailDividerVerticalPadding)
-
-      InlineAreaIconButton(icon: "xmark", tooltip: L10n.Common.withShortcut(L10n.Common.cancel, "esc")) {
-        session.cancel()
-      }
-    }
-    .liquidGlassGroup(spacing: Spacing.xs)
-    .padding(InlineAreaToolbarMetrics.actionRailPadding)
-    .inlineAreaPanelChrome(cornerRadius: InlineAreaLayout.actionRailWidth / 2)
-  }
-}
-
 /// The AI dock with its result pills, stacked away from the selection edge it sits on.
 private struct InlineAreaIntelligenceDock: View {
   @ObservedObject var state: AnnotateState
@@ -3994,16 +3821,5 @@ private struct InlineAreaTranslationHost: ViewModifier {
     } else {
       content
     }
-  }
-}
-
-private struct InlineAreaRailDivider: View {
-  var body: some View {
-    Rectangle()
-      .fill(InlineAreaChrome.divider)
-      .frame(
-        width: InlineAreaToolbarMetrics.actionRailDividerWidth,
-        height: InlineAreaToolbarMetrics.actionRailDividerHeight
-      )
   }
 }

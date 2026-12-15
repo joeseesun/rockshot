@@ -105,6 +105,7 @@ screenshot_template = "Rockshot_{datetime}_{ms}"
 
 [capture.screenshot]
 format = "png"               # Windows: "png" | "jpeg" | "webp"
+area_selection_style = "instant"         # "instant"（默认松手即拍，⇧⌘7 走悬浮工具条） | "floating"（主区域截图也走选区悬浮工具条）
 show_cursor = false
 include_rockshot = false     # true 时允许截图中包含 Rockshot 自身窗口与悬浮 UI
 delayed_capture_seconds = 3
@@ -177,7 +178,10 @@ hide_desktop_icons = false   # Windows 独有：录制时隐藏桌面图标
 [annotate]
 watermark_text = ""          # Windows 独有：水印文字
 toolbar_pinned_slots = [...]  # macOS 独有：编辑器工具栏钉住的槽位 ID（family.<族> / tool.<工具>），其余进「更多」
-inline_toolbar_side = "above" # macOS 独有：截图并标注工具条偏好侧 "above" | "below"，放不下时换侧
+inline_toolbar_side = "below" # macOS 独有：截图并标注工具条偏好侧 "above" | "below"，放不下时换侧（默认 below）
+last_solid_color = "#1E293B"  # 记忆上次选择的非白色纯色背景 HEX（首次默认深色而非刺眼纯白）
+last_inset_color = "#0F172A"  # 记忆上次选择的非白色内嵌留边 HEX
+show_sidebar_on_open = false  # 标注编辑窗打开时是否默认展开侧边属性栏（默认 false，自适应紧凑打开）
 
 [shortcuts]                  # 新增段；值为平台各自的写法，另一端遇到时跳过
 area = "Ctrl+Shift+4"
@@ -262,3 +266,21 @@ Windows 安装包与更新源在 rockshot-windows 的 GitHub Releases，不进�
   - 比例预设：`Auto`、`1:1`（`Square1x1`）、`4:3`、`3:4`、`16:9`、`9:16`、`1.91:1`、`2.35:1`。
   - 统一布局计算（`BackdropStudioMath.ComputeLayout`）：当 `Inset > 0` 且检测到截图外缘非纯色（`HasSolidOuterEdges == false`）时，内图圆角按 `clamp(max(outerR - inset * 0.35, min(outerR, 10)), 0, min(w, h) * 0.5)` 收窄形成同心圆角；外缘纯色时保持内角 `0` 避免露出黑三角。
 - **装饰与投影**：支持 `WindowChrome` 窗口标题栏（32px/32pt 顶栏 + 三色窗口点）及 `AmbientShadow` 基于边缘/背景主色计算的低饱和环境染色投影。
+- **自适应紧凑窗体与记忆上次纯色**：打开标注编辑器时按截图尺寸 + 边框 Chrome 自适应计算工作区上限（`≤88%`）内的紧凑窗体并默认收起侧边栏（`show_sidebar_on_open = false`）；拖滑块自动开启背景或切换纯色/Inset 时，沿用 `last_solid_color` / `last_inset_color`（默认深灰蓝而非纯白）。
+
+## 13. 选区悬浮条统一截图录屏 & 8 向边框缩放指针契约
+
+- **双模式区域入口（`capture.screenshot.area_selection_style`）**：默认 `"instant"`（主快捷键 `⇧⌘4` 松手即拍），`⇧⌘7` 为统一 PixPin/QQ 式单行悬浮工具条（停靠选区下方，按需切 `"floating"` 可让 `⇧⌘4` 也进入悬浮条）；悬浮条点击录制视频/GIF 默认 **1 次点击直接开录**（免二次工具条），按住 `⌥ Option` 点击可先进入录前参数栏。
+- **微信式选区四角与全边框缩放光标**：选区与录屏框四角（24pt/12dip）及四条全长边框（14pt/7dip）悬停统一切换为 `↖↘` / `↗↙` / `↕` / `↔` 方向调整指针，框内切换移动抓手，明确提示可直接拖拽微调。
+- **视频/GIF 原位播放与 6 套点击特效**：快访浮卡与剪贴板历史直接动态播放 GIF/视频；录屏 Studio 与无损 GIF 底片均支持 6 套鼠标点击动效与左右键分色。
+
+## 12. 标注扩展属性与拼图工作室 2.0 跨端契约
+
+- **标注工具扩展（`AnnotationProperties` / `ArrowGeometry`）**：
+  - 文字：`isBold: Bool`（支持真粗体回退合成加粗，macOS `⌘B` / Win `Ctrl+B`）与 `hasTextOutline: Bool`（双通道高对比外描边；在 `.blur` 区域上方创建文字时自动启用加粗 + 外描边）；拖左右边柄仅调换行宽度不改字号，拖四角保持字号等比缩放。
+  - 箭头样式（`ArrowStyle`）：`straight`、`curvedLeft`、`curvedRight`、`elbow`（自适应 90° H-V-H / V-H-V 直角折线）、`polyline`（多顶点手绘折线，`Shift` 吸附 45°/90°，支持逐点拖拽与 `cornerRadius` 圆角过渡）；`ArrowGeometry` 持久化 `waypoints` 与 `cornerRadius`。
+  - 单图局部非破坏裁剪：`AnnotationProperties.imageCropRect`（左上角原点归一化 `0...1`），支持双击嵌入式贴图拖拽四边/四角裁剪与「还原裁剪」，不销毁原图像素。
+  - 默认参数隔离与即时记忆：`counterSize`（编号大小）与 `blurIntensity` 独立于线条 `strokeWidth`；在选中编号/箭头/文本框状态下微调字号、大小、颜色、加粗、描边或圆角，同步记为后续新建默认样式。
+- **拼图与前后对比工作室 2.0（`ComposerState` / `BentoComposerEngine`）**：
+  - 12 种版式分组：长图与步骤（`verticalStrip`、`horizontalStrip`、`verticalStepFlow`、`stepFlow`）、网格与便当（`autoGrid`、`justifiedMasonry` Flickr 等高行打包、`bentoDuo`、`bentoHeroStack`、`topHeroBottomStack`、`bentoGrid`）、前后对比（`beforeAfterSideBySide`、`beforeAfterSplit`）。
+  - 容量上限提升至 `12` 张，支持 Vision 显著性智能焦点居中（`Fill`）、`Fit` 完整显示、单卡缩放/平移/局部裁剪/底部说明文字、可拖拽 BSP 与对比分割线，以及「去标注」一键无缝转入 Annotate。

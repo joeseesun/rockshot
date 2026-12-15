@@ -3,10 +3,10 @@
 //  Rockshot
 //
 /**
- * [INPUT]: 依赖 ComposerState 的拼图状态与动作；依赖 ComposerControls（检查器卡片、视觉选项、滑杆、背景网格）；
- *          依赖 BentoLayoutKind 的版式目录与 ComposerEmptyState（含最近剪贴板胶片条）。
- * [OUTPUT]: 提供 ComposerBentoPreview（画布舞台实时预览 + 尺寸元信息胶囊）与
- *           ComposerBentoSidebar（带矢量示意图的版式选择、图片卡槽排序、前后角标、画布与背景）。
+ * [INPUT]: 依赖 ComposerState 的拼图状态与动作；依赖 ComposerControls 与 ComposerBentoSelectedSlotSection；
+ *          依赖 BentoLayoutKind 的 12 种版式目录与 ComposerEmptyState（含最近剪贴板胶片条）。
+ * [OUTPUT]: 提供 ComposerBentoPreview（交互式画布舞台实时预览 + 选卡平移 + 分割线拖拽 + 尺寸元信息胶囊）与
+ *           ComposerBentoSidebar（分组矢量示意图版式选择、图片卡槽与单卡精修、角标、画布与背景）。
  * [POS]: 拼图与前后对比工作室的视图层。视觉统一到 Rockshot 原生自适应浅/深色语言，
  *        支持直接从剪贴板历史选图与拖入任意图片，全程零悬停抖动。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -28,7 +28,7 @@ struct ComposerBentoPreview: View {
       ComposerEmptyState(
         icon: "rectangle.grid.2x2",
         title: "拼图与前后对比工作室",
-        subtitle: "拖入 2–5 张图片，或直接点选下方最近剪贴板截图，一键生成精致的 Bento 拼图与改版前后对比图。",
+        subtitle: "拖入 2–12 张图片，或直接点选下方最近剪贴板截图，支持长拼图、步骤流、瀑布流与前后对比。",
         primaryButtonTitle: L10n.Composer.addImages,
         allowsMultiple: true,
         maxSelection: ComposerState.maxBentoImages,
@@ -54,13 +54,31 @@ struct ComposerBentoPreview: View {
   private var stageCanvas: some View {
     ZStack {
       if let image = state.bentoPreview {
-        Image(decorative: image, scale: 1)
-          .resizable()
-          .interpolation(.high)
-          .scaledToFit()
-          .clipShape(RoundedRectangle(cornerRadius: state.bentoStyle.roundsCanvas ? 12 : 4, style: .continuous))
-          .shadow(color: .black.opacity(0.18), radius: 22, y: 10)
-          .opacity(state.isComposing ? 0.72 : 1)
+        GeometryReader { proxy in
+          let fitted = Self.fittedImageFrame(
+            imageSize: CGSize(width: image.width, height: image.height),
+            in: proxy.size
+          )
+          ZStack(alignment: .topLeading) {
+            Image(decorative: image, scale: 1)
+              .resizable()
+              .interpolation(.high)
+              .frame(width: fitted.width, height: fitted.height)
+              .clipShape(RoundedRectangle(cornerRadius: state.bentoStyle.roundsCanvas ? 12 : 4, style: .continuous))
+              .shadow(color: .black.opacity(0.18), radius: 22, y: 10)
+              .opacity(state.isComposing ? 0.78 : 1)
+              .position(x: fitted.midX, y: fitted.midY)
+
+            if let plan = state.bentoLayoutPlan {
+              BentoStageInteractiveOverlay(
+                state: state,
+                plan: plan,
+                renderedFrame: fitted
+              )
+            }
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
       } else if state.bentoImages.count == 1 {
         singleImagePrompt
       }
@@ -74,6 +92,22 @@ struct ComposerBentoPreview: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .animation(.easeOut(duration: 0.14), value: state.isComposing)
+  }
+
+  private static func fittedImageFrame(imageSize: CGSize, in containerSize: CGSize) -> CGRect {
+    guard imageSize.width > 0, imageSize.height > 0,
+          containerSize.width > 0, containerSize.height > 0 else {
+      return .zero
+    }
+    let scale = min(containerSize.width / imageSize.width, containerSize.height / imageSize.height)
+    let w = imageSize.width * scale
+    let h = imageSize.height * scale
+    return CGRect(
+      x: (containerSize.width - w) / 2,
+      y: (containerSize.height - h) / 2,
+      width: w,
+      height: h
+    )
   }
 
   /// 仅放了 1 张图时的友好引导态：展示当前图并引导再添 1 张。
@@ -138,6 +172,12 @@ struct ComposerBentoPreview: View {
 
       Spacer()
 
+      if let plan = state.bentoLayoutPlan, !plan.dividerHandles.isEmpty {
+        Text("提示：拖拽卡片可调取景，拖拽分隔条可调比例")
+          .font(.system(size: 11))
+          .foregroundStyle(.tertiary)
+      }
+
       if state.layoutKind.isBeforeAfter, state.bentoImages.count >= 2 {
         ComposerStudioButton(
           title: L10n.Composer.swapOrder,
@@ -165,8 +205,9 @@ struct ComposerBentoSidebar: View {
     VStack(alignment: .leading, spacing: 12) {
       layoutSection
       imagesSection
+      ComposerBentoSelectedSlotSection(state: state)
       if state.layoutKind.isBeforeAfter { badgeSection }
-      if state.layoutKind == .stepFlow { stepBadgeSection }
+      if state.layoutKind.isStepFlow { stepBadgeSection }
       canvasSection
       backdropSection
     }
@@ -178,29 +219,55 @@ struct ComposerBentoSidebar: View {
 
   private var layoutSection: some View {
     ComposerSection(title: L10n.Composer.layout) {
-      LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-        ForEach(state.availableLayouts) { kind in
-          ComposerVisualChip(
-            title: Self.title(for: kind),
-            isSelected: state.layoutKind == kind
-          ) {
-            state.layoutKind = kind
-          } glyph: {
-            BentoLayoutGlyph(kind: kind)
+      VStack(alignment: .leading, spacing: 10) {
+        ForEach(BentoLayoutGroup.allCases) { group in
+          let layouts = state.availableLayouts.filter { $0.group == group }
+          if !layouts.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+              Text(Self.groupTitle(for: group))
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.tertiary)
+              LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                ForEach(layouts) { kind in
+                  ComposerVisualChip(
+                    title: Self.title(for: kind),
+                    isSelected: state.layoutKind == kind
+                  ) {
+                    state.layoutKind = kind
+                  } glyph: {
+                    BentoLayoutGlyph(kind: kind)
+                  }
+                }
+              }
+            }
           }
         }
       }
     }
   }
 
+  static func groupTitle(for group: BentoLayoutGroup) -> String {
+    switch group {
+    case .strip: L10n.Composer.groupStrip
+    case .grid: L10n.Composer.groupGrid
+    case .compare: L10n.Composer.groupCompare
+    }
+  }
+
   static func title(for kind: BentoLayoutKind) -> String {
     switch kind {
-    case .beforeAfterSideBySide: L10n.Composer.layoutBeforeAfter
-    case .beforeAfterSplit: L10n.Composer.layoutSplit
+    case .verticalStrip: L10n.Composer.layoutVerticalStrip
+    case .horizontalStrip: L10n.Composer.layoutHorizontalStrip
+    case .verticalStepFlow: L10n.Composer.layoutVerticalSteps
+    case .stepFlow: L10n.Composer.layoutSteps
+    case .autoGrid: L10n.Composer.layoutAutoGrid
+    case .justifiedMasonry: L10n.Composer.layoutJustifiedMasonry
     case .bentoDuo: L10n.Composer.layoutDuo
     case .bentoHeroStack: L10n.Composer.layoutHero
+    case .topHeroBottomStack: L10n.Composer.layoutTopHero
     case .bentoGrid: L10n.Composer.layoutGrid
-    case .stepFlow: L10n.Composer.layoutSteps
+    case .beforeAfterSideBySide: L10n.Composer.layoutBeforeAfter
+    case .beforeAfterSplit: L10n.Composer.layoutSplit
     }
   }
 
@@ -220,6 +287,9 @@ struct ComposerBentoSidebar: View {
             totalCount: state.bentoImages.count,
             image: image,
             title: state.bentoURLs.indices.contains(index) ? state.bentoURLs[index].lastPathComponent : "Image \(index + 1)",
+            isSelected: state.selectedSlotIndex == index,
+            hasEdits: state.slotAdjustments.indices.contains(index) && state.slotAdjustments[index].hasCustomEdits,
+            onSelect: { state.selectedSlotIndex = index },
             onMoveUp: { state.moveBentoImage(at: index, by: -1) },
             onMoveDown: { state.moveBentoImage(at: index, by: 1) },
             onRemove: { state.removeBentoImage(at: index) }
@@ -355,6 +425,139 @@ struct ComposerBentoSidebar: View {
 }
 
 // ============================================================
+// MARK: - 舞台交互覆盖层（选卡平移 + 拖拽分割线）
+// ============================================================
+
+private struct BentoStageInteractiveOverlay: View {
+  @ObservedObject var state: ComposerState
+  let plan: BentoLayoutPlan
+  let renderedFrame: CGRect
+
+  @State private var panStartOffset: CGSize?
+  @State private var hoveringDividerID: String?
+
+  private var scaleX: CGFloat {
+    renderedFrame.width / max(plan.canvasSize.width, 1)
+  }
+
+  private var scaleY: CGFloat {
+    renderedFrame.height / max(plan.canvasSize.height, 1)
+  }
+
+  var body: some View {
+    ZStack(alignment: .topLeading) {
+      // 点击空白背景取消选中
+      Color.clear
+        .contentShape(Rectangle())
+        .frame(width: renderedFrame.width, height: renderedFrame.height)
+        .onTapGesture {
+          state.selectedSlotIndex = nil
+        }
+
+      // 卡片点击选中 + Fill 平移拖拽
+      ForEach(Array(plan.cells.enumerated()), id: \.offset) { _, cell in
+        let isSelected = state.selectedSlotIndex == cell.imageIndex
+        let rect = CGRect(
+          x: cell.clipRect.minX * scaleX,
+          y: cell.clipRect.minY * scaleY,
+          width: cell.clipRect.width * scaleX,
+          height: cell.clipRect.height * scaleY
+        )
+        RoundedRectangle(cornerRadius: plan.cornerRadius * scaleX, style: .continuous)
+          .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: isSelected ? 2 : 0)
+          .background(Color.white.opacity(0.001))
+          .frame(width: max(rect.width, 1), height: max(rect.height, 1))
+          .offset(x: rect.minX, y: rect.minY)
+          .onTapGesture {
+            state.selectedSlotIndex = cell.imageIndex
+          }
+          .gesture(
+            DragGesture(minimumDistance: 4)
+              .onChanged { value in
+                state.selectedSlotIndex = cell.imageIndex
+                let idx = cell.imageIndex
+                guard state.slotAdjustments.indices.contains(idx),
+                      state.slotAdjustments[idx].contentMode == .fill else { return }
+                let base = panStartOffset ?? state.slotAdjustments[idx].panOffset
+                if panStartOffset == nil { panStartOffset = base }
+                let normDX = (value.translation.width / max(rect.width * 0.5, 1))
+                let normDY = -(value.translation.height / max(rect.height * 0.5, 1))
+                let nextPan = CGSize(
+                  width: min(max(base.width + normDX, -1), 1),
+                  height: min(max(base.height + normDY, -1), 1)
+                )
+                state.updateSlotAdjustment(at: idx, debounce: 0.03) {
+                  $0.panOffset = nextPan
+                }
+              }
+              .onEnded { _ in
+                panStartOffset = nil
+              }
+          )
+      }
+
+      // 可拖拽 BSP / Split 分割线手柄
+      ForEach(plan.dividerHandles) { handle in
+        let handleRect = CGRect(
+          x: handle.lineRect.minX * scaleX,
+          y: handle.lineRect.minY * scaleY,
+          width: handle.lineRect.width * scaleX,
+          height: handle.lineRect.height * scaleY
+        )
+        let hitW = handle.axis == .vertical ? max(handleRect.width, 14) : max(handleRect.width, 20)
+        let hitH = handle.axis == .horizontal ? max(handleRect.height, 14) : max(handleRect.height, 20)
+        let isHovering = hoveringDividerID == handle.id
+
+        ZStack {
+          Capsule(style: .continuous)
+            .fill(Color.accentColor.opacity(isHovering ? 0.92 : 0.45))
+            .frame(
+              width: handle.axis == .vertical ? 4 : min(34, max(16, hitW * 0.25)),
+              height: handle.axis == .horizontal ? 4 : min(34, max(16, hitH * 0.25))
+            )
+            .shadow(color: .black.opacity(0.25), radius: 2)
+        }
+        .frame(width: hitW, height: hitH)
+        .contentShape(Rectangle())
+        .position(x: handleRect.midX, y: handleRect.midY)
+        .onHover { hovering in
+          if hovering {
+            hoveringDividerID = handle.id
+            if handle.axis == .vertical {
+              NSCursor.resizeLeftRight.push()
+            } else {
+              NSCursor.resizeUpDown.push()
+            }
+          } else if hoveringDividerID == handle.id {
+            hoveringDividerID = nil
+            NSCursor.pop()
+          }
+        }
+        .gesture(
+          DragGesture(minimumDistance: 1)
+            .onChanged { value in
+              let canvasCoord: CGFloat = handle.axis == .vertical
+                ? value.location.x / max(scaleX, 0.0001)
+                : value.location.y / max(scaleY, 0.0001)
+              let nextRatio = (canvasCoord - handle.originCoordinate) / max(handle.spanLength, 1)
+              state.updateDividerRatio(target: handle.target, ratio: nextRatio, range: handle.range, debounce: 0.03)
+            }
+            .onEnded { value in
+              let canvasCoord: CGFloat = handle.axis == .vertical
+                ? value.location.x / max(scaleX, 0.0001)
+                : value.location.y / max(scaleY, 0.0001)
+              let nextRatio = (canvasCoord - handle.originCoordinate) / max(handle.spanLength, 1)
+              state.updateDividerRatio(target: handle.target, ratio: nextRatio, range: handle.range, debounce: 0)
+            }
+        )
+      }
+    }
+    .frame(width: renderedFrame.width, height: renderedFrame.height)
+    .position(x: renderedFrame.midX, y: renderedFrame.midY)
+  }
+}
+
+// ============================================================
 // MARK: - 单张图片槽位行（固定几何，零悬停抖动）
 // ============================================================
 
@@ -363,6 +566,9 @@ private struct BentoImageSlotRow: View {
   let totalCount: Int
   let image: CGImage
   let title: String
+  let isSelected: Bool
+  let hasEdits: Bool
+  let onSelect: () -> Void
   let onMoveUp: () -> Void
   let onMoveDown: () -> Void
   let onRemove: () -> Void
@@ -373,9 +579,9 @@ private struct BentoImageSlotRow: View {
     HStack(spacing: 8) {
       Text("\(index + 1)")
         .font(.system(size: 10.5, weight: .bold).monospacedDigit())
-        .foregroundStyle(Color.accentColor)
+        .foregroundStyle(isSelected ? .white : Color.accentColor)
         .frame(width: 18, height: 18)
-        .background(Circle().fill(Color.accentColor.opacity(0.14)))
+        .background(Circle().fill(isSelected ? Color.accentColor : Color.accentColor.opacity(0.14)))
 
       Image(decorative: image, scale: 1)
         .resizable()
@@ -389,13 +595,13 @@ private struct BentoImageSlotRow: View {
 
       VStack(alignment: .leading, spacing: 1) {
         Text(title)
-          .font(.system(size: 11.5, weight: .medium))
+          .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
           .foregroundStyle(.primary.opacity(0.88))
           .lineLimit(1)
           .truncationMode(.middle)
-        Text("\(image.width) × \(image.height)")
+        Text(hasEdits ? "\(image.width) × \(image.height) · 已微调" : "\(image.width) × \(image.height)")
           .font(.system(size: 9.5).monospacedDigit())
-          .foregroundStyle(.tertiary)
+          .foregroundStyle(hasEdits ? Color.accentColor : Color.secondary.opacity(0.75))
       }
 
       Spacer(minLength: 4)
@@ -405,18 +611,29 @@ private struct BentoImageSlotRow: View {
         ComposerIconButton(systemName: "chevron.down", label: L10n.Composer.moveLater, isEnabled: index < totalCount - 1, action: onMoveDown)
         ComposerIconButton(systemName: "xmark", label: L10n.Composer.removeImage, isDestructive: true, action: onRemove)
       }
-      .opacity(isHovering ? 1 : 0.55)
+      .opacity(isHovering || isSelected ? 1 : 0.55)
     }
     .padding(.horizontal, 7)
     .frame(height: 42)
     .background(
       RoundedRectangle(cornerRadius: 9, style: .continuous)
-        .fill(Color.primary.opacity(isHovering ? 0.065 : 0.03))
+        .fill(
+          isSelected
+            ? Color.accentColor.opacity(0.12)
+            : Color.primary.opacity(isHovering ? 0.065 : 0.03)
+        )
     )
     .overlay(
       RoundedRectangle(cornerRadius: 9, style: .continuous)
-        .strokeBorder(Color.primary.opacity(isHovering ? 0.12 : 0.05), lineWidth: 0.75)
+        .strokeBorder(
+          isSelected
+            ? Color.accentColor.opacity(0.6)
+            : Color.primary.opacity(isHovering ? 0.12 : 0.05),
+          lineWidth: isSelected ? 1 : 0.75
+        )
     )
+    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+    .onTapGesture(perform: onSelect)
     .onHover { isHovering = $0 }
   }
 }
@@ -431,6 +648,63 @@ private struct BentoLayoutGlyph: View {
   var body: some View {
     Group {
       switch kind {
+      case .verticalStrip:
+        VStack(spacing: 2) {
+          tile(opacity: 0.75)
+          tile(opacity: 0.5)
+          tile(opacity: 0.75)
+        }
+        .frame(width: 14, height: 22)
+
+      case .horizontalStrip:
+        HStack(spacing: 2) {
+          tile(opacity: 0.75)
+          tile(opacity: 0.5)
+          tile(opacity: 0.75)
+        }
+        .frame(width: 36, height: 14)
+
+      case .verticalStepFlow:
+        VStack(spacing: 1) {
+          tile(opacity: 0.55).frame(height: 5)
+          Image(systemName: "arrow.down").font(.system(size: 5, weight: .bold))
+          tile(opacity: 0.75).frame(height: 5)
+          Image(systemName: "arrow.down").font(.system(size: 5, weight: .bold))
+          tile(opacity: 0.9).frame(height: 5)
+        }
+        .frame(width: 18, height: 24)
+
+      case .stepFlow:
+        HStack(spacing: 2) {
+          tile(opacity: 0.45)
+          Image(systemName: "arrow.right").font(.system(size: 6, weight: .bold))
+          tile(opacity: 0.65)
+          Image(systemName: "arrow.right").font(.system(size: 6, weight: .bold))
+          tile(opacity: 0.85)
+        }
+        .frame(width: 38, height: 18)
+
+      case .autoGrid:
+        VStack(spacing: 2) {
+          HStack(spacing: 2) { tile(opacity: 0.7); tile(opacity: 0.6); tile(opacity: 0.5) }
+          HStack(spacing: 2) { tile(opacity: 0.5); tile(opacity: 0.7); tile(opacity: 0.6) }
+        }
+        .frame(width: 34, height: 20)
+
+      case .justifiedMasonry:
+        VStack(spacing: 2) {
+          HStack(spacing: 2) {
+            tile(opacity: 0.8).frame(width: 18)
+            tile(opacity: 0.55).frame(width: 14)
+          }
+          HStack(spacing: 2) {
+            tile(opacity: 0.5).frame(width: 10)
+            tile(opacity: 0.7).frame(width: 12)
+            tile(opacity: 0.6).frame(width: 10)
+          }
+        }
+        .frame(width: 36, height: 20)
+
       case .beforeAfterSideBySide:
         HStack(spacing: 3) {
           tile(opacity: 0.45)
@@ -472,6 +746,18 @@ private struct BentoLayoutGlyph: View {
         }
         .frame(width: 34, height: 20)
 
+      case .topHeroBottomStack:
+        VStack(spacing: 2) {
+          tile(opacity: 0.82).frame(height: 11)
+          HStack(spacing: 2) {
+            tile(opacity: 0.5)
+            tile(opacity: 0.5)
+            tile(opacity: 0.5)
+          }
+          .frame(height: 7)
+        }
+        .frame(width: 34, height: 20)
+
       case .bentoGrid:
         VStack(spacing: 3) {
           HStack(spacing: 3) {
@@ -484,16 +770,6 @@ private struct BentoLayoutGlyph: View {
           }
         }
         .frame(width: 32, height: 20)
-
-      case .stepFlow:
-        HStack(spacing: 2) {
-          tile(opacity: 0.45)
-          Image(systemName: "arrow.right").font(.system(size: 6, weight: .bold))
-          tile(opacity: 0.65)
-          Image(systemName: "arrow.right").font(.system(size: 6, weight: .bold))
-          tile(opacity: 0.85)
-        }
-        .frame(width: 38, height: 18)
       }
     }
   }

@@ -14,8 +14,8 @@
   <a href="https://rockshot.qiaomu.ai"><img alt="官方网站" src="https://img.shields.io/badge/%E5%AE%98%E7%BD%91-rockshot.qiaomu.ai-111827?style=flat-square" /></a>
   <img alt="平台支持" src="https://img.shields.io/badge/macOS-13%2B%20(Apple%20Silicon%20%2B%20Intel)-111827?style=flat-square" />
   <img alt="Apple 公证" src="https://img.shields.io/badge/Apple-Developer%20ID%20%2B%20Notarized-0F766E?style=flat-square" />
-  <a href="https://github.com/joeseesun/rockshot-windows/releases"><img alt="Windows 版" src="https://img.shields.io/badge/Windows-10%2F11%20v0.6.9-334155?style=flat-square" /></a>
-  <a href="https://github.com/joeseesun/rockshot-linux/releases/latest"><img alt="Linux 版" src="https://img.shields.io/badge/Linux-X11%2FWayland%20v0.6.10-1E293B?style=flat-square" /></a>
+  <a href="https://github.com/joeseesun/rockshot-windows/releases"><img alt="Windows 版" src="https://img.shields.io/badge/Windows-10%2F11%20v0.6.10-334155?style=flat-square" /></a>
+  <a href="https://github.com/joeseesun/rockshot-linux/releases/latest"><img alt="Linux 版" src="https://img.shields.io/badge/Linux-X11%2FWayland%20v0.6.11-1E293B?style=flat-square" /></a>
   <a href="LICENSE"><img alt="开源协议" src="https://img.shields.io/badge/License-BSD--3--Clause-475569?style=flat-square" /></a>
 </p>
 
@@ -53,14 +53,14 @@
 
 | 模块 | 你能直接得到什么 |
 | :--- | :--- |
-| **全场景截图、超级钉图与统一临时中转浮岛** | 默认开启**冻结屏幕所见即所截**（菜单栏弹层、通知中心与播放中视频帧瞬间定格），底部磨砂模式胶囊一键或按 `A` / 拖拽前 `Space` 切窗口、`F` 切冻结/实况；覆盖全屏、区域、窗口、UI 智能元素与**框选即拍滚动长截图**（高对比度暗色胶囊 HUD、一键自动滚动自动吸附光标激活目标窗、620ms 惯性尾帧跟踪与「完成并标注」直达编辑）；`⇧⌘8` 直钉桌面，滚轮缩放低至 `5%`，支持 **Hover 顶部移动控制条**、按住 `Space` 抓手拖窗、**三档响应式精简控件**、Live Text 划词取字、边框美化开关与**统一便携临时中转浮岛（Drop Shelf）** |
+| **全场景截图、一体化悬浮条、超级钉图与Drop Shelf** | 默认开启**冻结屏幕所见即所截**，`⇧⌘4` 默认松手即拍（可在设置切悬浮样式），`⇧⌘7` 展开 PixPin/QQ 式单行下沿悬浮条（集成标注、**1 次点击直录视频/GIF**、OCR/翻译/长图/贴图/美化跳转），选区与录屏框四角与全长四边呈现**微信式 8 向悬停缩放指针**；底部磨砂模式胶囊一键或按 `A` / 拖拽前 `Space` 切窗口、`F` 切冻结/实况；`⇧⌘8` 直钉桌面，滚轮缩放低至 `5%`，支持 Hover 顶部移动控制条、Live Text 划词取字与**统一便携临时中转浮岛（Drop Shelf）** |
 | **统一可折叠双栏 OCR 与截图翻译 / 划词翻译** | `⇧⌘2` 识字与 `⇧⌘1` 截图翻译保持独立入口并共享**可折叠双栏对照窗**（顶栏一键收起左栏变 440pt 紧凑卡片）：OCR 左栏支持原图直接划词联动、右栏改字/合并换行（`⌘⇧J`）/`⌘T` 携图原地切翻译；翻译左栏支持**原图 / 原图译文**原位切换与复制译图、右栏多引擎对照与朗读；另支持全局划词翻译（`⌥⇧D`）、表格/代码结构化 OCR、放大镜取色（`X`/`C`）与像素标尺 |
 | **剪贴板融合面板与防膨胀护栏** | 文本/链接/代码/颜色/图片/音视频/文件自动分类（截图与文本同样支持**标签编辑与 `#tag` 筛选**、双层中性卡片与列表分栏检查器）；原生 AppKit 文件拖出与微信 PNG 物化；`1/7/30天/永久` 四档保留与跨应用语义去重；斜杠秒筛、即敲即算/净链/脱敏灵动动作、连续粘贴栈与三档防膨胀护栏 |
 | **标注美化 2.0 与多图同画布拼接** | **Backdrop Studio 2.0**（渐变 / 8 套程序化影棚纹理 / 壁纸填充+模糊压暗 / 纯色、5 套自然光影叠加、8 种社交比例、`Inset` 同心留边与环境染色阴影）、macOS/Arc 窗口顶栏外框、一键隐私脱敏与聊天头像昵称打码、原位擦字重写、焦点放大卡，未选中对象按 `⌘C` 直接拷整图、非编辑态按 `Enter`/`⌘Enter` 复制并关闭，支持多图拖入与「从剪贴板添加拼接图片」同画布自由排布 |
 | **AI 标注、一键发送 AI 与 38 套模型预设** | 编辑器内 `⌘K` 一句话调用本机 Apple Intelligence / 38 套云端与本机免 Key 模型（DeepSeek、词元跳动、硅基流动、OpenRouter、OpenCode Go、Claude Anthropic、Ollama、Magpie、LM Studio、MLX 等）/ Claude Code / Codex 动手标注；卡片右键一键发给桌面 AI 应用 |
 | **截图原位翻译（`⇧⌘1`）** | 框选后在原图上显示译文，支持对照原图、切换语言和引擎、复制译图。按住 `⌥` 松开鼠标可用原来的文字翻译窗口。 |
 | **长图语义切片与 Bento 拼图（`⌥⇧B`）** | 原生浅/深色自适应工作室，内置最近剪贴板快选胶片条与画廊选择器；长截图按小红书 `3:4`、`4:5`、`1:1`、`16:9` 零断行切片（左侧切线图点击跳页）；6 种矢量示意 Bento / 前后对比版式 |
-| **防翻车录屏与弹簧运镜剪辑** | 录前实时摄像头画中画预览与磁吸摆放、麦克风电平监测、静音提醒；录后自带弹簧跟随鼠标运镜、动态模糊与本机双语字幕 |
+| **防翻车录屏、6 套点击特效与无损 GIF Studio** | 录前实时摄像头画中画预览与磁吸摆放、麦克风电平监测、静音提醒；快访浮卡与剪贴板历史原位动态播放视频/GIF；录后自带弹簧跟随运镜、动态模糊、**6 套鼠标点击特效与左右键分色**，GIF 全程保留无损底片与点击轨迹可随时替换重导，以及本机双语字幕 |
 | **无头 CLI 与极致速度内存表现** | 默认就绪 `~/.local/bin/rockshot`，支持无遮挡截窗口、丝绸美化与 OCR 步骤标注；截后零盘往返内存直传、阴影与背景 10× 渲染提速与 48MB 缓存上限、裁切后瞬时释放冻结底图、无字画面 `<1ms` 预筛免唤 OCR，Vision 子进程闲置 10s 自动归还约 `135MB` 权重内存 |
 
 ---
@@ -270,7 +270,7 @@ rockshot record window --app "Cursor" --duration 8 --gif -o demo.gif
 | `⇧⌘3` | 全屏截图 | `⇧⌘2` | 识别文字 / 结构化表格代码 OCR |
 | `⇧⌘9` | 截取当前活动窗口 | `⇧⌘1` | 框选截图原位翻译 |
 | `⇧⌘6` | 滚动长截图（吸顶栏自动去重） | `⇧⌘1` | 提取图像主体（一键抠图） |
-| `⇧⌘7` | 区域截图并直接进入标注编辑器 | `⇧⌘8` | 区域截图并直接钉到桌面（Super Pin） |
+| `⇧⌘7` | 统一悬浮标注与一键录视频/GIF控制条 | `⇧⌘8` | 区域截图并直接钉到桌面（Super Pin） |
 | `⇧⌘5` | 开始 / 停止录屏或 GIF | `⌥⇧B` | 打开拼图对比工作室（Bento Studio） |
 | `⌃⌘⇧4` | 重复上一次区域截图 | `⌥⇧M` / `⌘K` | 像素级屏幕标尺 / 编辑器内 AI 标注剪辑 |
 
@@ -347,7 +347,7 @@ Or install manually:
 ## Complete Feature Guide (Aligned with Official Website)
 
 ### 1. Capture
-- **WYSIWYG Freeze & Full-spectrum capture**: Screen freezing is enabled by default so transient menu bar popovers, Notification Center, and live playing video frames lock on the exact frame you hit capture. A bottom-center frosted mode pill (`Region` / `Window A` / `Frozen F`) lets you click or press `A` / pre-drag `Space` to toggle Region ⇄ Window mode (mid-drag `Space` still moves the selection) and `F` to toggle Frozen ⇄ Live in place. Supports fullscreen (`⇧⌘3`), area (`⇧⌘4`), window (`⇧⌘9`), Smart Element snapping, and software cursor filtering.
+- **WYSIWYG Freeze & PixPin-Style Unified Floating Bar (`⇧⌘7`)**: Screen freezing is enabled by default so transient popovers and video frames lock instantly; `⇧⌘4` keeps fast release-to-capture (switchable in Settings), while `⇧⌘7` docks a single-row floating capsule below the selection combining inline markup tools, **1-click immediate MP4/GIF recording** (hold `⌥` for pre-record setup), scrolling capture, OCR, Translate, Pin, and Beautify handoff—with **WeChat-style 8-way corner & full-edge resize hover cursors**. A bottom-center frosted mode pill (`Region` / `Window A` / `Frozen F`) lets you click or press `A` / pre-drag `Space` to toggle Region ⇄ Window mode and `F` to toggle Frozen ⇄ Live in place. Supports fullscreen (`⇧⌘3`), area (`⇧⌘4`), window (`⇧⌘9`), Smart Element snapping, and software cursor filtering.
 - **De-duplicated Scrolling Capture (`⇧⌘6`)**: Starts capturing immediately on selection with a high-contrast dark capsule HUD (`Auto Scroll` | `Cancel` · `Finish & Annotate` · `Done`), one-click Auto Scroll that warps the pointer into the safe interior and activates the target app, 620ms inertia tail tracking, and automatic sticky-header / floating-button removal.
 - **Series-friendly workflow**: Repeat the last region with `⌃⌘⇧4`, and optionally hide desktop icons & widgets during captures.
 

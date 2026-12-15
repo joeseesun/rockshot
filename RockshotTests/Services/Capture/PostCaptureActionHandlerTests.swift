@@ -261,6 +261,28 @@ final class PostCaptureActionHandlerTests: XCTestCase {
     XCTAssertEqual(fakeQuickAccess.addedVideos, [videoURL])
   }
 
+  func testHandleVideoCapture_forceOpenEditorBypassesDisabledRecordingOpenAnnotateDefault() async throws {
+    let videoURL = tempDirectory.appendingPathComponent("studio_recording.mp4")
+    try Data([0, 1, 2, 3]).write(to: videoURL)
+
+    var openedURLs: [URL] = []
+    let fakeQuickAccess = FakeQuickAccessManager()
+    let handler = PostCaptureActionHandler(
+      preferences: preferences,
+      quickAccess: fakeQuickAccess,
+      fileAccess: SandboxFileAccessManager.shared,
+      screenshotPresetAutoApplier: screenshotPresetAutoApplier,
+      defaultAutomation: { AutomationSystemDefault.make(for: $0, matrix: self.preferences.storedMatrix(for: $0)) },
+      openVideoEditor: { url, _ in openedURLs.append(url) }
+    )
+
+    await handler.handleVideoCapture(url: videoURL, skipQuickAccess: true, skipOpenEditor: false, forceOpenEditor: false)
+    XCTAssertTrue(openedURLs.isEmpty)
+
+    await handler.handleVideoCapture(url: videoURL, skipQuickAccess: true, skipOpenEditor: false, forceOpenEditor: true)
+    XCTAssertEqual(openedURLs, [videoURL])
+  }
+
   func testScreenshotPresetAutoApplier_noDefaultPreset_preservesOriginalFile() throws {
     let beforeData = try Data(contentsOf: tempFileURL)
 

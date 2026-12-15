@@ -72,6 +72,27 @@ sign --entitlements "$ENTITLEMENTS" "$APP"
 codesign --verify --deep --strict "$APP"
 
 # ------------------------------------------------------------
+# 2.5 先公证并装订 .app，确保 DMG 内与 BinaryDelta 更新包都携带离线公证票据。
+# ------------------------------------------------------------
+if [[ $SKIP_NOTARIZE -eq 0 ]]; then
+  echo "==> Notarizing Rockshot.app"
+  APP_ZIP="$OUT_DIR/Rockshot-app.zip"
+  ditto -c -k --keepParent "$APP" "$APP_ZIP"
+  app_notary_out=$(xcrun notarytool submit "$APP_ZIP" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1) || true
+  printf '%s\n' "$app_notary_out"
+  if ! grep -q "status: Accepted" <<<"$app_notary_out"; then
+    sub_id=$(awk '/id:/{print $2; exit}' <<<"$app_notary_out" || true)
+    [[ -n "$sub_id" ]] && xcrun notarytool log "$sub_id" --keychain-profile "$NOTARY_PROFILE" || true
+    echo "error: Rockshot.app 公证未通过" >&2
+    exit 1
+  fi
+  xcrun stapler staple "$APP"
+  xcrun stapler validate "$APP"
+  spctl -a -t exec -vv "$APP"
+  rm -f "$APP_ZIP"
+fi
+
+# ------------------------------------------------------------
 # 3. DMG。窗口与图标坐标和 scripts/dmg/render-background.swift 的画布绑定。
 # ------------------------------------------------------------
 VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
@@ -90,12 +111,20 @@ create-dmg \
 codesign --force --sign "$SIGN_IDENTITY" --timestamp "$DMG"
 
 # ------------------------------------------------------------
-# 4. 公证、装订、校验。
+# 4. DMG 公证、装订、校验。
 # ------------------------------------------------------------
 if [[ $SKIP_NOTARIZE -eq 0 ]]; then
-  echo "==> Notarizing"
-  xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
+  echo "==> Notarizing $DMG"
+  dmg_notary_out=$(xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1) || true
+  printf '%s\n' "$dmg_notary_out"
+  if ! grep -q "status: Accepted" <<<"$dmg_notary_out"; then
+    sub_id=$(awk '/id:/{print $2; exit}' <<<"$dmg_notary_out" || true)
+    [[ -n "$sub_id" ]] && xcrun notarytool log "$sub_id" --keychain-profile "$NOTARY_PROFILE" || true
+    echo "error: $DMG 公证未通过" >&2
+    exit 1
+  fi
   xcrun stapler staple "$DMG"
+  xcrun stapler validate "$DMG"
   spctl -a -t open --context context:primary-signature -vv "$DMG"
 fi
 

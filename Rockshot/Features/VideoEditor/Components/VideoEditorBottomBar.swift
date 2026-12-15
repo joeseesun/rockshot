@@ -36,7 +36,7 @@ struct VideoEditorBottomBar: View {
   }
 
   private var effectivePrimaryActionTitle: String {
-    if !state.isGIF, state.exportSettings.outputFormat == .gif {
+    if !state.isGIF, !state.isStudioBackedGIF, state.exportSettings.outputFormat == .gif {
       return L10n.VideoEditor.exportAsGIF
     }
     return primaryActionTitle

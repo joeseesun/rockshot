@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.9.14</title>
+      <sparkle:version>277</sparkle:version>
+      <sparkle:shortVersionString>2.9.14</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Tue, 15 Dec 2026 07:00:02 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>PixPin/QQ 式一体化悬浮工具条与一键直录 · 微信式 8 向选区光标 · 背景色记忆与无损 GIF 点击特效（v2.9.14）</h3><ul><li><strong>一体化单行悬浮工具条（<code>⇧⌘7</code>）与一键直录视频 / GIF</strong>：<code>⇧⌘4</code> 默认还原「松手即拍」（可在设置切换悬浮条样式）；<code>⇧⌘7</code> 在选区下沿停靠单行悬浮条，集成标注工具与 <strong>1 次点击直录 MP4 / GIF</strong>（按住 <code>⌥ Option</code> 点击可进录前设置），按下其他全局热键无缝切换。</li><li><strong>微信式选区四角与全边框 8 向悬停缩放光标</strong>：选区与录屏框四角（<code>24×24pt</code>）及四条全长边框（<code>14pt</code>）实时切换 <code>↖↘</code> / <code>↗↙</code> / <code>↕</code> / <code>↔</code> 缩放指针与框内移动抓手。</li><li><strong>轻量自适应标注窗与记忆非白色背景纯色</strong>：打开编辑器按图幅紧凑自适应大小并默认收起左栏；纯色背景与内嵌留边记住上次非白色颜色（默认回落渐变），不再刺眼默认纯白。</li><li><strong>原位动态播放 GIF/视频、6 套点击特效与 Bento 2.0</strong>：快访浮卡与剪贴板历史原位播放 GIF 与静音视频；Studio 扩充 6 套点击特效与左右键分色，GIF 保留无损底片支持随时换特效重导；同步升级 Bento 2.0 显著性聚焦、<code>90°</code>/多段折线箭头与单图非破坏裁剪；Windows <code>v0.6.10</code> 与 Linux <code>v0.6.11</code> 同步更新。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.9.14/Rockshot-v2.9.14.dmg"
+        sparkle:edSignature="KeJspMZm3iVCIqiSOqYllzQs9CJjdVBsZhYOz3m7+O8yfWriIKyilvQI3cE56jFmnSi2NDoEjsyaE3t/4q0wCA=="
+        length="97917526"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.9.14/Rockshot-276-to-277.delta"
+          sparkle:deltaFrom="276"
+          length="6233550"
+          type="application/octet-stream"
+          sparkle:edSignature="zUbNJJi9l3mg3yDjDs1zTp+xHUO7Zy4x2LqPoxDD5DOpP6UuP6p2DZYWW7TRFz45lnkZ+OZwmsd5hPkOM3mjCg=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.9.13</title>
       <sparkle:version>276</sparkle:version>
       <sparkle:shortVersionString>2.9.13</sparkle:shortVersionString>

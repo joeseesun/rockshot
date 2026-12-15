@@ -169,9 +169,13 @@ struct MockupSidebarView: View {
                 if case .solidColor(let color) = state.backgroundStyle {
                     return color
                 }
-                return .white
+                return AnnotateBeautifyStyle.rememberedSolidColor()
+                    ?? AnnotateBeautifyStyle.defaultNeutralSolidColor
             },
-            set: { state.backgroundStyle = .solidColor($0) }
+            set: { newColor in
+                AnnotateBeautifyStyle.rememberSolidColor(newColor)
+                state.backgroundStyle = .solidColor(newColor)
+            }
         )
     }
 

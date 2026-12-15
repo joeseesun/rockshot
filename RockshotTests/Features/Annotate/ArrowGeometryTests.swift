@@ -484,11 +484,11 @@ final class ArrowGeometryTests: XCTestCase {
         XCTAssertEqual(geo.style, style, "\(type)/\(style): style not preserved")
         XCTAssertTrue(geo.isRenderable, "\(type)/\(style): must be renderable")
 
-        // Curved styles expose a control point; straight does not.
-        if style == .straight {
-          XCTAssertNil(geo.resolvedControlPoint, "straight must have no control point")
+        // Curved and elbow styles expose a control point; straight and polyline do not.
+        if style == .straight || style == .polyline {
+          XCTAssertNil(geo.resolvedControlPoint, "\(style) must have no Bezier control point")
         } else {
-          XCTAssertNotNil(geo.resolvedControlPoint, "\(style): curve needs a control point")
+          XCTAssertNotNil(geo.resolvedControlPoint, "\(style): needs a control point")
         }
 
         // Classic strokes the centerline path(); tapered fills taperedArrowPath.
@@ -871,5 +871,57 @@ final class ArrowGeometryTests: XCTestCase {
       }
     }
     return count
+  }
+
+  // MARK: - Elbow & Polyline Arrows
+
+  func testElbowArrowRoutesHVHAndVHVOrthogonally() {
+    let horizontal = ArrowGeometry(start: CGPoint(x: 0, y: 0), end: CGPoint(x: 120, y: 40), style: .elbow)
+    let hPoints = horizontal.resolvedPolylinePoints()
+    XCTAssertEqual(hPoints.count, 4)
+    XCTAssertEqual(hPoints[0], horizontal.start)
+    XCTAssertEqual(hPoints[1], CGPoint(x: 60, y: 0))
+    XCTAssertEqual(hPoints[2], CGPoint(x: 60, y: 40))
+    XCTAssertEqual(hPoints[3], horizontal.end)
+    XCTAssertEqual(horizontal.tangentAngleAtEnd(), 0, accuracy: 0.001)
+
+    let vertical = ArrowGeometry(start: CGPoint(x: 10, y: 0), end: CGPoint(x: 40, y: 140), style: .elbow)
+    let vPoints = vertical.resolvedPolylinePoints()
+    XCTAssertEqual(vPoints.count, 4)
+    XCTAssertEqual(vPoints[1], CGPoint(x: 10, y: 70))
+    XCTAssertEqual(vPoints[2], CGPoint(x: 40, y: 70))
+    XCTAssertEqual(vertical.tangentAngleAtEnd(), .pi / 2, accuracy: 0.001)
+  }
+
+  func testPolylineArrowPreservesWaypointsThroughTranslateRemapAndCodable() throws {
+    let geo = ArrowGeometry(
+      start: CGPoint(x: 10, y: 20),
+      end: CGPoint(x: 210, y: 120),
+      style: .polyline,
+      waypoints: [CGPoint(x: 110, y: 20), CGPoint(x: 110, y: 120)],
+      cornerRadius: 12
+    )
+    let moved = geo.translatedBy(dx: 15, dy: -5)
+    XCTAssertEqual(moved.waypoints, [CGPoint(x: 125, y: 15), CGPoint(x: 125, y: 115)])
+    let remapped = geo.remapped(
+      from: CGRect(x: 0, y: 0, width: 250, height: 150),
+      to: CGRect(x: 0, y: 0, width: 500, height: 300)
+    )
+    XCTAssertEqual(remapped.waypoints, [CGPoint(x: 220, y: 40), CGPoint(x: 220, y: 240)])
+
+    let persisted = PersistedArrowGeometry(geometry: geo)
+    let data = try JSONEncoder().encode(persisted)
+    let decoded = try JSONDecoder().decode(PersistedArrowGeometry.self, from: data)
+    XCTAssertEqual(decoded.arrowGeometry.style, .polyline)
+    XCTAssertEqual(decoded.arrowGeometry.waypoints, geo.waypoints)
+    XCTAssertEqual(decoded.arrowGeometry.cornerRadius, 12, accuracy: 0.01)
+  }
+
+  func testShiftSnapRestrictsAngleTo45DegreeMultiples() {
+    let anchor = CGPoint(x: 100, y: 100)
+    let rightish = AnnotateArrowRouting.snapPoint(CGPoint(x: 180, y: 110), from: anchor)
+    XCTAssertEqual(rightish.y, 100, accuracy: 0.01)
+    let diag = AnnotateArrowRouting.snapPoint(CGPoint(x: 150, y: 145), from: anchor)
+    XCTAssertEqual(diag.x - anchor.x, diag.y - anchor.y, accuracy: 0.5)
   }
 }

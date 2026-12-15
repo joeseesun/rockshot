@@ -108,8 +108,11 @@ final class AnnotateState: ObservableObject {
 
   private struct SharedAnnotationParameterDefaults: Codable {
     var strokeWidth: CGFloat?
+    var counterSize: CGFloat?
     var cornerRadius: CGFloat?
     var fontSize: CGFloat?
+    var textIsBold: Bool?
+    var textHasOutline: Bool?
     var watermarkOpacity: CGFloat?
     var watermarkRotationDegrees: CGFloat?
     var spotlightCornerRadius: CGFloat?
@@ -182,6 +185,7 @@ final class AnnotateState: ObservableObject {
   static let annotationDuplicationOffset = CGSize(width: 10, height: -10)
   private let canvasPresetStore: AnnotateCanvasPresetStore
   private let defaults: UserDefaults
+  var backdropMemoryDefaults: UserDefaults { defaults }
   private let appliesDefaultCanvasPresetOnNewImages: Bool
   private var suppressCanvasEffectChangeTracking = false
 
@@ -397,6 +401,8 @@ final class AnnotateState: ObservableObject {
   @Published var arrowEndHead: ArrowEndpointStyle = .arrow
   @Published var watermarkText: String = "Rockshot"
   @Published var spotlightOpacity: CGFloat = 0.5
+  /// ID of the `.embeddedImage` annotation currently in non-destructive single-image crop mode.
+  @Published var croppingEmbeddedImageID: UUID?
   @Published private var annotationToolProperties: [AnnotationToolType: AnnotationProperties] = [:]
   private var isQuickPropertiesGestureEditing = false
   private var quickPropertiesGestureUndoSnapshot: AnnotationSnapshot?
@@ -1041,6 +1047,9 @@ final class AnnotateState: ObservableObject {
       if shadowIntensity <= 0 { shadowIntensity = Self.defaultBackdropShadow }
       if cornerRadius <= 0 { cornerRadius = suggestedBackdropCornerRadius }
     }
+    if case .solidColor(let color) = style {
+      AnnotateBeautifyStyle.rememberSolidColor(color, defaults: defaults)
+    }
     backgroundStyle = style
   }
 
@@ -1430,6 +1439,9 @@ final class AnnotateState: ObservableObject {
   /// Optional manual override for the inset fill color; nil samples the screenshot edge automatically.
   @Published var insetColor: RGBAColor? = nil {
     didSet {
+      if let insetColor, !suppressCanvasEffectChangeTracking {
+        AnnotateBeautifyStyle.rememberInsetColor(insetColor, defaults: defaults)
+      }
       handleCanvasEffectDidChange()
     }
   }
@@ -2360,6 +2372,11 @@ final class AnnotateState: ObservableObject {
   /// Identity of the NSImage the text profile (or its in-flight computation)
   /// belongs to; guards against stale async results and repeat computation.
   private var textLineProfileImageID: ObjectIdentifier?
+
+  func setTextLineProfileForTesting(_ profile: AnnotateTextLineProfile) {
+    textLineProfile = profile
+    textLineProfileImageID = effectiveSourceImage.map(ObjectIdentifier.init)
+  }
 
   // MARK: - Measure State
 
@@ -4131,18 +4148,23 @@ final class AnnotateState: ObservableObject {
       let newControl = geometry.resolvedControlPoint.map {
         AnnotateImageRotation.rotatePoint($0, oldSize: oldSize, clockwise: clockwise)
       }
-      let newGeometry = ArrowGeometry(
+      rotated.type = .arrow(ArrowGeometry(
         start: newStart,
         end: newEnd,
         style: geometry.style,
         controlPoint: newControl,
+        waypoints: geometry.waypoints.map {
+          AnnotateImageRotation.rotatePoint($0, oldSize: oldSize, clockwise: clockwise)
+        },
+        cornerRadius: geometry.cornerRadius,
         arrowType: geometry.arrowType,
         startHead: geometry.startHead,
         endHead: geometry.endHead,
         hasOutline: geometry.hasOutline
-      )
-      rotated.type = .arrow(newGeometry)
-      rotated.bounds = newGeometry.bounds()
+      ))
+      if case .arrow(let updatedGeometry) = rotated.type {
+        rotated.bounds = updatedGeometry.bounds()
+      }
 
     case .line(let start, let end):
       let newStart = AnnotateImageRotation.rotatePoint(start, oldSize: oldSize, clockwise: clockwise)
@@ -4273,6 +4295,8 @@ final class AnnotateState: ObservableObject {
         end: flipPoint(geometry.end),
         style: geometry.style,
         controlPoint: geometry.resolvedControlPoint.map(flipPoint),
+        waypoints: geometry.waypoints.map(flipPoint),
+        cornerRadius: geometry.cornerRadius,
         arrowType: geometry.arrowType,
         startHead: geometry.startHead,
         endHead: geometry.endHead,
@@ -5538,6 +5562,9 @@ final class AnnotateState: ObservableObject {
     selectedAnnotationIds = filteredIds
     selectedAnnotationId = primaryId
     isSynchronizingSelection = false
+    if let cropID = croppingEmbeddedImageID, cropID != primaryId {
+      croppingEmbeddedImageID = nil
+    }
   }
 
   func updateAnnotationBounds(id: UUID, bounds: CGRect) {
@@ -5547,6 +5574,10 @@ final class AnnotateState: ObservableObject {
     let normalizedBounds = bounds.standardized
     annotations[index] = annotations[index].applyingResizeBounds(normalizedBounds)
     refitTranslationAfterResize(at: index, oldBounds: oldBounds)
+
+    if case .counter = annotations[index].type {
+      rememberAnnotationStrokeWidth(annotations[index].properties.strokeWidth, for: .counter)
+    }
 
     if case .text = annotations[index].type,
        abs(oldBounds.width - normalizedBounds.width) > 0.5 {
@@ -5559,7 +5590,61 @@ final class AnnotateState: ObservableObject {
     }
   }
 
-  /// 拖角缩放文字标注：字号随框等比变化（见 AnnotationItem.applyingTextScale）。
+  /// Drag/crop embedded image non-destructively in single-image crop mode.
+  func beginEmbeddedImageCrop(id: UUID) {
+    guard let annotation = annotations.first(where: { $0.id == id }),
+          case .embeddedImage = annotation.type else { return }
+    setSelectedAnnotationIds([id])
+    croppingEmbeddedImageID = id
+  }
+
+  func endEmbeddedImageCrop() {
+    croppingEmbeddedImageID = nil
+  }
+
+  func updateEmbeddedImageCrop(id: UUID, bounds: CGRect, cropRect: CGRect?) {
+    guard let index = annotations.firstIndex(where: { $0.id == id }),
+          case .embeddedImage = annotations[index].type else { return }
+    annotations[index].bounds = bounds.standardized
+    annotations[index].properties.imageCropRect = EmbeddedImageCropMath.normalizedOrNil(cropRect)
+    if isCombineMode, combineMode == .freeCanvas {
+      freeCombineBoundsByAnnotationID[id] = annotations[index].bounds
+    }
+    hasUnsavedChanges = true
+  }
+
+  func resetEmbeddedImageCrop(id: UUID) {
+    guard let index = annotations.firstIndex(where: { $0.id == id }),
+          case .embeddedImage = annotations[index].type,
+          let existingCrop = annotations[index].properties.imageCropRect else { return }
+    saveState()
+    let full = EmbeddedImageCropMath.uncroppedBounds(
+      croppedBounds: annotations[index].bounds,
+      cropRect: existingCrop
+    )
+    annotations[index].bounds = full.standardized
+    annotations[index].properties.imageCropRect = nil
+    if isCombineMode, combineMode == .freeCanvas {
+      freeCombineBoundsByAnnotationID[id] = annotations[index].bounds
+    }
+    hasUnsavedChanges = true
+  }
+
+  var quickPropertiesSupportsEmbeddedImage: Bool {
+    guard editorMode == .annotate,
+          selectedTool != .crop, selectedTool != .cutOut,
+          let annotation = selectedAnnotation,
+          case .embeddedImage = annotation.type else {
+      return false
+    }
+    return true
+  }
+
+  var quickSelectedEmbeddedImageIsCropped: Bool {
+    guard let annotation = selectedAnnotation,
+          case .embeddedImage = annotation.type else { return false }
+    return EmbeddedImageCropMath.normalizedOrNil(annotation.properties.imageCropRect) != nil
+  }
   /// 画布在手势首帧已记撤销点，这里只提交一次结果。自动宽度标记保留：缩放不改换行。
   func scaleTextAnnotation(id: UUID, proposedBounds: CGRect) {
     guard let index = annotations.firstIndex(where: { $0.id == id }),
@@ -5572,6 +5657,17 @@ final class AnnotateState: ObservableObject {
     hasUnsavedChanges = true
     // 拖角缩放后的字号同样记为文字工具的默认字号（滑杆范围内）。
     rememberAnnotationFontSize(scaled.properties.fontSize, for: .text)
+  }
+
+  /// 拖左右边柄只调整文本框宽度与换行高度，不改字号。
+  func resizeTextAnnotationWidth(id: UUID, proposedBounds: CGRect) {
+    guard let index = annotations.firstIndex(where: { $0.id == id }),
+          case .text = annotations[index].type else { return }
+    let resized = annotations[index].applyingTextWidthResize(to: proposedBounds)
+    guard resized.bounds != annotations[index].bounds else { return }
+    annotations[index] = resized
+    autoSizingTextAnnotationIDs.remove(id)
+    hasUnsavedChanges = true
   }
 
   func updateLineEndpoint(id: UUID, start newStart: CGPoint? = nil, end newEnd: CGPoint? = nil) {
@@ -5611,9 +5707,22 @@ final class AnnotateState: ObservableObject {
   func updateArrowControlPoint(id: UUID, controlPoint: CGPoint) {
     guard let index = annotations.firstIndex(where: { $0.id == id }),
           case .arrow(let geometry) = annotations[index].type,
-          geometry.style != .straight else { return }
+          geometry.style != .straight, geometry.style != .polyline else { return }
 
     let updated = geometry.withControlPoint(controlPoint)
+    guard updated != geometry else { return }
+
+    annotations[index].type = .arrow(updated)
+    annotations[index].bounds = updated.bounds()
+    hasUnsavedChanges = true
+  }
+
+  func updateArrowWaypoint(id: UUID, index waypointIndex: Int, point: CGPoint) {
+    guard let index = annotations.firstIndex(where: { $0.id == id }),
+          case .arrow(let geometry) = annotations[index].type,
+          geometry.style == .polyline else { return }
+
+    let updated = geometry.withWaypoint(at: waypointIndex, movedTo: point)
     guard updated != geometry else { return }
 
     annotations[index].type = .arrow(updated)
@@ -5742,6 +5851,8 @@ final class AnnotateState: ObservableObject {
     id: UUID,
     strokeWidth: CGFloat? = nil,
     fontSize: CGFloat? = nil,
+    isBold: Bool? = nil,
+    hasTextOutline: Bool? = nil,
     strokeColor: Color? = nil,
     fillColor: Color? = nil,
     cornerRadius: CGFloat? = nil,
@@ -5776,6 +5887,8 @@ final class AnnotateState: ObservableObject {
       annotations[index],
       strokeWidth: strokeWidth,
       fontSize: fontSize,
+      isBold: isBold,
+      hasTextOutline: hasTextOutline,
       strokeColor: colorUpdate.strokeColor,
       fillColor: colorUpdate.fillColor,
       cornerRadius: cornerRadius,
@@ -5820,6 +5933,22 @@ final class AnnotateState: ObservableObject {
           currentBounds: currentBounds
         )
       }
+    }
+    if let isBold = isBold {
+      annotations[index].properties.isBold = isBold
+      if case .text(let content) = annotations[index].type {
+        let currentBounds = annotations[index].bounds
+        let properties = annotations[index].properties
+        annotations[index].bounds = resizedTextBounds(
+          id: id,
+          text: content,
+          properties: properties,
+          currentBounds: currentBounds
+        )
+      }
+    }
+    if let hasTextOutline = hasTextOutline {
+      annotations[index].properties.hasTextOutline = hasTextOutline
     }
     if let strokeColor = colorUpdate.strokeColor {
       annotations[index].properties.strokeColor = strokeColor
@@ -5901,6 +6030,8 @@ final class AnnotateState: ObservableObject {
     _ annotation: AnnotationItem,
     strokeWidth: CGFloat? = nil,
     fontSize: CGFloat? = nil,
+    isBold: Bool? = nil,
+    hasTextOutline: Bool? = nil,
     strokeColor: Color? = nil,
     fillColor: Color? = nil,
     cornerRadius: CGFloat? = nil,
@@ -5923,6 +6054,14 @@ final class AnnotateState: ObservableObject {
     }
     if let fontSize,
        properties.fontSize != fontSize {
+      return true
+    }
+    if let isBold,
+       properties.isBold != isBold {
+      return true
+    }
+    if let hasTextOutline,
+       properties.hasTextOutline != hasTextOutline {
       return true
     }
     if let strokeColor = colorUpdate.strokeColor,
@@ -5972,13 +6111,14 @@ final class AnnotateState: ObservableObject {
     fontSize: CGFloat,
     origin: CGPoint,
     fontName: String? = nil,
+    isBold: Bool = false,
     constrainedWidth: CGFloat? = nil,
     maximumHeight: CGFloat = AnnotateTextLayout.maxHeight,
     presentation: TextPresentation = .plain
   ) -> CGRect {
     AnnotateTextLayout.bounds(
       text: text,
-      font: AnnotateTextLayout.font(size: fontSize, fontName: fontName),
+      font: AnnotateTextLayout.resolvedFont(size: fontSize, fontName: fontName, isBold: isBold).font,
       origin: origin,
       constrainedWidth: constrainedWidth,
       maximumHeight: maximumHeight,
@@ -5992,7 +6132,11 @@ final class AnnotateState: ObservableObject {
     properties: AnnotationProperties,
     currentBounds: CGRect
   ) -> CGRect {
-    let font = AnnotateTextLayout.font(size: properties.fontSize, fontName: properties.fontName)
+    let font = AnnotateTextLayout.resolvedFont(
+      size: properties.fontSize,
+      fontName: properties.fontName,
+      isBold: properties.isBold
+    ).font
     let annotationBounds = activeAnnotationBounds.standardized
     let topY = currentBounds.maxY
     let availableWidth = max(annotationBounds.maxX - currentBounds.minX, AnnotateTextLayout.minWidth)
@@ -6018,6 +6162,7 @@ final class AnnotateState: ObservableObject {
       fontSize: properties.fontSize,
       origin: currentBounds.origin,
       fontName: properties.fontName,
+      isBold: properties.isBold,
       constrainedWidth: targetWidth,
       maximumHeight: availableHeight,
       presentation: properties.textPresentation
@@ -6418,7 +6563,8 @@ final class AnnotateState: ObservableObject {
     sharedAnnotationParameterDefaults.strokeWidth = clampedWidth
     persistSharedAnnotationParameterDefaults()
 
-    for tool in AnnotationToolType.allCases where tool.supportsQuickStrokeWidth {
+    for tool in AnnotationToolType.allCases
+      where tool.supportsQuickStrokeWidth && tool != .counter {
       updateDefaultAnnotationProperties(for: tool, strokeWidth: clampedWidth)
     }
 
@@ -6490,17 +6636,36 @@ final class AnnotateState: ObservableObject {
   }
 
   private func rememberAnnotationStrokeWidth(_ strokeWidth: CGFloat, for tool: AnnotationToolType?) {
-    guard !isQuickPropertiesSyncEnabled else {
-      rememberSharedAnnotationStrokeWidth(strokeWidth)
+    let clampedWidth = AnnotationProperties.clampedControlValue(strokeWidth)
+    if tool == .counter {
+      sharedAnnotationParameterDefaults.counterSize = clampedWidth
+      persistSharedAnnotationParameterDefaults()
+      updateDefaultAnnotationProperties(for: .counter, strokeWidth: clampedWidth)
       return
     }
 
-    let clampedWidth = AnnotationProperties.clampedControlValue(strokeWidth)
+    guard !isQuickPropertiesSyncEnabled else {
+      rememberSharedAnnotationStrokeWidth(clampedWidth)
+      return
+    }
+
     if let tool, tool.supportsQuickStrokeWidth {
       updateDefaultAnnotationProperties(for: tool, strokeWidth: clampedWidth)
     } else {
       self.strokeWidth = clampedWidth
     }
+  }
+
+  private func rememberTextIsBold(_ isBold: Bool) {
+    sharedAnnotationParameterDefaults.textIsBold = isBold
+    persistSharedAnnotationParameterDefaults()
+    updateDefaultAnnotationProperties(for: .text, isBold: isBold)
+  }
+
+  private func rememberTextHasOutline(_ hasOutline: Bool) {
+    sharedAnnotationParameterDefaults.textHasOutline = hasOutline
+    persistSharedAnnotationParameterDefaults()
+    updateDefaultAnnotationProperties(for: .text, hasTextOutline: hasOutline)
   }
 
   private func rememberAnnotationCornerRadius(_ cornerRadius: CGFloat, for tool: AnnotationToolType?) {
@@ -6672,7 +6837,7 @@ final class AnnotateState: ObservableObject {
       }
     }
 
-    if tool.supportsQuickStrokeWidth {
+    if tool.supportsQuickStrokeWidth, tool != .counter {
       properties.strokeWidth = sharedProperties.strokeWidth
     }
 
@@ -6686,6 +6851,11 @@ final class AnnotateState: ObservableObject {
 
     if tool == .text || tool == .watermark {
       properties.fontSize = sharedProperties.fontSize
+    }
+
+    if tool == .text {
+      properties.isBold = sharedProperties.isBold
+      properties.hasTextOutline = sharedProperties.hasTextOutline
     }
 
     if tool == .watermark {
@@ -6704,9 +6874,22 @@ final class AnnotateState: ObservableObject {
   ) {
     let defaults = sharedAnnotationParameterDefaults
 
-    if tool == nil || tool?.supportsQuickStrokeWidth == true,
-       let strokeWidth = defaults.strokeWidth {
+    if tool == .counter {
+      if let counterSize = defaults.counterSize {
+        properties.strokeWidth = counterSize
+      }
+    } else if tool == nil || tool?.supportsQuickStrokeWidth == true,
+              let strokeWidth = defaults.strokeWidth {
       properties.strokeWidth = strokeWidth
+    }
+
+    if tool == nil || tool == .text {
+      if let textIsBold = defaults.textIsBold {
+        properties.isBold = textIsBold
+      }
+      if let textHasOutline = defaults.textHasOutline {
+        properties.hasTextOutline = textHasOutline
+      }
     }
 
     if tool == .spotlight {
@@ -6774,6 +6957,8 @@ final class AnnotateState: ObservableObject {
     cornerRadius: CGFloat? = nil,
     fontSize: CGFloat? = nil,
     fontName: String? = nil,
+    isBold: Bool? = nil,
+    hasTextOutline: Bool? = nil,
     opacity: CGFloat? = nil,
     rotationDegrees: CGFloat? = nil,
     watermarkStyle: WatermarkStyle? = nil,
@@ -6811,6 +6996,12 @@ final class AnnotateState: ObservableObject {
     }
     if let fontName = fontName {
       properties.fontName = fontName
+    }
+    if let isBold = isBold {
+      properties.isBold = isBold
+    }
+    if let hasTextOutline = hasTextOutline {
+      properties.hasTextOutline = hasTextOutline
     }
     if let opacity = opacity {
       properties.opacity = AnnotationProperties.clampedOpacity(opacity)
@@ -6943,6 +7134,8 @@ final class AnnotateState: ObservableObject {
     fillColor: Color? = nil,
     cornerRadius: CGFloat? = nil,
     fontSize: CGFloat? = nil,
+    isBold: Bool? = nil,
+    hasTextOutline: Bool? = nil,
     opacity: CGFloat? = nil,
     rotationDegrees: CGFloat? = nil,
     watermarkStyle: WatermarkStyle? = nil,
@@ -6961,6 +7154,8 @@ final class AnnotateState: ObservableObject {
         $0,
         strokeWidth: strokeWidth,
         fontSize: fontSize,
+        isBold: isBold,
+        hasTextOutline: hasTextOutline,
         strokeColor: strokeColor,
         fillColor: fillColor,
         cornerRadius: cornerRadius,
@@ -6986,6 +7181,8 @@ final class AnnotateState: ObservableObject {
         id: annotation.id,
         strokeWidth: strokeWidth,
         fontSize: fontSize,
+        isBold: isBold,
+        hasTextOutline: hasTextOutline,
         strokeColor: strokeColor,
         fillColor: fillColor,
         cornerRadius: cornerRadius,
@@ -7343,20 +7540,81 @@ final class AnnotateState: ObservableObject {
       },
       set: { [weak self] newColor in
         guard let self else { return }
-        if !self.updateQuickSelectionProperties(
+        _ = self.updateQuickSelectionProperties(
           fillColor: newColor,
           recordsUndo: true,
           matching: {
             if case .text = $0 { return true }
             return false
           }
-        ) {
-          if let tool = self.quickPropertiesTool {
-            self.updateDefaultAnnotationProperties(for: tool, fillColor: newColor)
-          }
+        )
+        let targetTool: AnnotationToolType? = !self.quickSelectionTargets(matching: {
+          if case .text = $0 { return true }
+          return false
+        }).isEmpty ? .text : self.quickPropertiesTool
+        if let tool = targetTool {
+          self.updateDefaultAnnotationProperties(for: tool, fillColor: newColor)
         }
       }
     )
+  }
+
+  var quickTextBoldBinding: Binding<Bool> {
+    Binding(
+      get: { [weak self] in
+        guard let self else { return false }
+        return self.quickSelectionTargets(matching: {
+          if case .text = $0 { return true }
+          return false
+        }).first?.properties.isBold
+          ?? self.defaultAnnotationProperties(for: self.quickPropertiesTool).isBold
+      },
+      set: { [weak self] newValue in
+        guard let self else { return }
+        _ = self.updateQuickSelectionProperties(
+          isBold: newValue,
+          recordsUndo: true,
+          matching: {
+            if case .text = $0 { return true }
+            return false
+          }
+        )
+        self.rememberTextIsBold(newValue)
+      }
+    )
+  }
+
+  var quickTextOutlineBinding: Binding<Bool> {
+    Binding(
+      get: { [weak self] in
+        guard let self else { return false }
+        return self.quickSelectionTargets(matching: {
+          if case .text = $0 { return true }
+          return false
+        }).first?.properties.hasTextOutline
+          ?? self.defaultAnnotationProperties(for: self.quickPropertiesTool).hasTextOutline
+      },
+      set: { [weak self] newValue in
+        guard let self else { return }
+        _ = self.updateQuickSelectionProperties(
+          hasTextOutline: newValue,
+          recordsUndo: true,
+          matching: {
+            if case .text = $0 { return true }
+            return false
+          }
+        )
+        self.rememberTextHasOutline(newValue)
+      }
+    )
+  }
+
+  func toggleTextBold(id: UUID) {
+    guard let annotation = annotations.first(where: { $0.id == id }),
+          case .text = annotation.type else { return }
+    let next = !annotation.properties.isBold
+    updateAnnotationProperties(id: id, isBold: next, recordsUndo: true)
+    rememberTextIsBold(next)
   }
 
   var quickPropertiesSupportsBlurType: Bool {
@@ -7815,6 +8073,7 @@ final class AnnotateState: ObservableObject {
         guard let self else { return }
         let selectedStrokeTargets = self.quickSelectionTargets(matching: { $0.supportsQuickStrokeColor })
         let hasSpotlightTarget = selectedStrokeTargets.contains { $0.type.toolType == .spotlight }
+        let hasCounterTarget = selectedStrokeTargets.contains { $0.type.toolType == .counter }
         let didUpdateSelection = self.updateQuickSelectionProperties(
           strokeColor: newColor,
           recordsUndo: true,
@@ -7823,6 +8082,9 @@ final class AnnotateState: ObservableObject {
         if didUpdateSelection {
           if hasSpotlightTarget {
             self.updateDefaultAnnotationProperties(for: .spotlight, strokeColor: newColor)
+          }
+          if hasCounterTarget {
+            self.updateDefaultAnnotationProperties(for: .counter, strokeColor: newColor)
           }
           if self.isQuickPropertiesSyncEnabled && !(
             hasSpotlightTarget && self.isTransparentColor(newColor)
@@ -7848,16 +8110,20 @@ final class AnnotateState: ObservableObject {
       },
       set: { [weak self] newColor in
         guard let self else { return }
-        if !self.updateQuickSelectionProperties(
+        let targets = self.quickSelectionTargets(matching: { $0.supportsQuickFillColor })
+        let didUpdate = self.updateQuickSelectionProperties(
           fillColor: newColor,
           recordsUndo: true,
           matching: { $0.supportsQuickFillColor }
-        ) {
-          if let tool = self.quickPropertiesTool {
+        )
+        if didUpdate {
+          for tool in Set(targets.map(\.type.toolType)) {
             self.updateDefaultAnnotationProperties(for: tool, fillColor: newColor)
-          } else {
-            self.fillColor = newColor
           }
+        } else if let tool = self.quickPropertiesTool {
+          self.updateDefaultAnnotationProperties(for: tool, fillColor: newColor)
+        } else {
+          self.fillColor = newColor
         }
       }
     )
@@ -7872,11 +8138,17 @@ final class AnnotateState: ObservableObject {
       },
       set: { [weak self] newWidth in
         guard let self else { return }
-        if !self.updateQuickSelectionProperties(
+        let targets = self.quickSelectionTargets(matching: { $0.supportsQuickStrokeWidth })
+        let didUpdate = self.updateQuickSelectionProperties(
           strokeWidth: newWidth,
           recordsUndo: true,
           matching: { $0.supportsQuickStrokeWidth }
-        ) {
+        )
+        if didUpdate {
+          if targets.contains(where: { $0.type.toolType == .counter }) {
+            self.rememberAnnotationStrokeWidth(newWidth, for: .counter)
+          }
+        } else {
           self.rememberAnnotationStrokeWidth(newWidth, for: self.quickPropertiesTool)
         }
       }
@@ -7893,13 +8165,14 @@ final class AnnotateState: ObservableObject {
       set: { [weak self] newRadius in
         guard let self else { return }
         let clampedRadius = max(0, newRadius)
-        if !self.updateQuickSelectionProperties(
+        guard !self.updateQuickSelectionProperties(
           cornerRadius: clampedRadius,
           recordsUndo: true,
           matching: { $0.toolType.supportsQuickCornerRadius }
-        ) {
-          self.rememberAnnotationCornerRadius(clampedRadius, for: self.quickPropertiesTool)
+        ) else {
+          return
         }
+        self.rememberAnnotationCornerRadius(clampedRadius, for: self.quickPropertiesTool)
       }
     )
   }
@@ -7913,13 +8186,14 @@ final class AnnotateState: ObservableObject {
       },
       set: { [weak self] newStyle in
         guard let self else { return }
-        if !self.updateQuickSelectionProperties(
+        guard !self.updateQuickSelectionProperties(
           lineStyle: newStyle,
           recordsUndo: true,
           matching: { $0.supportsQuickLineStyle }
-        ) {
-          self.rememberAnnotationLineStyle(newStyle, for: self.quickPropertiesTool)
+        ) else {
+          return
         }
+        self.rememberAnnotationLineStyle(newStyle, for: self.quickPropertiesTool)
       }
     )
   }
@@ -8105,15 +8379,39 @@ nonisolated enum AnnotateTextLayout {
     return NSFont.systemFont(ofSize: clampedSize)
   }
 
-  static func displayFont(size: CGFloat, fontName: String? = nil, scale: CGFloat) -> NSFont {
-    let baseFont = font(size: size, fontName: fontName)
-    let displaySize = max(baseFont.pointSize * scale, 1)
+  /// Resolves a font with bold weight support; flags `needsSyntheticBold` if the
+  /// underlying typeface lacks a native bold variant (common with bundled CJK webfonts).
+  static func resolvedFont(size: CGFloat, fontName: String? = nil, isBold: Bool) -> (font: NSFont, needsSyntheticBold: Bool) {
+    let base = font(size: size, fontName: fontName)
+    guard isBold else { return (base, false) }
+    let converted = NSFontManager.shared.convert(base, toHaveTrait: .boldFontMask)
+    if NSFontManager.shared.traits(of: converted).contains(.boldFontMask) {
+      return (converted, false)
+    }
+    return (converted, true)
+  }
 
-    if let scaledFont = NSFont(descriptor: baseFont.fontDescriptor, size: displaySize) {
+  /// Picks a high-contrast halo/outline color opposite to the text's relative luminance.
+  static func outlineColor(for textColor: Color) -> NSColor {
+    let nsColor = NSColor(textColor).usingColorSpace(.sRGB) ?? NSColor(textColor)
+    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+    nsColor.getRed(&r, green: &g, blue: &b, alpha: &a)
+    let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    if luminance > 0.72 {
+      return NSColor(srgbRed: 0.07, green: 0.09, blue: 0.14, alpha: 0.96)
+    }
+    return NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.96)
+  }
+
+  static func displayFont(size: CGFloat, fontName: String? = nil, isBold: Bool = false, scale: CGFloat) -> NSFont {
+    let resolved = resolvedFont(size: size, fontName: fontName, isBold: isBold).font
+    let displaySize = max(resolved.pointSize * scale, 1)
+
+    if let scaledFont = NSFont(descriptor: resolved.fontDescriptor, size: displaySize) {
       return scaledFont
     }
 
-    return NSFont.systemFont(ofSize: displaySize)
+    return NSFont.systemFont(ofSize: displaySize, weight: isBold ? .bold : .regular)
   }
 
   static func bounds(

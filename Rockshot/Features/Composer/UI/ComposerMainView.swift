@@ -116,6 +116,14 @@ struct ComposerMainView: View {
           }
         } else {
           ComposerStudioButton(
+            title: L10n.Composer.openAnnotate,
+            icon: "pencil.and.outline",
+            emphasis: .secondary,
+            isEnabled: state.bentoPreview != nil
+          ) {
+            state.openBentoInAnnotate()
+          }
+          ComposerStudioButton(
             title: L10n.Composer.copyImage,
             icon: "doc.on.doc",
             emphasis: .secondary,

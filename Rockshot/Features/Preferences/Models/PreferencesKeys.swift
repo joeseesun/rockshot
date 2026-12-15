@@ -80,6 +80,8 @@ enum PreferencesKeys {
 
   // Screenshot
   static let screenshotFormat = "screenshot.format"
+  /// Area capture workflow style (`AreaSelectionStyleOption` rawValue: floating capsule toolbar vs instant capture).
+  nonisolated static let screenshotAreaSelectionStyle = "screenshot.areaSelectionStyle"
   /// `ClipboardImageContentOption` raw value: image copies with or without a file reference.
   static let clipboardImageContent = "clipboard.imageContent"
   static let screenshotFileNameTemplate = "screenshot.fileNameTemplate"
@@ -123,6 +125,10 @@ enum PreferencesKeys {
   /// Last backdrop the user picked in the editor, with the screenshot size it was tuned on
   /// (`AnnotateBeautifyStyle`). Read by Quick Access Beautify and the editor's first backdrop.
   static let annotateLastBackdrop = "annotate.lastBackdrop.v1"
+  /// Last solid backdrop color explicitly chosen by the user (`RGBAColor` JSON).
+  nonisolated static let annotateLastSolidColor = "annotate.lastSolidColor.v1"
+  /// Last manual inset fill color explicitly chosen by the user (`RGBAColor` JSON).
+  nonisolated static let annotateLastInsetColor = "annotate.lastInsetColor.v1"
   /// Default preset menu set to "Recent backdrop": bake the last backdrop into every screenshot.
   /// Exclusive with `annotateDefaultCanvasPresetId`.
   static let annotateAutoApplyRecentBackdrop = "annotate.autoApplyRecentBackdrop"
@@ -449,4 +455,37 @@ enum PreferencesKeys {
 
   // Clipboard / History Video Text Indexing
   nonisolated static let clipboardLibraryIndexVideoText = "clipboardLibrary.indexVideoText"
+}
+
+nonisolated enum AreaSelectionStyleOption: String, CaseIterable, Identifiable, Sendable {
+  case instant = "instant"
+  case floating = "floating"
+
+  var id: String { rawValue }
+
+  static let defaultValue: Self = .instant
+
+  static func current(defaults: UserDefaults = .standard) -> Self {
+    guard let raw = defaults.string(forKey: PreferencesKeys.screenshotAreaSelectionStyle),
+          let option = Self(rawValue: raw) else {
+      return .defaultValue
+    }
+    return option
+  }
+
+  static var prefersChinese: Bool {
+    (L10n.overrideLocaleIdentifier ?? Locale.preferredLanguages.first ?? "en")
+      .lowercased()
+      .hasPrefix("zh")
+  }
+
+  var displayName: String {
+    let isChinese = Self.prefersChinese
+    switch self {
+    case .instant:
+      return isChinese ? "松手即拍（直接截图，⇧⌘7 为悬浮工具条）" : "Instant Capture on Release (⇧⌘7 Uses Floating Toolbar)"
+    case .floating:
+      return isChinese ? "悬浮工具条（截图 / 标注 / 录屏合一）" : "Floating Toolbar (Screenshot, Markup & Record)"
+    }
+  }
 }

@@ -380,12 +380,17 @@ extension RecordingCoordinator {
         }
       }
     }
-    let skipOpenEditor = UserDefaults.standard.string(forKey: PreferencesKeys.recordingStudioAfterCapture) == "auto_export"
+    let opensEditor = studioRecordingOpensEditorAfterCapture
     await PostCaptureActionHandler.shared.handleVideoCapture(
       url: videoURL,
       skipQuickAccess: true,
-      skipOpenEditor: skipOpenEditor
+      skipOpenEditor: !opensEditor,
+      forceOpenEditor: opensEditor
     )
+  }
+
+  var studioRecordingOpensEditorAfterCapture: Bool {
+    (UserDefaults.standard.string(forKey: PreferencesKeys.recordingStudioAfterCapture) ?? "open_editor") != "auto_export"
   }
 
   func isStudioRecordingActive(for window: RecordingToolbarWindow) -> Bool {
@@ -412,20 +417,41 @@ extension RecordingCoordinator {
       outputDirectoryAccess.stop()
     }
 
+    let hadStudioMetadata = RecordingStudioFlattenJob.needsFlatten(RecordingMetadataStore.load(for: videoURL))
     let itemId = await quickAccess.addVideo(url: videoURL)?.id
     if let itemId {
       quickAccess.updateProcessingState(id: itemId, state: .processing(progress: 0))
     }
 
     do {
+      if hadStudioMetadata {
+        var fps = UserDefaults.standard.integer(forKey: PreferencesKeys.recordingFPS)
+        if fps == 0 { fps = 30 }
+        _ = await RecordingStudioFlattenJob.run(url: videoURL, frameRate: fps) { progress in
+          guard let itemId else { return }
+          quickAccess.updateProcessingState(id: itemId, state: .processing(progress: progress * 0.45))
+        }
+      }
+
       let gifURL = try await GIFConverter.convert(
         videoURL: videoURL,
         options: GIFConverter.Options.preset(gifQuality),
         onProgress: { progress in
           guard let itemId else { return }
-          quickAccess.updateProcessingState(id: itemId, state: .processing(progress: progress))
+          let mapped = hadStudioMetadata ? (0.45 + progress * 0.55) : progress
+          quickAccess.updateProcessingState(id: itemId, state: .processing(progress: mapped))
         }
       )
+
+      if hadStudioMetadata {
+        do {
+          try RecordingMetadataStore.moveAssociation(from: videoURL, to: gifURL)
+        } catch {
+          DiagnosticLogger.shared.logError(.recording, error, "Failed to transfer Studio metadata to GIF", context: [
+            "file": gifURL.lastPathComponent,
+          ])
+        }
+      }
 
       if let itemId {
         let thumbnail = SandboxFileAccessManager.shared.withScopedAccess(to: gifURL) {
@@ -435,7 +461,13 @@ extension RecordingCoordinator {
         quickAccess.updateProcessingState(id: itemId, state: .idle)
       }
 
-      await PostCaptureActionHandler.shared.handleVideoCapture(url: gifURL, skipQuickAccess: true)
+      let opensEditor = hadStudioMetadata && studioRecordingOpensEditorAfterCapture
+      await PostCaptureActionHandler.shared.handleVideoCapture(
+        url: gifURL,
+        skipQuickAccess: true,
+        skipOpenEditor: !opensEditor,
+        forceOpenEditor: opensEditor
+      )
 
       SandboxFileAccessManager.shared.withScopedAccess(to: videoURL.deletingLastPathComponent()) {
         do {
@@ -445,7 +477,9 @@ extension RecordingCoordinator {
             "file": videoURL.lastPathComponent,
           ])
         }
-        try? RecordingMetadataStore.delete(for: videoURL)
+        if !hadStudioMetadata {
+          try? RecordingMetadataStore.delete(for: videoURL)
+        }
       }
     } catch {
       DiagnosticLogger.shared.logError(.recording, error, "GIF conversion failed")

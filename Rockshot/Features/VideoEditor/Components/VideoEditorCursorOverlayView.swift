@@ -78,8 +78,8 @@ struct VideoEditorCursorOverlayView: View {
     pointsPerSourcePoint scale: CGFloat
   ) {
     let settings = resolver.settings
-    let color = settings.clickColor
-    func ring(at point: CGPoint, radius: CGFloat, alpha: CGFloat) {
+    let defaultColor = settings.clickColor
+    func ring(at point: CGPoint, radius: CGFloat, alpha: CGFloat, color: VideoEditorRGBAColor) {
       let center = CGPoint(x: point.x * size.width, y: point.y * size.height)
       let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
       let width = max(VideoEditorCursorLayer.ringWidth * scale, 0.5)
@@ -89,16 +89,40 @@ struct VideoEditorCursorOverlayView: View {
         lineWidth: width
       )
     }
-    for pulse in frame.pulses {
-      ring(at: pulse.point, radius: (0.2 + 0.8 * pulse.progress) * VideoEditorCursorLayer.rippleDiameter / 2 * scale,
-           alpha: color.alpha * (1 - pulse.progress))
+    func filledDisc(at point: CGPoint, radius: CGFloat, alpha: CGFloat, color: VideoEditorRGBAColor) {
+      let center = CGPoint(x: point.x * size.width, y: point.y * size.height)
+      let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+      let centerColor = Color(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: alpha * 0.52)
+      let edgeColor = Color(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: 0)
+      context.fill(
+        Path(ellipseIn: rect),
+        with: .radialGradient(
+          Gradient(colors: [centerColor, centerColor.opacity(0.65), edgeColor]),
+          center: center,
+          startRadius: 0,
+          endRadius: radius
+        )
+      )
     }
-    for point in frame.held {
-      ring(at: point, radius: VideoEditorCursorLayer.holdDiameter / 2 * scale, alpha: color.alpha)
+    for pulse in frame.pulses {
+      let color = pulse.color ?? defaultColor
+      let radius = (0.2 + 0.8 * pulse.progress) * VideoEditorCursorLayer.rippleDiameter / 2 * pulse.radiusMultiplier * scale
+      let alpha = color.alpha * (1 - pulse.progress)
+      switch pulse.kind {
+      case .strokeRing:
+        ring(at: pulse.point, radius: radius, alpha: alpha, color: color)
+      case .filledDisc:
+        filledDisc(at: pulse.point, radius: radius, alpha: alpha, color: color)
+      }
+    }
+    for (index, point) in frame.held.enumerated() {
+      let color = index < frame.heldColors.count ? frame.heldColors[index] : defaultColor
+      let radius = VideoEditorCursorLayer.holdDiameter / 2 * settings.clickSizeScale * scale
+      ring(at: point, radius: radius, alpha: color.alpha, color: color)
     }
 
     guard frame.opacity > 0, let sprite = state.cursorSprites.sprite(for: frame.imageID) else { return }
-    let spriteScale = settings.scale * scale
+    let spriteScale = settings.scale * frame.pressScale * scale
     let cursorImage = Image(decorative: sprite.cgImage, scale: 1)
 
     func cursorRect(at normalized: CGPoint) -> CGRect {

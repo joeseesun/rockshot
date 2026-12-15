@@ -106,6 +106,7 @@ struct ShortcutRecorderView: View {
       }
     }
     .opacity(rowOpacity)
+    .id(showsLabel ? label : "\(label)-inline")
     .onChange(of: isInteractionEnabled) { newValue in
       if !newValue {
         stopRecording()

@@ -80,16 +80,26 @@ nonisolated struct VideoEditorCursorLayer: VideoEditorStudioLayer, @unchecked Se
     else { return image }
     let extent = context.extent
     let pixelsPerPoint = extent.width / captureSize.width
-    let color = resolver.settings.clickColor
+    let defaultColor = resolver.settings.clickColor
     var result = image
 
     for pulse in frame.pulses {
-      let radius = (0.2 + 0.8 * pulse.progress) * Self.rippleDiameter / 2 * pixelsPerPoint
-      result = ring(at: pulse.point, radius: radius, alpha: color.alpha * (1 - pulse.progress),
-                    color: color, extent: extent, pixelsPerPoint: pixelsPerPoint).composited(over: result)
+      let color = pulse.color ?? defaultColor
+      let radius = (0.2 + 0.8 * pulse.progress) * Self.rippleDiameter / 2 * pulse.radiusMultiplier * pixelsPerPoint
+      let alpha = color.alpha * (1 - pulse.progress)
+      switch pulse.kind {
+      case .strokeRing:
+        result = ring(at: pulse.point, radius: radius, alpha: alpha,
+                      color: color, extent: extent, pixelsPerPoint: pixelsPerPoint).composited(over: result)
+      case .filledDisc:
+        result = filledDisc(at: pulse.point, radius: radius, alpha: alpha,
+                            color: color, extent: extent).composited(over: result)
+      }
     }
-    for point in frame.held {
-      result = ring(at: point, radius: Self.holdDiameter / 2 * pixelsPerPoint, alpha: color.alpha,
+    for (index, point) in frame.held.enumerated() {
+      let color = index < frame.heldColors.count ? frame.heldColors[index] : defaultColor
+      let radius = Self.holdDiameter / 2 * resolver.settings.clickSizeScale * pixelsPerPoint
+      result = ring(at: point, radius: radius, alpha: color.alpha,
                     color: color, extent: extent, pixelsPerPoint: pixelsPerPoint).composited(over: result)
     }
 
@@ -98,7 +108,7 @@ nonisolated struct VideoEditorCursorLayer: VideoEditorStudioLayer, @unchecked Se
           sprite.image.extent.width > 0, sprite.image.extent.height > 0
     else { return result }
 
-    let scale = resolver.settings.scale * pixelsPerPoint
+    let scale = resolver.settings.scale * frame.pressScale * pixelsPerPoint
     let width = sprite.pointSize.width * scale
     let height = sprite.pointSize.height * scale
     let baseSprite = sprite.image
@@ -151,6 +161,29 @@ nonisolated struct VideoEditorCursorLayer: VideoEditorStudioLayer, @unchecked Se
 
     let drawn = positionedSprite(at: frame.position, alpha: frame.opacity)
     return drawn.composited(over: result)
+  }
+
+  private func filledDisc(
+    at normalized: CGPoint,
+    radius: CGFloat,
+    alpha: CGFloat,
+    color: VideoEditorRGBAColor,
+    extent: CGRect
+  ) -> CIImage {
+    let center = CIVector(
+      x: extent.minX + normalized.x * extent.width,
+      y: extent.minY + (1 - normalized.y) * extent.height
+    )
+    let fill = CIColor(red: color.red, green: color.green, blue: color.blue, alpha: alpha * 0.52)
+    guard let gradient = CIFilter(name: "CIRadialGradient", parameters: [
+      "inputCenter": center,
+      "inputRadius0": 0,
+      "inputRadius1": max(radius, 1),
+      "inputColor0": fill,
+      "inputColor1": CIColor.clear,
+    ])?.outputImage else { return CIImage.empty() }
+    let bounds = CGRect(x: center.x - radius - 1, y: center.y - radius - 1, width: radius * 2 + 2, height: radius * 2 + 2)
+    return gradient.cropped(to: bounds)
   }
 
   private func ring(

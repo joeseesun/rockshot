@@ -458,6 +458,12 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     if action != .measureScreen, ScreenRulerController.shared.isActive {
       ScreenRulerController.shared.cancel()
     }
+    if InlineAreaAnnotateCoordinator.shared.isActive {
+      InlineAreaAnnotateCoordinator.shared.cancelActiveSession()
+      if action == .captureAreaAnnotate {
+        return
+      }
+    }
     switch action {
     case .captureFullscreen:
       captureFullscreen()
@@ -782,7 +788,32 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
   }
 
   func captureArea(routing: PostCaptureRouting = .standard) {
+    if routing == .standard,
+       !DatabaseManager.isRunningUnderXCTest,
+       AreaSelectionStyleOption.current() == .floating {
+      startInlineAreaAnnotateCapture()
+      return
+    }
     startAreaCapture(initialInteractionMode: .manualRegion, routing: routing)
+  }
+
+  private func beginInlineRecordingHandoff(
+    selectedRect: CGRect,
+    outputMode: RecordingOutputMode,
+    autoStart: Bool,
+    hiddenWindowSession: HiddenWindowSession
+  ) {
+    isAreaSelectionActive = false
+    UserDefaults.standard.set(outputMode.rawValue, forKey: PreferencesKeys.recordingOutputMode)
+    RecordingCoordinator.shared.showToolbar(
+      for: selectedRect,
+      captureMode: .area,
+      preferredOutputMode: outputMode,
+      autoStart: autoStart,
+      onSessionEnded: {
+        hiddenWindowSession.restore()
+      }
+    )
   }
 
   func captureApplication(routing: PostCaptureRouting = .standard) {
@@ -1276,6 +1307,18 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                 hiddenWindowSession.restore()
               }
             )
+          },
+          onStartRecording: { [weak self] selectedRect, outputMode, autoStart in
+            guard let self else {
+              hiddenWindowSession.restore()
+              return
+            }
+            self.beginInlineRecordingHandoff(
+              selectedRect: selectedRect,
+              outputMode: outputMode,
+              autoStart: autoStart,
+              hiddenWindowSession: hiddenWindowSession
+            )
           }
         ) { [weak self] result in
           guard let self else {
@@ -1401,6 +1444,18 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
               onSessionEnded: {
                 hiddenWindowSession.restore()
               }
+            )
+          },
+          onStartRecording: { [weak self] selectedRect, outputMode, autoStart in
+            guard let self else {
+              hiddenWindowSession.restore()
+              return
+            }
+            self.beginInlineRecordingHandoff(
+              selectedRect: selectedRect,
+              outputMode: outputMode,
+              autoStart: autoStart,
+              hiddenWindowSession: hiddenWindowSession
             )
           }
         ) { [weak self] result in

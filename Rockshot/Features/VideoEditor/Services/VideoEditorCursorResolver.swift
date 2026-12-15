@@ -13,11 +13,19 @@ import CoreGraphics
 import Foundation
 
 nonisolated struct VideoEditorCursorFrame: Equatable, Sendable {
+  nonisolated enum PulseKind: Equatable, Sendable {
+    case strokeRing
+    case filledDisc
+  }
+
   struct Pulse: Equatable, Sendable {
     /// Normalized, top-left.
     var point: CGPoint
     /// 0 at mouse-down → 1 when the effect ends.
     var progress: CGFloat
+    var kind: PulseKind = .strokeRing
+    var color: VideoEditorRGBAColor? = nil
+    var radiusMultiplier: CGFloat = 1.0
   }
 
   /// Normalized cursor position, top-left origin.
@@ -28,6 +36,9 @@ nonisolated struct VideoEditorCursorFrame: Equatable, Sendable {
   var pulses: [Pulse]
   /// Points where a button is held down (ring effect).
   var held: [CGPoint]
+  var heldColors: [VideoEditorRGBAColor] = []
+  /// Press-bounce scale multiplier anchored at the cursor hotspot.
+  var pressScale: CGFloat = 1.0
   /// Instantaneous cursor velocity in normalized top-left units per second.
   var velocity: CGVector = .zero
 }
@@ -153,23 +164,94 @@ nonisolated struct VideoEditorCursorResolver: Sendable {
     let sample = resolved.sample
     var pulses: [VideoEditorCursorFrame.Pulse] = []
     var held: [CGPoint] = []
+    var heldColors: [VideoEditorRGBAColor] = []
+    var pressScale: CGFloat = 1.0
     if settings.clickEffect != .none {
       var openDowns: [RecordedClickButton: RecordedClick] = [:]
+      var lastDown: RecordedClick?
+      var lastUp: RecordedClick?
       for click in capture.clicks {
         if click.time > time { break }
+        let clickColor = clickColor(for: click.button)
         switch click.phase {
         case .down:
           openDowns[click.button] = click
+          lastDown = click
           let age = time - click.time
-          if settings.clickEffect == .ripple, age < Self.pulseDuration {
-            pulses.append(.init(point: position(at: click.time), progress: CGFloat(age / Self.pulseDuration)))
+          switch settings.clickEffect {
+          case .none, .ring:
+            break
+          case .ripple:
+            if age < Self.pulseDuration {
+              pulses.append(.init(
+                point: position(at: click.time),
+                progress: CGFloat(age / Self.pulseDuration),
+                kind: .strokeRing,
+                color: clickColor,
+                radiusMultiplier: settings.clickSizeScale
+              ))
+            }
+          case .doubleRipple:
+            let clickPoint = position(at: click.time)
+            if age < Self.pulseDuration {
+              pulses.append(.init(
+                point: clickPoint,
+                progress: CGFloat(age / Self.pulseDuration),
+                kind: .strokeRing,
+                color: clickColor,
+                radiusMultiplier: settings.clickSizeScale
+              ))
+            }
+            let secondaryDelay: TimeInterval = 0.13
+            if age >= secondaryDelay, age - secondaryDelay < Self.pulseDuration {
+              pulses.append(.init(
+                point: clickPoint,
+                progress: CGFloat((age - secondaryDelay) / Self.pulseDuration),
+                kind: .strokeRing,
+                color: clickColor,
+                radiusMultiplier: 0.78 * settings.clickSizeScale
+              ))
+            }
+          case .bounce:
+            let bouncePulseDuration: TimeInterval = 0.30
+            if age < bouncePulseDuration {
+              pulses.append(.init(
+                point: position(at: click.time),
+                progress: CGFloat(age / bouncePulseDuration),
+                kind: .strokeRing,
+                color: clickColor,
+                radiusMultiplier: 0.72 * settings.clickSizeScale
+              ))
+            }
+          case .spotlight:
+            let spotlightDuration: TimeInterval = 0.38
+            if age < spotlightDuration {
+              pulses.append(.init(
+                point: position(at: click.time),
+                progress: CGFloat(age / spotlightDuration),
+                kind: .filledDisc,
+                color: clickColor,
+                radiusMultiplier: 1.05 * settings.clickSizeScale
+              ))
+            }
           }
         case .up:
           openDowns[click.button] = nil
+          lastUp = click
         }
       }
       if settings.clickEffect == .ring {
-        held = openDowns.values.sorted { $0.time < $1.time }.map { _ in sample.normalizedPoint }
+        let sortedOpen = openDowns.values.sorted { $0.time < $1.time }
+        held = sortedOpen.map { _ in sample.normalizedPoint }
+        heldColors = sortedOpen.map { clickColor(for: $0.button) }
+      }
+      if settings.clickEffect == .bounce {
+        pressScale = Self.resolveBounceScale(
+          at: time,
+          isPressed: !openDowns.isEmpty,
+          lastDownTime: lastDown?.time,
+          lastUpTime: lastUp?.time
+        )
       }
     }
 
@@ -185,8 +267,44 @@ nonisolated struct VideoEditorCursorResolver: Sendable {
       opacity: opacity,
       pulses: pulses,
       held: held,
+      heldColors: heldColors,
+      pressScale: pressScale,
       velocity: velocity
     )
+  }
+
+  private func clickColor(for button: RecordedClickButton) -> VideoEditorRGBAColor {
+    if settings.distinguishRightClick && button == .right {
+      return settings.rightClickColor
+    }
+    return settings.clickColor
+  }
+
+  private static func resolveBounceScale(
+    at time: TimeInterval,
+    isPressed: Bool,
+    lastDownTime: TimeInterval?,
+    lastUpTime: TimeInterval?
+  ) -> CGFloat {
+    if isPressed, let downTime = lastDownTime {
+      let age = max(0, time - downTime)
+      let compressDuration: TimeInterval = 0.09
+      if age < compressDuration {
+        let t = CGFloat(age / compressDuration)
+        return 1.0 - 0.24 * sin(t * .pi * 0.5)
+      }
+      return 0.78
+    }
+    if let upTime = lastUpTime {
+      let releaseAge = max(0, time - upTime)
+      let reboundDuration: TimeInterval = 0.18
+      if releaseAge < reboundDuration {
+        let t = CGFloat(releaseAge / reboundDuration)
+        // Smooth overshoot back to 1.0
+        return 0.78 + 0.22 * (1 - pow(1 - t, 2)) + 0.05 * sin(t * .pi)
+      }
+    }
+    return 1.0
   }
 
   private func position(at time: TimeInterval) -> CGPoint {

@@ -663,7 +663,8 @@ struct AspectRatioOptionButton: View {
 struct CompactColorSwatchGrid: View {
   @Binding var selectedColor: Color?
   @ObservedObject private var paletteStore = AnnotateColorPaletteStore.shared
-  @State private var draftCustomColor = Color.red
+  @State private var draftCustomColor = AnnotateBeautifyStyle.rememberedSolidColor()
+    ?? AnnotateBeautifyStyle.defaultNeutralSolidColor
 
   private let colors: [Color] = [
     .red, .orange, .yellow, .green, .blue, .purple, .pink, .gray, .white, .black,

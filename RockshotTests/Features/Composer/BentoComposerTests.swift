@@ -39,21 +39,36 @@ final class BentoComposerTests: XCTestCase {
     XCTAssertEqual(BentoLayoutKind.recommended(forImageCount: 2), .beforeAfterSideBySide)
     XCTAssertEqual(BentoLayoutKind.recommended(forImageCount: 3), .bentoHeroStack)
     XCTAssertEqual(BentoLayoutKind.recommended(forImageCount: 4), .bentoGrid)
-    XCTAssertEqual(BentoLayoutKind.recommended(forImageCount: 5), .stepFlow)
+    XCTAssertEqual(BentoLayoutKind.recommended(forImageCount: 5), .justifiedMasonry)
+    XCTAssertEqual(BentoLayoutKind.recommended(forImageCount: 12), .justifiedMasonry)
     XCTAssertEqual(
       Set(BentoLayoutKind.kinds(forImageCount: 2)),
-      [.beforeAfterSideBySide, .beforeAfterSplit, .bentoDuo, .stepFlow]
+      [.verticalStrip, .horizontalStrip, .verticalStepFlow, .stepFlow, .autoGrid, .justifiedMasonry, .bentoDuo, .beforeAfterSideBySide, .beforeAfterSplit]
     )
-    XCTAssertEqual(BentoLayoutKind.kinds(forImageCount: 3), [.bentoHeroStack, .stepFlow])
-    XCTAssertEqual(BentoLayoutKind.kinds(forImageCount: 4), [.bentoGrid, .stepFlow])
-    XCTAssertEqual(BentoLayoutKind.kinds(forImageCount: 5), [.stepFlow])
+    XCTAssertEqual(
+      Set(BentoLayoutKind.kinds(forImageCount: 3)),
+      [.verticalStrip, .horizontalStrip, .verticalStepFlow, .stepFlow, .autoGrid, .justifiedMasonry, .bentoHeroStack, .topHeroBottomStack]
+    )
+    XCTAssertEqual(
+      Set(BentoLayoutKind.kinds(forImageCount: 4)),
+      [.verticalStrip, .horizontalStrip, .verticalStepFlow, .stepFlow, .autoGrid, .justifiedMasonry, .topHeroBottomStack, .bentoGrid]
+    )
+    XCTAssertEqual(
+      Set(BentoLayoutKind.kinds(forImageCount: 5)),
+      [.verticalStrip, .horizontalStrip, .verticalStepFlow, .stepFlow, .autoGrid, .justifiedMasonry]
+    )
+    XCTAssertEqual(
+      Set(BentoLayoutKind.kinds(forImageCount: 12)),
+      [.verticalStrip, .horizontalStrip, .verticalStepFlow, .autoGrid, .justifiedMasonry]
+    )
     XCTAssertTrue(BentoLayoutKind.kinds(forImageCount: 1).isEmpty)
   }
 
   func testLayoutRejectsUnsupportedImageCounts() {
     XCTAssertNil(BentoComposerEngine.layout(kind: .bentoGrid, imageSizes: sizes(3), style: style))
     XCTAssertNil(BentoComposerEngine.layout(kind: .beforeAfterSideBySide, imageSizes: sizes(1), style: style))
-    XCTAssertNil(BentoComposerEngine.layout(kind: .stepFlow, imageSizes: sizes(6), style: style))
+    XCTAssertNil(BentoComposerEngine.layout(kind: .stepFlow, imageSizes: sizes(9), style: style))
+    XCTAssertNil(BentoComposerEngine.layout(kind: .verticalStrip, imageSizes: sizes(13), style: style))
   }
 
   // MARK: - Rect invariants
@@ -233,5 +248,69 @@ final class BentoComposerTests: XCTestCase {
     )!
     context.draw(image, in: CGRect(x: -x, y: -(image.height - 1 - y), width: image.width, height: image.height))
     return (CGFloat(pixel[0]) + CGFloat(pixel[1]) + CGFloat(pixel[2])) / (3 * 255)
+  }
+
+  // MARK: - Super Collage Studio 2.0
+
+  func testVerticalStepFlowStacksVerticallyWithDownwardConnectors() throws {
+    let plan = try XCTUnwrap(BentoComposerEngine.layout(
+      kind: .verticalStepFlow,
+      imageSizes: sizes(3, size: CGSize(width: 1000, height: 800)),
+      style: style
+    ))
+    XCTAssertEqual(plan.connectorDirection, .vertical)
+    XCTAssertEqual(plan.connectors.count, 2)
+    XCTAssertEqual(plan.cells.map(\.badge), [.number(1), .number(2), .number(3)])
+    XCTAssertLessThan(plan.cells[0].clipRect.maxY, plan.cells[1].clipRect.minY)
+    XCTAssertLessThan(plan.cells[1].clipRect.maxY, plan.cells[2].clipRect.minY)
+    XCTAssertEqual(plan.connectors[0].minY, plan.cells[0].clipRect.maxY, accuracy: 1)
+    XCTAssertEqual(plan.connectors[0].maxY, plan.cells[1].clipRect.minY, accuracy: 1)
+  }
+
+  func testJustifiedMasonryHandlesMixedOrientationsWithoutOverlap() throws {
+    let mixed: [CGSize] = [
+      CGSize(width: 1600, height: 900),
+      CGSize(width: 800, height: 1400),
+      CGSize(width: 1200, height: 1200),
+      CGSize(width: 1500, height: 1000),
+      CGSize(width: 900, height: 1200),
+    ]
+    let plan = try XCTUnwrap(BentoComposerEngine.layout(kind: .justifiedMasonry, imageSizes: mixed, style: style))
+    XCTAssertEqual(plan.cells.count, 5)
+    for (idx, lhs) in plan.cells.enumerated() {
+      for rhs in plan.cells[(idx + 1)...] {
+        XCTAssertFalse(lhs.clipRect.intersects(rhs.clipRect))
+      }
+    }
+  }
+
+  func testCustomPrimaryRatioDrivesBSPSplitAndDividerHandle() throws {
+    var custom = style
+    custom.customPrimaryRatio = 0.72
+    let plan = try XCTUnwrap(BentoComposerEngine.layout(kind: .beforeAfterSplit, imageSizes: sizes(2), style: custom))
+    XCTAssertEqual(plan.splitRatio, 0.72, accuracy: 0.001)
+    XCTAssertEqual(plan.dividerHandles.count, 1)
+    XCTAssertGreaterThan(plan.cells[0].clipRect.width, plan.cells[1].clipRect.width * 2)
+  }
+
+  func testSlotCropFitAndCaptionRenderCleanly() throws {
+    var small = style
+    small.canvasWidth = 800
+    small.showsBadges = false
+    let leftImg = solidImage(width: 400, height: 400, gray: 0.2)
+    let rightImg = solidImage(width: 400, height: 200, gray: 0.85)
+    var adj0 = BentoSlotAdjustment.default
+    adj0.cropRect = CGRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5)
+    adj0.caption = "步骤说明"
+    var adj1 = BentoSlotAdjustment.default
+    adj1.contentMode = .fit
+    let rendered = BentoComposerEngine.render(
+      kind: .beforeAfterSideBySide,
+      images: [leftImg, rightImg],
+      style: small,
+      adjustments: [adj0, adj1]
+    )
+    XCTAssertNotNil(rendered)
+    XCTAssertEqual(rendered?.width, 800)
   }
 }

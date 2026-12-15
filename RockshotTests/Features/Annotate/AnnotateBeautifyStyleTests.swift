@@ -185,4 +185,65 @@ final class AnnotateBeautifyStyleTests: XCTestCase {
     state.padding = 90
     XCTAssertTrue(state.showsSavePresetHint)
   }
+
+  // MARK: - Backdrop memory from padding slider & solid/inset memory
+
+  func testPaddingSliderFromNoneUsesRememberedBackdropInsteadOfWhite() {
+    let customBlue = Color(nsColor: NSColor(srgbRed: 0.14, green: 0.32, blue: 0.58, alpha: 1))
+    let remembered = AnnotateCanvasPresetPayload(
+      backgroundStyle: CodableBackgroundStyle(from: .solidColor(customBlue))!,
+      padding: 48,
+      shadowIntensity: 0.45,
+      cornerRadius: 14
+    )
+    AnnotateBeautifyStyle.remember(remembered, imageSize: CGSize(width: 800, height: 600), defaults: defaults)
+
+    let state = AnnotateState(
+      defaults: defaults,
+      canvasPresetStore: AnnotateCanvasPresetStore(defaults: defaults),
+      appliesDefaultCanvasPresetOnNewImages: false
+    )
+    Self.retainedStates.append(state)
+    state.sourceImage = NSImage(size: CGSize(width: 800, height: 600))
+    XCTAssertEqual(state.backgroundStyle, .none)
+
+    state.activateBackdropFromPaddingSlider(72)
+
+    XCTAssertEqual(state.padding, 72)
+    XCTAssertEqual(state.backgroundStyle, CodableBackgroundStyle(from: .solidColor(customBlue))!.toBackgroundStyle())
+  }
+
+  func testPaddingSliderWithNoHistoryFallsBackToAutoGradientNotWhite() {
+    let state = AnnotateState(
+      defaults: defaults,
+      canvasPresetStore: AnnotateCanvasPresetStore(defaults: defaults),
+      appliesDefaultCanvasPresetOnNewImages: false
+    )
+    Self.retainedStates.append(state)
+    state.sourceImage = NSImage(size: CGSize(width: 800, height: 600))
+
+    state.activateBackdropFromPaddingSlider(56)
+
+    XCTAssertEqual(state.padding, 56)
+    XCTAssertEqual(state.backgroundStyle, .gradient(.auto))
+  }
+
+  func testSolidColorAndInsetColorPersistAcrossSessions() {
+    let customTeal = Color(nsColor: NSColor(srgbRed: 0.08, green: 0.48, blue: 0.52, alpha: 1))
+    let customInset = RGBAColor(red: 0.15, green: 0.2, blue: 0.28, alpha: 1)
+
+    let first = AnnotateState(
+      defaults: defaults,
+      canvasPresetStore: AnnotateCanvasPresetStore(defaults: defaults),
+      appliesDefaultCanvasPresetOnNewImages: false
+    )
+    Self.retainedStates.append(first)
+    first.sourceImage = NSImage(size: CGSize(width: 600, height: 400))
+    first.selectBackground(.solidColor(customTeal))
+    first.insetColor = customInset
+
+    let loadedSolid = AnnotateBeautifyStyle.rememberedSolidColor(defaults: defaults)
+    XCTAssertEqual(loadedSolid.flatMap(RGBAColor.init(color:)), RGBAColor(color: customTeal))
+    XCTAssertEqual(AnnotateBeautifyStyle.rememberedInsetColor(defaults: defaults), customInset)
+  }
 }

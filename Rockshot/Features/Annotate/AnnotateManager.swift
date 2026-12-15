@@ -180,9 +180,12 @@ final class AnnotateManager {
   }
 
   /// Open annotation window for a quick access item
-  func openAnnotation(for item: QuickAccessItem) {
+  func openAnnotation(for item: QuickAccessItem, revealBackdropStudio: Bool = false) {
     // Check if already open for this item
     if let existing = windowControllers[item.id] {
+      if revealBackdropStudio {
+        existing.revealBackdropStudio()
+      }
       existing.showWindow()
       DiagnosticLogger.shared.log(.info, .action, "Annotate window reused for item \(item.id)")
       return
@@ -226,6 +229,9 @@ final class AnnotateManager {
       }
     }
 
+    if revealBackdropStudio {
+      controller.revealBackdropStudio()
+    }
     controller.showWindow()
     QuickAccessManager.shared.setWindowOpen(id: item.id, isOpen: true)
   }
@@ -251,7 +257,7 @@ final class AnnotateManager {
   }
 
   /// Open annotation window directly from a file URL (used by post-capture auto-open)
-  func openAnnotation(url: URL, sessionData: AnnotationSessionData? = nil) {
+  func openAnnotation(url: URL, sessionData: AnnotationSessionData? = nil, revealBackdropStudio: Bool = false) {
     guard NSScreen.screens.isEmpty == false else {
       DiagnosticLogger.shared.log(.error, .action, "Annotate open failed: no screens available")
       return
@@ -259,7 +265,7 @@ final class AnnotateManager {
 
     // If Quick Access has this item, reuse it to link the annotation window
     if let existingItem = QuickAccessManager.shared.items.first(where: { $0.url == url }) {
-      openAnnotation(for: existingItem)
+      openAnnotation(for: existingItem, revealBackdropStudio: revealBackdropStudio)
       return
     }
 
@@ -270,6 +276,9 @@ final class AnnotateManager {
       $0.sourceURL?.standardizedFileURL == standardizedURL
     }) {
       becomeRegularApp()
+      if revealBackdropStudio {
+        existingController.revealBackdropStudio()
+      }
       existingController.showWindow()
       return
     }
@@ -309,6 +318,9 @@ final class AnnotateManager {
       }
     }
 
+    if revealBackdropStudio {
+      controller.revealBackdropStudio()
+    }
     controller.showWindow()
     let finishedAt = CFAbsoluteTimeGetCurrent()
     DiagnosticLogger.shared.log(

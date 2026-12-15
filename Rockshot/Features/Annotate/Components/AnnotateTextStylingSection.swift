@@ -23,6 +23,9 @@ struct TextStylingSection: View {
         // Font size slider
         fontSizeSlider(for: annotation)
 
+        // Bold + High-contrast outline toggles
+        textStyleToggleRow(for: annotation)
+
         // Background color picker
         backgroundColorPicker(for: annotation)
       }
@@ -51,6 +54,56 @@ struct TextStylingSection: View {
         onEditingChanged: { state.setPropertySliderGestureEditing($0) }
       )
       .controlSize(.small)
+    }
+  }
+
+  private func textStyleToggleRow(for annotation: AnnotationItem) -> some View {
+    HStack(spacing: 6) {
+      Button {
+        state.updateAnnotationProperties(
+          id: annotation.id,
+          isBold: !annotation.properties.isBold,
+          recordsUndo: true
+        )
+      } label: {
+        HStack(spacing: 4) {
+          Text("B")
+            .font(.system(size: 11, weight: .bold))
+          Text("加粗")
+            .font(.system(size: 10.5, weight: .medium))
+        }
+        .foregroundColor(annotation.properties.isBold ? .accentColor : .primary)
+        .padding(.horizontal, 8)
+        .frame(height: ControlMetrics.propertyChip)
+        .background(
+          Radius.controlRect(forHeight: ControlMetrics.propertyChip)
+            .fill(annotation.properties.isBold ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.08))
+        )
+      }
+      .buttonStyle(.plain)
+
+      Button {
+        state.updateAnnotationProperties(
+          id: annotation.id,
+          hasTextOutline: !annotation.properties.hasTextOutline,
+          recordsUndo: true
+        )
+      } label: {
+        HStack(spacing: 4) {
+          Image(systemName: "textformat")
+            .font(.system(size: 10.5, weight: .semibold))
+          Text("反差描边")
+            .font(.system(size: 10.5, weight: .medium))
+        }
+        .foregroundColor(annotation.properties.hasTextOutline ? .accentColor : .primary)
+        .padding(.horizontal, 8)
+        .frame(height: ControlMetrics.propertyChip)
+        .background(
+          Radius.controlRect(forHeight: ControlMetrics.propertyChip)
+            .fill(annotation.properties.hasTextOutline ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.08))
+        )
+      }
+      .buttonStyle(.plain)
     }
   }
 
