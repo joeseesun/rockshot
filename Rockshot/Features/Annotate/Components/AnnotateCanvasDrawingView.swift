@@ -970,6 +970,22 @@ final class DrawingCanvasNSView: NSView {
     return hitTestAnnotationEdge(at: rawImagePoint)
   }
 
+  /// ⌘ held with a drawing tool acts as the Selection tool for this press:
+  /// the whole body counts (inside a blur, circle or text box), not only the
+  /// edge band. A miss returns nil so ⌘ keeps its drawing meanings (freehand
+  /// highlighter, raw measurement box) on empty canvas.
+  private func momentarySelectionHit(atDisplayPoint displayPoint: CGPoint, commandHeld: Bool) -> AnnotationItem? {
+    guard commandHeld,
+          state.selectedTool != .selection, state.selectedTool != .crop, state.selectedTool != .cutOut else {
+      return nil
+    }
+    let rawImagePoint = displayToImage(displayPoint)
+    guard activeDrawingBounds.contains(rawImagePoint),
+          let hit = hitTestAnnotation(at: rawImagePoint) else { return nil }
+    if case .embeddedImage = hit.type { return nil }
+    return hit
+  }
+
   /// Selection that drawing-tool routing honours: an item selected only
   /// because it was just drawn does not count (`autoSelectedAnnotationId`).
   private var userSelectedAnnotationIds: Set<UUID> {
@@ -1804,6 +1820,17 @@ final class DrawingCanvasNSView: NSView {
         invalidateDrawing()
         return
       }
+    }
+
+    if let hit = momentarySelectionHit(
+      atDisplayPoint: displayPoint,
+      commandHeld: event.modifierFlags.contains(.command)
+    ) {
+      if !state.isAnnotationSelected(hit.id) {
+        state.setSelectedAnnotationIds([hit.id])
+      }
+      beginAnnotationDrag(anchor: hit, at: imagePoint)
+      return
     }
 
     // Drawing tools: a press on an existing annotation's visible edge selects
@@ -4053,7 +4080,11 @@ final class DrawingCanvasNSView: NSView {
           let window else { return }
     let windowPoint = window.mouseLocationOutsideOfEventStream
     guard receivesPointer(atWindowPoint: windowPoint) else { return }
-    updateCursor(at: convert(windowPoint, from: nil), optionHeld: event.modifierFlags.contains(.option))
+    updateCursor(
+      at: convert(windowPoint, from: nil),
+      optionHeld: event.modifierFlags.contains(.option),
+      commandHeld: event.modifierFlags.contains(.command)
+    )
   }
 
   /// Re-evaluates the hover cursor at the live pointer (mode changes without a mouse move).
@@ -4061,7 +4092,11 @@ final class DrawingCanvasNSView: NSView {
     guard let window else { return }
     let windowPoint = window.mouseLocationOutsideOfEventStream
     guard receivesPointer(atWindowPoint: windowPoint) else { return }
-    updateCursor(at: convert(windowPoint, from: nil), optionHeld: NSEvent.modifierFlags.contains(.option))
+    updateCursor(
+      at: convert(windowPoint, from: nil),
+      optionHeld: NSEvent.modifierFlags.contains(.option),
+      commandHeld: NSEvent.modifierFlags.contains(.command)
+    )
   }
 
   /// Whether the pointer at this window point belongs to the canvas, by the
@@ -4093,11 +4128,12 @@ final class DrawingCanvasNSView: NSView {
   private func updateCursor(for event: NSEvent) {
     updateCursor(
       at: convert(event.locationInWindow, from: nil),
-      optionHeld: event.modifierFlags.contains(.option)
+      optionHeld: event.modifierFlags.contains(.option),
+      commandHeld: event.modifierFlags.contains(.command)
     )
   }
 
-  private func updateCursor(at displayPoint: CGPoint, optionHeld: Bool) {
+  private func updateCursor(at displayPoint: CGPoint, optionHeld: Bool, commandHeld: Bool = false) {
     let imagePoint = displayToImage(displayPoint)
     let isDrawingTool = state.selectedTool != .selection && state.selectedTool != .crop
 
@@ -4135,6 +4171,10 @@ final class DrawingCanvasNSView: NSView {
     // pointing hand on an unselected edge ("click selects"), and the default
     // cursor everywhere else, including shape interiors.
     if isDrawingTool {
+      if let hit = momentarySelectionHit(atDisplayPoint: displayPoint, commandHeld: commandHeld) {
+        (state.isAnnotationSelected(hit.id) ? NSCursor.openHand : NSCursor.pointingHand).set()
+        return
+      }
       // Same edge hit and selection mouseDown routes with, so hover and click
       // agree, including in the margin outside the canvas.
       let intent = Self.drawingToolPressIntent(
