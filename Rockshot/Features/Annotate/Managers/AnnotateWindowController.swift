@@ -106,7 +106,7 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
   private func applyStartupToolPreference() {
     state.selectedTool = AnnotateToolPreference.initialTool()
     // Only opens: a restored combine session has already surfaced the sidebar.
-    if UserDefaults.standard.object(forKey: PreferencesKeys.annotateShowsSidebarOnOpen) as? Bool ?? false {
+    if UserDefaults.standard.object(forKey: PreferencesKeys.annotateShowsSidebarOnOpen) as? Bool ?? true {
       state.showSidebar = true
     }
     state.onToolActivated = { tool in
@@ -130,7 +130,7 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
   }
 
   private static func makeInitialWindow(for state: AnnotateState) -> AnnotateWindow {
-    let initialShowsSidebar = UserDefaults.standard.object(forKey: PreferencesKeys.annotateShowsSidebarOnOpen) as? Bool ?? false
+    let initialShowsSidebar = UserDefaults.standard.object(forKey: PreferencesKeys.annotateShowsSidebarOnOpen) as? Bool ?? true
     let screenFrame = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
       ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
     let initialSize = preferredWindowSize(

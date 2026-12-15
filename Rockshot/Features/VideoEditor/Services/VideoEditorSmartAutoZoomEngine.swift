@@ -19,33 +19,33 @@ nonisolated enum SmartAutoZoomStyle: String, Codable, CaseIterable, Equatable, S
 
   var baseZoom: CGFloat {
     switch self {
-    case .subtle: 1.65
-    case .balanced: 2.05
-    case .dynamic: 2.45
+    case .subtle: 1.35
+    case .balanced: 1.55
+    case .dynamic: 1.85
     }
   }
 
   var detailZoom: CGFloat {
     switch self {
-    case .subtle: 1.85
-    case .balanced: 2.30
-    case .dynamic: 2.75
+    case .subtle: 1.50
+    case .balanced: 1.75
+    case .dynamic: 2.10
     }
   }
 
   var contextZoom: CGFloat {
     switch self {
-    case .subtle: 1.45
-    case .balanced: 1.75
-    case .dynamic: 2.05
+    case .subtle: 1.24
+    case .balanced: 1.38
+    case .dynamic: 1.60
     }
   }
 
   var minOutcomeZoom: CGFloat {
     switch self {
-    case .subtle: 1.30
-    case .balanced: 1.38
-    case .dynamic: 1.52
+    case .subtle: 1.18
+    case .balanced: 1.25
+    case .dynamic: 1.35
     }
   }
 
@@ -221,7 +221,10 @@ nonisolated enum VideoEditorSmartAutoZoomEngine {
     asset: AVAsset? = nil,
     duration: TimeInterval? = nil,
     style: SmartAutoZoomStyle = .balanced,
-    transitionDuration: TimeInterval = ZoomCalculator.defaultTransitionDuration
+    transitionDuration: TimeInterval = ZoomCalculator.defaultTransitionDuration,
+    customBaseZoom: CGFloat? = nil,
+    followSpeed: Double = AutoFocusSettings.defaultFollowSpeed,
+    focusMargin: CGFloat = AutoFocusSettings.defaultFocusMargin
   ) async -> Plan {
     let resolvedDuration: TimeInterval
     if let duration, duration.isFinite, duration > 0 {
@@ -263,13 +266,20 @@ nonisolated enum VideoEditorSmartAutoZoomEngine {
 
     guard !actions.isEmpty else { return .empty }
 
-    return buildPlan(
+    let plan = buildPlan(
       actions: actions,
       metadata: metadata,
       duration: resolvedDuration,
       style: style,
       visualOutcomes: outcomes,
       transitionDuration: transitionDuration
+    )
+    return applyingPreferredParameters(
+      to: plan,
+      style: style,
+      customBaseZoom: customBaseZoom,
+      followSpeed: followSpeed,
+      focusMargin: focusMargin
     )
   }
 
@@ -279,12 +289,15 @@ nonisolated enum VideoEditorSmartAutoZoomEngine {
     duration: TimeInterval,
     style: SmartAutoZoomStyle = .balanced,
     visualOutcomes: [UUID: VisualOutcome] = [:],
-    transitionDuration: TimeInterval = ZoomCalculator.defaultTransitionDuration
+    transitionDuration: TimeInterval = ZoomCalculator.defaultTransitionDuration,
+    customBaseZoom: CGFloat? = nil,
+    followSpeed: Double = AutoFocusSettings.defaultFollowSpeed,
+    focusMargin: CGFloat = AutoFocusSettings.defaultFocusMargin
   ) -> Plan {
     guard duration >= ZoomSegment.minDuration else { return .empty }
     let actions = detectActions(from: metadata, duration: duration)
     guard !actions.isEmpty else { return .empty }
-    return buildPlan(
+    let plan = buildPlan(
       actions: actions,
       metadata: metadata,
       duration: duration,
@@ -292,6 +305,43 @@ nonisolated enum VideoEditorSmartAutoZoomEngine {
       visualOutcomes: visualOutcomes,
       transitionDuration: transitionDuration
     )
+    return applyingPreferredParameters(
+      to: plan,
+      style: style,
+      customBaseZoom: customBaseZoom,
+      followSpeed: followSpeed,
+      focusMargin: focusMargin
+    )
+  }
+
+  private static func applyingPreferredParameters(
+    to plan: Plan,
+    style: SmartAutoZoomStyle,
+    customBaseZoom: CGFloat?,
+    followSpeed: Double,
+    focusMargin: CGFloat
+  ) -> Plan {
+    guard !plan.segments.isEmpty else { return plan }
+    let clampedFollow = AutoFocusSettings.clampFollowSpeed(followSpeed)
+    let clampedMargin = AutoFocusSettings.clampFocusMargin(focusMargin)
+    let deltaRatio: CGFloat = {
+      guard let customBaseZoom else { return 1.0 }
+      let clampedTarget = min(max(customBaseZoom, 1.15), ZoomSegment.maxZoomLevel)
+      let styleDelta = max(style.baseZoom - 1.0, 0.10)
+      return (clampedTarget - 1.0) / styleDelta
+    }()
+
+    let adjusted = plan.segments.map { seg -> ZoomSegment in
+      var copy = seg
+      copy.followSpeed = clampedFollow
+      copy.focusMargin = clampedMargin
+      if abs(deltaRatio - 1.0) > 0.001 {
+        let scaledZoom = 1.0 + (seg.zoomLevel - 1.0) * deltaRatio
+        copy.zoomLevel = min(max(scaledZoom, 1.15), ZoomSegment.maxZoomLevel)
+      }
+      return copy
+    }
+    return Plan(segments: adjusted, actionCount: plan.actionCount, analyzedVisualOutcomes: plan.analyzedVisualOutcomes)
   }
 
   // MARK: - Stage 1: Action Extraction & Classification

@@ -207,7 +207,7 @@ enum RockshotConfigurationDefaultDocument {
     writer.value("remember_last_tool", false)
     writer.value("show_ai_button", false)
     writer.value("show_mode_switcher", false)
-    writer.value("show_sidebar_on_open", false)
+    writer.value("show_sidebar_on_open", true)
     writer.value("close_after_inline_copy", true)
     writer.value("close_after_drag", true)
     writer.value("bring_forward_after_drag", false)

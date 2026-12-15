@@ -739,11 +739,16 @@ final class VideoEditorState: ObservableObject {
   /// Studio cursor layer settings (only meaningful when `hasEditableCursor`).
   @Published private(set) var cursorSettings = VideoEditorCursorSettings.default
   private(set) var initialCursorSettings = VideoEditorCursorSettings.default
-  /// Camera + cursor motion blur settings (opt-in inside the video editor preview/export).
-  @Published private(set) var motionBlurSettings = VideoEditorMotionBlurSettings.disabled
-  private(set) var initialMotionBlurSettings = VideoEditorMotionBlurSettings.disabled
+  /// Camera + cursor motion blur settings (persisted across recording sessions).
+  @Published private(set) var motionBlurSettings = VideoEditorAutoPreparationPreferences.defaultMotionBlurSettings()
+  private(set) var initialMotionBlurSettings = VideoEditorAutoPreparationPreferences.defaultMotionBlurSettings()
   /// Smart Auto-Zoom generation style, confirmation state, notice & in-flight task.
-  @Published var smartAutoZoomStyle: SmartAutoZoomStyle = VideoEditorAutoPreparationPreferences.autoZoomStyle()
+  @Published var smartAutoZoomStyle: SmartAutoZoomStyle = VideoEditorAutoPreparationPreferences.autoZoomStyle() {
+    didSet {
+      guard smartAutoZoomStyle != oldValue else { return }
+      VideoEditorAutoPreparationPreferences.setAutoZoomStyle(smartAutoZoomStyle, syncZoomLevel: true)
+    }
+  }
   @Published private(set) var isGeneratingSmartAutoZoom: Bool = false
   @Published var showSmartAutoZoomConfirmation: Bool = false
   @Published private(set) var smartAutoZoomNotice: String?
@@ -2585,9 +2590,11 @@ final class VideoEditorState: ObservableObject {
     let segment = ZoomSegment(
       startTime: max(0, time - ZoomSegment.defaultDuration / 2),
       duration: ZoomSegment.defaultDuration,
-      zoomLevel: ZoomSegment.defaultZoomLevel,
+      zoomLevel: VideoEditorAutoPreparationPreferences.defaultZoomLevel(for: smartAutoZoomStyle),
       zoomCenter: CGPoint(x: 0.5, y: 0.5),
-      zoomType: defaultZoomType
+      zoomType: defaultZoomType,
+      followSpeed: VideoEditorAutoPreparationPreferences.defaultFollowSpeed(),
+      focusMargin: VideoEditorAutoPreparationPreferences.defaultFocusMargin()
     ).clamped(to: videoDuration)
 
     zoomSegments.append(segment)
@@ -2707,6 +2714,7 @@ final class VideoEditorState: ObservableObject {
     }
     if let zoomLevel {
       segment.zoomLevel = max(ZoomSegment.minZoomLevel, min(zoomLevel, ZoomSegment.maxZoomLevel))
+      VideoEditorAutoPreparationPreferences.setDefaultZoomLevel(segment.zoomLevel)
     }
     if let zoomCenter {
       segment.zoomCenter = CGPoint(
@@ -2720,10 +2728,12 @@ final class VideoEditorState: ObservableObject {
     if let followSpeed {
       segment.followSpeed = AutoFocusSettings.clampFollowSpeed(followSpeed)
       segment.smartKeyframes = nil
+      VideoEditorAutoPreparationPreferences.setDefaultFollowSpeed(segment.followSpeed)
     }
     if let focusMargin {
       segment.focusMargin = AutoFocusSettings.clampFocusMargin(focusMargin)
       segment.smartKeyframes = nil
+      VideoEditorAutoPreparationPreferences.setDefaultFocusMargin(segment.focusMargin)
     }
     if let isEnabled {
       segment.isEnabled = isEnabled
@@ -3478,11 +3488,13 @@ final class VideoEditorState: ObservableObject {
     let old = motionBlurSettings
     guard settings != old else { return }
     applyMotionBlurSettings(settings)
+    VideoEditorAutoPreparationPreferences.setDefaultMotionBlurSettings(settings)
     if recordUndo { recordAction(.updateMotionBlur(old: old, new: settings)) }
   }
 
   func commitMotionBlurSettings(from old: VideoEditorMotionBlurSettings) {
     guard old != motionBlurSettings else { return }
+    VideoEditorAutoPreparationPreferences.setDefaultMotionBlurSettings(motionBlurSettings)
     recordAction(.updateMotionBlur(old: old, new: motionBlurSettings))
   }
 
@@ -3773,6 +3785,9 @@ final class VideoEditorState: ObservableObject {
 
     let primaryAsset = asset
     let transition = zoomTransitionDuration
+    let preferredZoom = VideoEditorAutoPreparationPreferences.defaultZoomLevel(for: chosenStyle)
+    let preferredFollow = VideoEditorAutoPreparationPreferences.defaultFollowSpeed()
+    let preferredMargin = VideoEditorAutoPreparationPreferences.defaultFocusMargin()
     let startingLayoutRevision = timelineLayoutRevision
     let activeMetadata = Self.activeTimelineMetadata(from: metadata, placements: placements)
 
@@ -3782,7 +3797,10 @@ final class VideoEditorState: ObservableObject {
           from: activeMetadata,
           asset: primaryAsset,
           style: chosenStyle,
-          transitionDuration: transition
+          transitionDuration: transition,
+          customBaseZoom: preferredZoom,
+          followSpeed: preferredFollow,
+          focusMargin: preferredMargin
         )
       }
       let plan = await withTaskCancellationHandler {

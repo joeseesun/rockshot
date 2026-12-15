@@ -283,6 +283,19 @@ enum PreferencesKeys {
   nonisolated static let videoEditorAutoZoomEnabled = "videoEditor.autoZoom.enabled"
   /// Preferred SmartAutoZoomStyle raw value for automatic & initial manual generation (default "balanced").
   nonisolated static let videoEditorAutoZoomStyle = "videoEditor.autoZoom.style"
+  /// Preferred default zoom magnification scale for Smart Auto-Zoom & new zoom segments.
+  nonisolated static let videoEditorDefaultZoomLevel = "videoEditor.autoZoom.defaultZoomLevel"
+  /// Preferred default camera follow speed (0.2...1.0).
+  nonisolated static let videoEditorDefaultFollowSpeed = "videoEditor.autoZoom.defaultFollowSpeed"
+  /// Preferred default camera focus margin dead-zone (0.2...0.9).
+  nonisolated static let videoEditorDefaultFocusMargin = "videoEditor.autoZoom.defaultFocusMargin"
+  /// Preferred default camera/cursor motion blur settings.
+  nonisolated static let videoEditorDefaultMotionBlurEnabled = "videoEditor.motionBlur.enabled"
+  nonisolated static let videoEditorDefaultMotionBlurStrength = "videoEditor.motionBlur.strength"
+  nonisolated static let videoEditorDefaultMotionBlurCursorEnabled = "videoEditor.motionBlur.cursorEnabled"
+  /// Dedicated Translation comparison window remembered width (compact) and size (expanded image pane).
+  nonisolated static let translationComparisonCompactWidth = "translation.comparison.compactWidth"
+  nonisolated static let translationComparisonExpandedSize = "translation.comparison.expandedSize"
   /// Automatically transcribe speech into captions in the background when opening a new recording (default true).
   nonisolated static let videoEditorAutoCaptionsEnabled = "videoEditor.autoCaptions.enabled"
   /// Selected speech recognizer ("auto", "apple", "local:<id>", or "cloud:<id>").

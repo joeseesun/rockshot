@@ -37,7 +37,7 @@ struct AnnotateSettingsView: View {
   private var annotateScrollWheelAdjustEnabled = true
   @AppStorage(PreferencesKeys.annotateShowsAIDock) private var annotateShowsAIDock = false
   @AppStorage(PreferencesKeys.annotateShowsModeSwitcher) private var annotateShowsModeSwitcher = false
-  @AppStorage(PreferencesKeys.annotateShowsSidebarOnOpen) private var annotateShowsSidebarOnOpen = false
+  @AppStorage(PreferencesKeys.annotateShowsSidebarOnOpen) private var annotateShowsSidebarOnOpen = true
   @AppStorage(PreferencesKeys.annotateInlineToolbarSide)
   private var inlineToolbarSide = InlineAreaVerticalSide.below
   @State private var isCustomizingToolbar = false

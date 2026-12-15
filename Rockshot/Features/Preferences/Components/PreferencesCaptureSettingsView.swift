@@ -120,6 +120,15 @@ struct CaptureSettingsView: View {
   private var videoEditorAutoZoomEnabled = VideoEditorAutoPreparationPreferences.defaultAutoZoomEnabled
   @AppStorage(PreferencesKeys.videoEditorAutoZoomStyle)
   private var videoEditorAutoZoomStyle = VideoEditorAutoPreparationPreferences.defaultAutoZoomStyle.rawValue
+  @AppStorage(PreferencesKeys.videoEditorDefaultZoomLevel)
+  private var videoEditorDefaultZoomLevel: Double = Double(VideoEditorAutoPreparationPreferences.defaultAutoZoomStyle.baseZoom)
+  @AppStorage(PreferencesKeys.videoEditorZoomTransitionDuration)
+  private var videoEditorZoomTransitionDuration: Double = ZoomCalculator.defaultTransitionDuration
+  @AppStorage(PreferencesKeys.videoEditorDefaultFollowSpeed)
+  private var videoEditorDefaultFollowSpeed: Double = AutoFocusSettings.defaultFollowSpeed
+  @AppStorage(PreferencesKeys.videoEditorDefaultFocusMargin)
+  private var videoEditorDefaultFocusMargin: Double = Double(AutoFocusSettings.defaultFocusMargin)
+  @State private var didResetAutoZoomDefaults = false
   @AppStorage(PreferencesKeys.videoEditorAutoCaptionsEnabled)
   private var videoEditorAutoCaptionsEnabled = VideoEditorAutoPreparationPreferences.defaultAutoCaptionsEnabled
 
@@ -867,6 +876,108 @@ struct CaptureSettingsView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
+                .onChange(of: videoEditorAutoZoomStyle) { newRaw in
+                  if let style = SmartAutoZoomStyle(rawValue: newRaw) {
+                    videoEditorDefaultZoomLevel = Double(style.baseZoom)
+                  }
+                }
+              }
+
+              SettingRow(
+                title: AreaSelectionStyleOption.prefersChinese ? "默认放大倍率" : "Default Zoom Scale",
+                description: AreaSelectionStyleOption.prefersChinese
+                  ? "录屏后自动生成智能缩放与新建缩放段的默认倍率（编辑器内修改后也会自动记住）"
+                  : "Default magnification for Smart Auto-Zoom and new zoom segments (edits in Video Editor also auto-save)"
+              ) {
+                HStack(spacing: 10) {
+                  Slider(
+                    value: $videoEditorDefaultZoomLevel,
+                    in: VideoEditorAutoPreparationPreferences.defaultZoomLevelRange,
+                    step: 0.05
+                  )
+                  .frame(width: 140)
+                  Text(String(format: "%.2fx", videoEditorDefaultZoomLevel))
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundColor(.secondary)
+                    .frame(width: 44, alignment: .trailing)
+                }
+              }
+
+              SettingRow(
+                title: AreaSelectionStyleOption.prefersChinese ? "缩放过渡时长" : "Zoom Transition Duration",
+                description: AreaSelectionStyleOption.prefersChinese
+                  ? "推进与拉远镜头的弹簧平滑时长，数值越大越舒缓"
+                  : "Spring transition duration when zooming in and out; larger values feel calmer"
+              ) {
+                HStack(spacing: 10) {
+                  Slider(
+                    value: $videoEditorZoomTransitionDuration,
+                    in: ZoomCalculator.transitionDurationRange,
+                    step: 0.05
+                  )
+                  .frame(width: 140)
+                  Text(String(format: "%.2fs", videoEditorZoomTransitionDuration))
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundColor(.secondary)
+                    .frame(width: 44, alignment: .trailing)
+                }
+              }
+
+              SettingRow(
+                title: L10n.VideoEditor.followSpeed,
+                description: L10n.VideoEditor.followSpeedDescription
+              ) {
+                HStack(spacing: 10) {
+                  Slider(
+                    value: $videoEditorDefaultFollowSpeed,
+                    in: AutoFocusSettings.followSpeedRange,
+                    step: 0.05
+                  )
+                  .frame(width: 140)
+                  Text("\(Int((videoEditorDefaultFollowSpeed * 100).rounded()))%")
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundColor(.secondary)
+                    .frame(width: 44, alignment: .trailing)
+                }
+              }
+
+              SettingRow(
+                title: L10n.VideoEditor.focusMargin,
+                description: L10n.VideoEditor.focusMarginDescription
+              ) {
+                HStack(spacing: 10) {
+                  Slider(
+                    value: $videoEditorDefaultFocusMargin,
+                    in: Double(AutoFocusSettings.focusMarginRange.lowerBound) ... Double(AutoFocusSettings.focusMarginRange.upperBound),
+                    step: 0.05
+                  )
+                  .frame(width: 140)
+                  Text("\(Int((videoEditorDefaultFocusMargin * 100).rounded()))%")
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundColor(.secondary)
+                    .frame(width: 44, alignment: .trailing)
+                }
+              }
+
+              HStack {
+                Spacer()
+                Button {
+                  VideoEditorAutoPreparationPreferences.resetAutoZoomDefaults()
+                  didResetAutoZoomDefaults = true
+                  Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1.5))
+                    didResetAutoZoomDefaults = false
+                  }
+                } label: {
+                  Text(
+                    didResetAutoZoomDefaults
+                      ? (AreaSelectionStyleOption.prefersChinese ? "✓ 已恢复推荐默认" : "✓ Defaults Restored")
+                      : (AreaSelectionStyleOption.prefersChinese ? "恢复推荐缩放参数" : "Reset Recommended Zoom Defaults")
+                  )
+                  .font(.system(size: 11, weight: .medium))
+                  .foregroundColor(didResetAutoZoomDefaults ? .accentColor : .secondary)
+                }
+                .buttonStyle(.plain)
               }
             }
 

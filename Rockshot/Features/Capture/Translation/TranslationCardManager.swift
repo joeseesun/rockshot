@@ -34,6 +34,9 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   private var anchorRect: CGRect = .zero
   private var preferredTopLeft: CGPoint?
   private var pendingHeight: CGFloat?
+  private var pendingComparisonHeight: CGFloat?
+  private var lastDesiredComparisonHeight: CGFloat?
+  private var userDidResizeComparisonInSession = false
   private var previousApp: NSRunningApplication?
   private var outsideClickMonitors: [Any] = []
   private var resnipSavedPin: Bool?
@@ -85,6 +88,8 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     self.anchorRect = anchorRect
     self.comparisonShowsImagePane = startsWithOverlayImage ? true : OCRResultCardManager.storedShowsImagePane()
     self.comparisonShowsOverlayImage = startsWithOverlayImage
+    self.userDidResizeComparisonInSession = false
+    self.lastDesiredComparisonHeight = nil
 
     let textModel = TranslationCardModel(
       sourceText: sourceText ?? "",
@@ -112,11 +117,12 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
       let y = min(max(area.minY, preferredFrame.maxY - h), area.maxY - h)
       frame = CGRect(x: x.rounded(), y: y.rounded(), width: w.rounded(), height: h.rounded())
     } else {
-      frame = OCRResultCardManager.initialFrame(
+      frame = Self.initialComparisonFrame(
         for: anchorRect,
         visible: visible,
         showsImagePane: comparisonShowsImagePane,
-        preferredSize: OCRResultCardManager.storedSize(showsImagePane: comparisonShowsImagePane)
+        sourceText: sourceText,
+        imageSize: image.size
       )
     }
 
@@ -454,15 +460,31 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     let area = visible.insetBy(dx: 14, dy: 14)
     let targetWidth: CGFloat
     let targetHeight: CGFloat
-    if let stored = OCRResultCardManager.storedSize(showsImagePane: comparisonShowsImagePane) {
-      targetWidth = min(area.width, max(min(area.width, minTarget.width), stored.width))
-      targetHeight = min(area.height, max(min(area.height, minTarget.height), stored.height))
-    } else if comparisonShowsImagePane {
-      targetWidth = min(area.width, max(740, min(980, anchorRect.width + 380)))
-      targetHeight = max(window.frame.height, min(area.height, max(380, min(640, anchorRect.height + 168))))
+    let desiredHeight = lastDesiredComparisonHeight ?? window.frame.height
+    if comparisonShowsImagePane {
+      if let stored = Self.storedExpandedSize() {
+        targetWidth = min(area.width, max(min(area.width, minTarget.width), stored.width))
+      } else {
+        targetWidth = min(area.width, max(760, min(1020, anchorRect.width + 420)))
+      }
+      let adapted = Self.clampedComparisonFrame(
+        currentFrame: CGRect(x: window.frame.minX, y: window.frame.minY, width: targetWidth, height: window.frame.height),
+        desiredContentHeight: desiredHeight,
+        visibleFrame: visible,
+        showsImagePane: true,
+        imageAspectSize: overlayModel.original.size
+      )
+      targetHeight = adapted.height
     } else {
-      targetWidth = min(area.width, Self.cardWidth)
-      targetHeight = min(window.frame.height, area.height)
+      targetWidth = min(area.width, Self.storedCompactWidth() ?? Self.cardWidth)
+      let adapted = Self.clampedComparisonFrame(
+        currentFrame: CGRect(x: window.frame.minX, y: window.frame.minY, width: targetWidth, height: window.frame.height),
+        desiredContentHeight: desiredHeight,
+        visibleFrame: visible,
+        showsImagePane: false,
+        imageAspectSize: nil
+      )
+      targetHeight = adapted.height
     }
     let newX = min(max(area.minX, window.frame.maxX - targetWidth), area.maxX - targetWidth)
     let newY = min(max(area.minY, window.frame.maxY - targetHeight), area.maxY - targetHeight)
@@ -501,7 +523,11 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
       onResnip: { [weak self] in self?.triggerResnip() },
       onCopyAndClose: { [weak self] in self?.copyTranslationAndClose() },
       onCopyTranslatedImage: { [weak self] in self?.copyTranslatedOverlayImage() },
-      onOpenSettings: { [weak self] in self?.openSettings() }
+      onOpenSettings: { [weak self] in self?.openSettings() },
+      onDesiredWindowHeightChange: { [weak self, weak textModel] desiredHeight in
+        guard let self, let textModel, self.model === textModel else { return }
+        self.scheduleComparisonHeightAdaptation(desiredHeight)
+      }
     )
   }
 
@@ -535,7 +561,171 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     screenshot = nil
     preferredTopLeft = nil
     pendingHeight = nil
+    pendingComparisonHeight = nil
+    lastDesiredComparisonHeight = nil
+    userDidResizeComparisonInSession = false
     previousApp = nil
+  }
+
+  static func storedCompactWidth(defaults: UserDefaults = .standard) -> CGFloat? {
+    let raw = defaults.double(forKey: PreferencesKeys.translationComparisonCompactWidth)
+    guard raw.isFinite, raw >= OCRResultCardManager.compactMinimumSize.width else { return nil }
+    return CGFloat(raw)
+  }
+
+  static func storedExpandedSize(defaults: UserDefaults = .standard) -> CGSize? {
+    guard let values = defaults.array(forKey: PreferencesKeys.translationComparisonExpandedSize) as? [Double],
+          values.count == 2 else { return nil }
+    let w = values[0]
+    let h = values[1]
+    guard w.isFinite, h.isFinite, w >= OCRResultCardManager.minimumSize.width, h >= OCRResultCardManager.minimumSize.height else {
+      return nil
+    }
+    return CGSize(width: w, height: h)
+  }
+
+  static func initialComparisonFrame(
+    for anchor: CGRect,
+    visible: CGRect,
+    showsImagePane: Bool,
+    sourceText: String?,
+    imageSize: CGSize?,
+    defaults: UserDefaults = .standard
+  ) -> CGRect {
+    let area = visible.insetBy(dx: 14, dy: 14)
+    let minTarget = showsImagePane ? OCRResultCardManager.minimumSize : OCRResultCardManager.compactMinimumSize
+    let width: CGFloat
+    if showsImagePane {
+      if let stored = storedExpandedSize(defaults: defaults) {
+        width = min(area.width, max(min(area.width, minTarget.width), stored.width))
+      } else {
+        width = min(area.width, max(760, min(1020, anchor.width + 420)))
+      }
+    } else {
+      let preferredW = storedCompactWidth(defaults: defaults) ?? cardWidth
+      width = min(area.width, max(min(area.width, minTarget.width), preferredW))
+    }
+
+    let estimatedTextHeight: CGFloat
+    if let sourceText, !sourceText.isEmpty {
+      let lines = max(2, TranslationCardView.estimatedLineCount(sourceText))
+      estimatedTextHeight = 250 + CGFloat(lines) * 22
+    } else {
+      estimatedTextHeight = max(280, min(460, anchor.height + 150))
+    }
+
+    let provisional = CGRect(
+      x: (area.midX - width / 2).rounded(),
+      y: (area.midY - estimatedTextHeight / 2).rounded(),
+      width: width.rounded(),
+      height: estimatedTextHeight.rounded()
+    )
+    let adapted = clampedComparisonFrame(
+      currentFrame: provisional,
+      desiredContentHeight: estimatedTextHeight,
+      visibleFrame: visible,
+      showsImagePane: showsImagePane,
+      imageAspectSize: imageSize
+    )
+    return CGRect(
+      x: (area.midX - adapted.width / 2).rounded(),
+      y: (area.midY - adapted.height / 2).rounded(),
+      width: adapted.width,
+      height: adapted.height
+    )
+  }
+
+  static func clampedComparisonFrame(
+    currentFrame: CGRect,
+    desiredContentHeight: CGFloat,
+    visibleFrame: CGRect,
+    showsImagePane: Bool,
+    imageAspectSize: CGSize?
+  ) -> CGRect {
+    let area = visibleFrame.insetBy(dx: 14, dy: 14)
+    let minTarget = showsImagePane ? OCRResultCardManager.minimumSize : OCRResultCardManager.compactMinimumSize
+    let maxAutoHeight = min(area.height, max(minTarget.height, floor(area.height * 0.86)))
+
+    let imagePaneComfortHeight: CGFloat
+    if showsImagePane, let img = imageAspectSize, img.width > 0, img.height > 0 {
+      let leftPaneWidth = max(320, currentFrame.width * 0.50)
+      let fittedImageHeight = leftPaneWidth * (img.height / img.width)
+      imagePaneComfortHeight = min(640, max(minTarget.height, ceil(fittedImageHeight + 145)))
+    } else {
+      imagePaneComfortHeight = showsImagePane ? minTarget.height : compactMinimumHeight
+    }
+
+    let rawDesired = showsImagePane ? max(desiredContentHeight, imagePaneComfortHeight) : desiredContentHeight
+    let minBound = min(area.height, minTarget.height)
+    let targetHeight = min(maxAutoHeight, max(minBound, ceil(rawDesired)))
+    let targetWidth = min(area.width, max(min(area.width, minTarget.width), currentFrame.width))
+
+    let newX = min(max(area.minX, currentFrame.minX), area.maxX - targetWidth)
+    let newY = min(max(area.minY, currentFrame.maxY - targetHeight), area.maxY - targetHeight)
+    return CGRect(
+      x: newX.rounded(),
+      y: newY.rounded(),
+      width: targetWidth.rounded(),
+      height: targetHeight.rounded()
+    )
+  }
+
+  private static let compactMinimumHeight: CGFloat = 240
+
+  private func scheduleComparisonHeightAdaptation(_ desiredHeight: CGFloat) {
+    lastDesiredComparisonHeight = desiredHeight
+    guard window != nil, screenshot != nil, !userDidResizeComparisonInSession, desiredHeight > 0 else { return }
+    let isScheduled = pendingComparisonHeight != nil
+    pendingComparisonHeight = desiredHeight
+    guard !isScheduled else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, let height = self.pendingComparisonHeight else { return }
+      self.pendingComparisonHeight = nil
+      self.applyComparisonHeight(height)
+    }
+  }
+
+  private func applyComparisonHeight(_ desiredHeight: CGFloat) {
+    guard let window, let overlayModel = screenshot, !userDidResizeComparisonInSession else { return }
+    let visible = (screen(containing: window.frame) ?? NSScreen.main)?.visibleFrame
+      ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let newFrame = Self.clampedComparisonFrame(
+      currentFrame: window.frame,
+      desiredContentHeight: desiredHeight,
+      visibleFrame: visible,
+      showsImagePane: comparisonShowsImagePane,
+      imageAspectSize: overlayModel.original.size
+    )
+    guard abs(newFrame.height - window.frame.height) >= 4 else { return }
+    let animates = window.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = animates ? TranslationCardMotion.revealDuration : 0
+      context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1)
+      context.allowsImplicitAnimation = animates
+      if animates {
+        window.animator().setFrame(newFrame, display: true)
+      } else {
+        window.setFrame(newFrame, display: true)
+      }
+    }
+  }
+
+  func windowDidEndLiveResize(_ notification: Notification) {
+    guard let resized = notification.object as? NSWindow,
+          resized === window,
+          screenshot != nil else { return }
+    userDidResizeComparisonInSession = true
+    if comparisonShowsImagePane {
+      UserDefaults.standard.set(
+        [Double(resized.frame.width.rounded()), Double(resized.frame.height.rounded())],
+        forKey: PreferencesKeys.translationComparisonExpandedSize
+      )
+    } else {
+      UserDefaults.standard.set(
+        Double(resized.frame.width.rounded()),
+        forKey: PreferencesKeys.translationComparisonCompactWidth
+      )
+    }
   }
 
   private func updateHeight(_ height: CGFloat) {

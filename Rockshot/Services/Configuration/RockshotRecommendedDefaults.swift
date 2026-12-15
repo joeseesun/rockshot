@@ -12,7 +12,7 @@ import Foundation
 
 @MainActor
 enum RockshotRecommendedDefaults {
-  static let currentProfileVersion = 7
+  static let currentProfileVersion = 8
 
   static func recommendedValues() -> [String: Any] {
     [
@@ -24,7 +24,7 @@ enum RockshotRecommendedDefaults {
       PreferencesKeys.annotateAutoExpandCanvasEnabled: true,
       PreferencesKeys.annotateCropSnapToEdgesEnabled: true,
       PreferencesKeys.annotateHighlighterTextSnappingEnabled: true,
-      PreferencesKeys.annotateShowsSidebarOnOpen: false,
+      PreferencesKeys.annotateShowsSidebarOnOpen: true,
       PreferencesKeys.annotateInlineToolbarSide: InlineAreaVerticalSide.below.rawValue,
 
       // Capture & Recording
@@ -117,13 +117,8 @@ enum RockshotRecommendedDefaults {
       }
     }
 
-    // Profile v6: slim adaptive Annotate window (sidebar collapsed on open) and
-    // QQ/PixPin-style unified floating bar docked below the selection by default.
+    // Profile v6: QQ/PixPin-style unified floating bar docked below the selection by default.
     if appliedVersion < 6 {
-      if userDefaults.object(forKey: PreferencesKeys.annotateShowsSidebarOnOpen) as? Bool == true {
-        userDefaults.set(false, forKey: PreferencesKeys.annotateShowsSidebarOnOpen)
-        didMigrate = true
-      }
       if userDefaults.string(forKey: PreferencesKeys.annotateInlineToolbarSide) == InlineAreaVerticalSide.above.rawValue {
         userDefaults.set(InlineAreaVerticalSide.below.rawValue, forKey: PreferencesKeys.annotateInlineToolbarSide)
         didMigrate = true
@@ -151,6 +146,21 @@ enum RockshotRecommendedDefaults {
           shortcutManager.setTranslateShortcut(defaultTranslate)
           didMigrate = true
         }
+      }
+    }
+
+    // Profile v8: open Annotate's left Beautify/Backdrop Studio sidebar by default (upgrading legacy
+    // v6/v7 `false` installs once), and sync `recording.includeOwnApp` when the user already opted into
+    // `screenshot.includeOwnApp` before the Recording settings pane exposed its own toggle.
+    if appliedVersion < 8 {
+      if userDefaults.object(forKey: PreferencesKeys.annotateShowsSidebarOnOpen) as? Bool == false {
+        userDefaults.set(true, forKey: PreferencesKeys.annotateShowsSidebarOnOpen)
+        didMigrate = true
+      }
+      if userDefaults.bool(forKey: PreferencesKeys.screenshotIncludeOwnApp),
+         userDefaults.object(forKey: PreferencesKeys.recordingIncludeOwnApp) as? Bool != true {
+        userDefaults.set(true, forKey: PreferencesKeys.recordingIncludeOwnApp)
+        didMigrate = true
       }
     }
 

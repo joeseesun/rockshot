@@ -589,12 +589,12 @@ final class RockshotConfigurationServiceTests: XCTestCase {
   func testAreaSelectionStyleAndSidebarDefaultRoundTripThroughTOML() throws {
     let defaultDoc = try SimpleTOMLParser.parse(RockshotConfigurationDefaultDocument.toml())
     XCTAssertEqual(defaultDoc.value(at: "capture", "screenshot", "area_selection_style")?.stringValue, "instant")
-    XCTAssertEqual(defaultDoc.value(at: "annotate", "show_sidebar_on_open")?.boolValue, false)
+    XCTAssertEqual(defaultDoc.value(at: "annotate", "show_sidebar_on_open")?.boolValue, true)
 
     let defaults = UserDefaultsFactory.make()
     let exportedDoc = try SimpleTOMLParser.parse(RockshotConfigurationExporter.exportTOML(defaults: defaults))
     XCTAssertEqual(exportedDoc.value(at: "capture", "screenshot", "area_selection_style")?.stringValue, "instant")
-    XCTAssertEqual(exportedDoc.value(at: "annotate", "show_sidebar_on_open")?.boolValue, false)
+    XCTAssertEqual(exportedDoc.value(at: "annotate", "show_sidebar_on_open")?.boolValue, true)
 
     let overrideTOML = """
       schema_version = 1
@@ -603,11 +603,11 @@ final class RockshotConfigurationServiceTests: XCTestCase {
       area_selection_style = "floating"
 
       [annotate]
-      show_sidebar_on_open = true
+      show_sidebar_on_open = false
       """
     _ = try RockshotConfigurationImporter.importTOML(overrideTOML, defaults: defaults)
     XCTAssertEqual(AreaSelectionStyleOption.current(defaults: defaults), .floating)
-    XCTAssertEqual(defaults.object(forKey: PreferencesKeys.annotateShowsSidebarOnOpen) as? Bool, true)
+    XCTAssertEqual(defaults.object(forKey: PreferencesKeys.annotateShowsSidebarOnOpen) as? Bool, false)
   }
 
   private func isSymbolicLink(at url: URL) -> Bool {

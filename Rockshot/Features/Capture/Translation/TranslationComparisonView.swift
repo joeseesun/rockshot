@@ -27,6 +27,7 @@ struct TranslationComparisonView: View {
   let onCopyAndClose: () -> Void
   let onCopyTranslatedImage: () -> Void
   let onOpenSettings: () -> Void
+  var onDesiredWindowHeightChange: ((CGFloat) -> Void)? = nil
 
   @State private var showsOverlayImage: Bool
   @State private var zoom: CGFloat = 1
@@ -45,7 +46,8 @@ struct TranslationComparisonView: View {
     onResnip: @escaping () -> Void,
     onCopyAndClose: @escaping () -> Void,
     onCopyTranslatedImage: @escaping () -> Void,
-    onOpenSettings: @escaping () -> Void
+    onOpenSettings: @escaping () -> Void,
+    onDesiredWindowHeightChange: ((CGFloat) -> Void)? = nil
   ) {
     self.textModel = textModel
     self.overlayModel = overlayModel
@@ -59,6 +61,7 @@ struct TranslationComparisonView: View {
     self.onCopyAndClose = onCopyAndClose
     self.onCopyTranslatedImage = onCopyTranslatedImage
     self.onOpenSettings = onOpenSettings
+    self.onDesiredWindowHeightChange = onDesiredWindowHeightChange
     _showsOverlayImage = State(initialValue: initialShowsOverlayImage)
   }
 
@@ -316,7 +319,10 @@ struct TranslationComparisonView: View {
       onResnip: onResnip,
       onCopyAndClose: onCopyAndClose,
       onOpenSettings: onOpenSettings,
-      onHeightChange: { _ in }
+      onHeightChange: { paneHeight in
+        // Add 49pt for the comparison window's 48pt top bar + 1pt divider.
+        onDesiredWindowHeightChange?(paneHeight + 49)
+      }
     )
   }
 }

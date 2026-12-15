@@ -67,6 +67,9 @@ extension VideoEditorState {
     let capturedRoles = audioTrackRoles
     let capturedDuration = CMTimeGetSeconds(duration)
     let capturedTransition = zoomTransitionDuration
+    let preferredZoom = VideoEditorAutoPreparationPreferences.defaultZoomLevel(for: style)
+    let preferredFollow = VideoEditorAutoPreparationPreferences.defaultFollowSpeed()
+    let preferredMargin = VideoEditorAutoPreparationPreferences.defaultFocusMargin()
     let activeMetadataSnapshot = capturedMetadata.map {
       Self.activeTimelineMetadata(from: $0, placements: capturedPlacements)
     }
@@ -81,7 +84,10 @@ extension VideoEditorState {
             asset: capturedAsset,
             duration: capturedDuration > 0 ? capturedDuration : nil,
             style: style,
-            transitionDuration: capturedTransition
+            transitionDuration: capturedTransition,
+            customBaseZoom: preferredZoom,
+            followSpeed: preferredFollow,
+            focusMargin: preferredMargin
           )
         }
 
@@ -138,11 +144,17 @@ extension VideoEditorState {
         CMTimeGetSeconds(duration),
         metadata.mouseSamples.last?.time ?? totalTimelineSeconds
       )
+      let preferredZoom = VideoEditorAutoPreparationPreferences.defaultZoomLevel(for: style)
+      let preferredFollow = VideoEditorAutoPreparationPreferences.defaultFollowSpeed()
+      let preferredMargin = VideoEditorAutoPreparationPreferences.defaultFocusMargin()
       let plan = precomputedSmartPlan ?? VideoEditorSmartAutoZoomEngine.generatePlan(
         from: activeMeta,
         duration: sourceSeconds,
         style: style,
-        transitionDuration: zoomTransitionDuration
+        transitionDuration: zoomTransitionDuration,
+        customBaseZoom: preferredZoom,
+        followSpeed: preferredFollow,
+        focusMargin: preferredMargin
       )
 
       var generatedZooms = Self.mapSmartSegments(
@@ -155,7 +167,7 @@ extension VideoEditorState {
           from: metadata,
           placements: placements,
           timelineDuration: totalTimelineSeconds,
-          zoomLevel: style.baseZoom
+          zoomLevel: preferredZoom
         )
       }
 

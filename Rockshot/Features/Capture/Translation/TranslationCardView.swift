@@ -27,6 +27,8 @@ struct TranslationCardView: View {
   @AppStorage(PreferencesKeys.translateCardShowsOriginal) private var showsOriginal = false
   @State private var draftSourceText: String = ""
   @State private var copiedOriginal = false
+  @State private var embeddedTopChromeHeight: CGFloat = 0
+  @State private var embeddedResultsHeight: CGFloat = 0
 
   private static let margin: CGFloat = 14
   private static let maxResultsScrollHeight: CGFloat = 400
@@ -51,14 +53,20 @@ struct TranslationCardView: View {
         } else if let failureMessage = model.sourceRecognitionFailureMessage {
           recognitionFailureSection(message: failureMessage)
         } else {
-          if !model.sourceText.isEmpty {
-            originalSection
+          VStack(alignment: .leading, spacing: 10) {
+            if !model.sourceText.isEmpty {
+              originalSection
+              TranslationLanguagePairBar(model: model, onOpenSettings: onOpenSettings)
+              TranslationTargetGuidanceView(model: model)
+            }
           }
-
-          if !model.sourceText.isEmpty {
-            TranslationLanguagePairBar(model: model, onOpenSettings: onOpenSettings)
-            TranslationTargetGuidanceView(model: model)
-          }
+          .background(
+            GeometryReader { proxy in
+              Color.clear
+                .onAppear { updateEmbeddedTopChromeHeight(proxy.size.height) }
+                .onChange(of: proxy.size.height) { updateEmbeddedTopChromeHeight($0) }
+            }
+          )
 
           resultsSection
         }
@@ -102,6 +110,13 @@ struct TranslationCardView: View {
     }
     .onAppear {
       draftSourceText = model.sourceText
+      reportEmbeddedDesiredHeightIfNeeded()
+    }
+    .onChange(of: model.isRecognizingSource) { _ in
+      reportEmbeddedDesiredHeightIfNeeded()
+    }
+    .onChange(of: model.sourceRecognitionFailureMessage) { _ in
+      reportEmbeddedDesiredHeightIfNeeded()
     }
     .onChange(of: model.sourceText) { updated in
       if draftSourceText != updated {
@@ -311,6 +326,13 @@ struct TranslationCardView: View {
           )
         }
       }
+      .background(
+        GeometryReader { proxy in
+          Color.clear
+            .onAppear { updateEmbeddedResultsHeight(proxy.size.height) }
+            .onChange(of: proxy.size.height) { updateEmbeddedResultsHeight($0) }
+        }
+      )
     }
     if embedsInSplitPane {
       scroll
@@ -320,6 +342,33 @@ struct TranslationCardView: View {
         .frame(maxHeight: Self.maxResultsScrollHeight)
         .fixedSize(horizontal: false, vertical: true)
     }
+  }
+
+  private func updateEmbeddedTopChromeHeight(_ height: CGFloat) {
+    guard embedsInSplitPane, abs(embeddedTopChromeHeight - height) > 0.5 else { return }
+    embeddedTopChromeHeight = height
+    reportEmbeddedDesiredHeightIfNeeded()
+  }
+
+  private func updateEmbeddedResultsHeight(_ height: CGFloat) {
+    guard embedsInSplitPane, abs(embeddedResultsHeight - height) > 0.5 else { return }
+    embeddedResultsHeight = height
+    reportEmbeddedDesiredHeightIfNeeded()
+  }
+
+  private func reportEmbeddedDesiredHeightIfNeeded() {
+    guard embedsInSplitPane else { return }
+    let desiredHeight: CGFloat
+    if model.isRecognizingSource {
+      desiredHeight = 190
+    } else if model.sourceRecognitionFailureMessage != nil {
+      desiredHeight = 175
+    } else {
+      let topSpacing: CGFloat = embeddedTopChromeHeight > 0 ? 10 : 0
+      let bodyHeight = embeddedTopChromeHeight + topSpacing + max(72, embeddedResultsHeight)
+      desiredHeight = 22 + bodyHeight + 53
+    }
+    onHeightChange(ceil(desiredHeight))
   }
 
   private var footerBar: some View {

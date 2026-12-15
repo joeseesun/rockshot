@@ -407,6 +407,33 @@ final class PreferencesCoreTests: XCTestCase {
     XCTAssertNil(AISettingsPane.pane(for: navigation.revealRequest))
   }
 
+  func testRecommendedDefaultsBootstrap_profileV8OpensBeautifySidebarByDefaultAndSyncsRecordingOwnApp() throws {
+    let freshDefaults = try makeDefaults()
+    XCTAssertFalse(RockshotRecommendedDefaults.bootstrap(userDefaults: freshDefaults))
+    XCTAssertTrue(freshDefaults.bool(forKey: PreferencesKeys.annotateShowsSidebarOnOpen))
+
+    // Simulate an existing Profile v7 user who had v6 sidebar=false and screenshot.includeOwnApp=true.
+    let upgradedDefaults = try makeDefaults()
+    upgradedDefaults.set(7, forKey: PreferencesKeys.recommendedDefaultsProfileVersion)
+    upgradedDefaults.set(false, forKey: PreferencesKeys.annotateShowsSidebarOnOpen)
+    upgradedDefaults.set(true, forKey: PreferencesKeys.screenshotIncludeOwnApp)
+    upgradedDefaults.set(false, forKey: PreferencesKeys.recordingIncludeOwnApp)
+
+    let didMigrate = RockshotRecommendedDefaults.bootstrap(userDefaults: upgradedDefaults)
+    XCTAssertTrue(didMigrate)
+    XCTAssertTrue(upgradedDefaults.bool(forKey: PreferencesKeys.annotateShowsSidebarOnOpen))
+    XCTAssertTrue(upgradedDefaults.bool(forKey: PreferencesKeys.recordingIncludeOwnApp))
+    XCTAssertEqual(
+      upgradedDefaults.integer(forKey: PreferencesKeys.recommendedDefaultsProfileVersion),
+      RockshotRecommendedDefaults.currentProfileVersion
+    )
+
+    // Subsequent user opt-out after Profile v8 migration is preserved idempotently.
+    upgradedDefaults.set(false, forKey: PreferencesKeys.annotateShowsSidebarOnOpen)
+    XCTAssertFalse(RockshotRecommendedDefaults.bootstrap(userDefaults: upgradedDefaults))
+    XCTAssertFalse(upgradedDefaults.bool(forKey: PreferencesKeys.annotateShowsSidebarOnOpen))
+  }
+
   private func makeDefaults(
     file: StaticString = #filePath,
     line: UInt = #line

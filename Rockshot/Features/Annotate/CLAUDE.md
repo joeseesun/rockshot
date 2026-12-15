@@ -45,7 +45,7 @@ Services/AnnotateTextResizeHitTest.swift: 文本框四边与四角热区优先�
 Services/AnnotateWheelController.swift / AnnotateState+WheelAdjust.swift / Components/AnnotateWheelHudView.swift: 标注画布鼠标滚轮/触控板调参路由器、450ms 合并撤销事务与 0.8s 紧凑胶囊 HUD（主滚轮调线宽/实心圆角/模糊强度/聚光灯暗度/序号/字号/放大倍率/贴纸缩放/水印透明度；Option/Shift 或横向滚轮调矩形与聚光灯圆角、放大镜线宽或旋转角度；⌘+滚轮缩放画布、放大后空白触控板优先平移）
 Models/AnnotateStamp.swift / Components/AnnotateStampPicker.swift: 贴纸库包含 12 枚中文常用/标注徽章（zh-*，思源黑体排版）与方向/指引路标贴纸（arrow-up/down/left/right、no-entry、flag-start）；中文界面优先展示中文贴纸分组
 Managers/AnnotateWindow.swift: Esc 阶梯。先取消选中，再关窗
-Managers/AnnotateWindowController.swift: 默认按 annotate.showsSidebarOnOpen（默认关闭）并以 preferredWindowSize(for:visibleScreenSize:showsSidebar:) 按图幅自适应开窗（支持 revealBackdropStudio() 展开侧栏）；AnnotateSaveClosePolicy 在磁盘文件已与画布一致且无修改时让完成/⌘S 零重渲染直接关窗、复制并关闭直接复用原文件不覆写磁盘
+Managers/AnnotateWindowController.swift: 默认按 annotate.showsSidebarOnOpen（默认开启，展开左侧美化边框栏）并以 preferredWindowSize(for:visibleScreenSize:showsSidebar:) 按图幅自适应开窗（支持 revealBackdropStudio() 展开侧栏）；AnnotateSaveClosePolicy 在磁盘文件已与画布一致且无修改时让完成/⌘S 零重渲染直接关窗、复制并关闭直接复用原文件不覆写磁盘
 
 精简工具栏（14 个图标）
 Components/AnnotateToolbarView.swift: 顶栏。左：裁剪 / 背景 / 图像菜单；中：选择 + 用户钉住的槽位 + 更多；右：撤销重做与完成。宽度不够时槽位从末尾折进「更多」；「更多」末项与工具栏右键打开自定义面板。拼图模式固定用 combineItems

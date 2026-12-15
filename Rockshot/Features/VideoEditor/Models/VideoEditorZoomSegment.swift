@@ -36,7 +36,7 @@ nonisolated struct ZoomSegment: Identifiable, Codable, Equatable, Hashable {
   // MARK: - Constants
 
   static let defaultDuration: TimeInterval = 2.0
-  static let defaultZoomLevel: CGFloat = 2.0
+  static let defaultZoomLevel: CGFloat = 1.55
   static let minDuration: TimeInterval = 0.5
   static let maxDuration: TimeInterval = 30.0
   static let minZoomLevel: CGFloat = 1.0

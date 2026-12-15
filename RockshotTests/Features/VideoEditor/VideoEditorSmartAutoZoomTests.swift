@@ -1204,4 +1204,60 @@ final class VideoEditorSmartAutoZoomTests: XCTestCase {
       accuracy: 0.0001
     )
   }
+
+  func testComfortableSmartAutoZoomDefaultsAndCustomParameterPersistence() throws {
+    let suiteName = "RockshotTests-AutoZoomPrefs-\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+
+    // Comfortable viewing defaults (replacing old overly-tight 2.05x/2.45x defaults)
+    XCTAssertEqual(SmartAutoZoomStyle.subtle.baseZoom, 1.35, accuracy: 0.001)
+    XCTAssertEqual(SmartAutoZoomStyle.balanced.baseZoom, 1.55, accuracy: 0.001)
+    XCTAssertEqual(SmartAutoZoomStyle.dynamic.baseZoom, 1.85, accuracy: 0.001)
+    XCTAssertEqual(VideoEditorAutoPreparationPreferences.defaultZoomLevel(defaults: defaults), 1.55, accuracy: 0.001)
+    XCTAssertEqual(VideoEditorAutoPreparationPreferences.defaultFollowSpeed(defaults: defaults), 0.45, accuracy: 0.001)
+    XCTAssertEqual(VideoEditorAutoPreparationPreferences.defaultFocusMargin(defaults: defaults), 0.52, accuracy: 0.001)
+
+    // Custom parameters persist and feed into Smart Auto-Zoom plan generation
+    VideoEditorAutoPreparationPreferences.setAutoZoomStyle(.dynamic, syncZoomLevel: true, defaults: defaults)
+    XCTAssertEqual(VideoEditorAutoPreparationPreferences.defaultZoomLevel(defaults: defaults), 1.85, accuracy: 0.001)
+
+    VideoEditorAutoPreparationPreferences.setDefaultZoomLevel(2.10, defaults: defaults)
+    VideoEditorAutoPreparationPreferences.setDefaultFollowSpeed(0.35, defaults: defaults)
+    VideoEditorAutoPreparationPreferences.setDefaultFocusMargin(0.65, defaults: defaults)
+
+    let samples = makeMouseSamples(waypoints: [(0.0, 0.2, 0.2), (1.5, 0.4, 0.4), (5.0, 0.4, 0.4)])
+    let capture = RecordingCursorCapture(clicks: [
+      RecordedClick(time: 1.5, button: .left, phase: .down, normalizedX: 0.4, normalizedY: 0.4),
+      RecordedClick(time: 1.56, button: .left, phase: .up, normalizedX: 0.4, normalizedY: 0.4),
+    ])
+    let metadata = RecordingMetadata(
+      captureSize: CGSize(width: 1920, height: 1080),
+      samplesPerSecond: 30,
+      mouseSamples: samples,
+      cursorCapture: capture,
+      isCursorBaked: false
+    )
+    let defaultPlan = VideoEditorSmartAutoZoomEngine.generatePlan(from: metadata, duration: 5.0, style: .balanced)
+    let customPlan = VideoEditorSmartAutoZoomEngine.generatePlan(
+      from: metadata,
+      duration: 5.0,
+      style: .balanced,
+      customBaseZoom: VideoEditorAutoPreparationPreferences.defaultZoomLevel(defaults: defaults),
+      followSpeed: VideoEditorAutoPreparationPreferences.defaultFollowSpeed(defaults: defaults),
+      focusMargin: VideoEditorAutoPreparationPreferences.defaultFocusMargin(defaults: defaults)
+    )
+    let defaultSeg = try XCTUnwrap(defaultPlan.segments.first)
+    let customSeg = try XCTUnwrap(customPlan.segments.first)
+    XCTAssertGreaterThan(customSeg.zoomLevel, defaultSeg.zoomLevel + 0.3)
+    XCTAssertEqual(customSeg.followSpeed, 0.35, accuracy: 0.001)
+    XCTAssertEqual(customSeg.focusMargin, 0.65, accuracy: 0.001)
+
+    // Reset restores comfortable balanced defaults
+    VideoEditorAutoPreparationPreferences.resetAutoZoomDefaults(defaults: defaults)
+    XCTAssertEqual(VideoEditorAutoPreparationPreferences.autoZoomStyle(defaults: defaults), .balanced)
+    XCTAssertEqual(VideoEditorAutoPreparationPreferences.defaultZoomLevel(defaults: defaults), 1.55, accuracy: 0.001)
+    XCTAssertEqual(VideoEditorAutoPreparationPreferences.defaultFollowSpeed(defaults: defaults), 0.45, accuracy: 0.001)
+    XCTAssertEqual(VideoEditorAutoPreparationPreferences.defaultFocusMargin(defaults: defaults), 0.52, accuracy: 0.001)
+  }
 }

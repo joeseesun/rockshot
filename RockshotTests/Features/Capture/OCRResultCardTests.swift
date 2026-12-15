@@ -387,4 +387,80 @@ final class OCRResultCardTests: XCTestCase {
     XCTAssertEqual(clampedExpanded.width, 720 - 28, accuracy: 0.5)
     XCTAssertEqual(clampedExpanded.height, 420 - 28, accuracy: 0.5)
   }
+
+  func testFooterHintOmitsImageSelectionPromptWhenLeftImagePaneIsClosed() {
+    let collapsed = OCRResultCardView.resolvedFooterHint(
+      isPinned: false,
+      hasUnsavedEdits: false,
+      showsImagePane: false,
+      hasImage: true,
+      hasLines: true
+    )
+    XCTAssertNotEqual(collapsed.text, L10n.OCRResult.imageSelectionHint)
+    XCTAssertEqual(collapsed.text, L10n.Translate.footerEphemeralHint)
+
+    let expanded = OCRResultCardView.resolvedFooterHint(
+      isPinned: false,
+      hasUnsavedEdits: false,
+      showsImagePane: true,
+      hasImage: true,
+      hasLines: true
+    )
+    XCTAssertEqual(expanded.text, L10n.OCRResult.imageSelectionHint)
+  }
+
+  @MainActor
+  func testTranslationComparisonWindowAutoAdaptsHeightToContentAndRemembersWidth() {
+    let defaults = UserDefaultsFactory.make()
+    let visible = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let anchor = CGRect(x: 300, y: 400, width: 320, height: 90)
+
+    // Remember a custom compact width (520pt) without trapping height at a tiny initial value.
+    defaults.set(520.0, forKey: PreferencesKeys.translationComparisonCompactWidth)
+    let initial = TranslationCardManager.initialComparisonFrame(
+      for: anchor,
+      visible: visible,
+      showsImagePane: false,
+      sourceText: nil,
+      imageSize: CGSize(width: 320, height: 90),
+      defaults: defaults
+    )
+    XCTAssertEqual(initial.width, 520, accuracy: 0.5)
+    XCTAssertEqual(initial.height, 280, accuracy: 0.5)
+
+    // Medium translation (460pt) expands downward while keeping top edge pinned at initial.maxY (590pt).
+    let mediumContent = TranslationCardManager.clampedComparisonFrame(
+      currentFrame: initial,
+      desiredContentHeight: 460,
+      visibleFrame: visible,
+      showsImagePane: false,
+      imageAspectSize: nil
+    )
+    XCTAssertEqual(mediumContent.height, 460, accuracy: 0.5)
+    XCTAssertEqual(mediumContent.maxY, initial.maxY, accuracy: 1.0)
+
+    // Multi-paragraph translation (580pt) expands and nudges origin.y up to stay strictly within visible area.
+    let area = visible.insetBy(dx: 14, dy: 14)
+    let expandedForContent = TranslationCardManager.clampedComparisonFrame(
+      currentFrame: initial,
+      desiredContentHeight: 580,
+      visibleFrame: visible,
+      showsImagePane: false,
+      imageAspectSize: nil
+    )
+    XCTAssertEqual(expandedForContent.width, 520, accuracy: 0.5)
+    XCTAssertEqual(expandedForContent.height, 580, accuracy: 0.5)
+    XCTAssertTrue(area.contains(expandedForContent))
+
+    // Extremely long translation clamps to <= 86% of visible area height and shifts inside screen bounds.
+    let huge = TranslationCardManager.clampedComparisonFrame(
+      currentFrame: initial,
+      desiredContentHeight: 2400,
+      visibleFrame: visible,
+      showsImagePane: false,
+      imageAspectSize: nil
+    )
+    XCTAssertEqual(huge.height, floor(area.height * 0.86), accuracy: 0.5)
+    XCTAssertTrue(area.contains(huge))
+  }
 }

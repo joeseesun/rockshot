@@ -182,7 +182,7 @@ toolbar_pinned_slots = [...]  # macOS 独有：编辑器工具栏钉住的槽位
 inline_toolbar_side = "below" # macOS 独有：截图并标注工具条偏好侧 "above" | "below"，放不下时换侧（默认 below）
 last_solid_color = "#1E293B"  # 记忆上次选择的非白色纯色背景 HEX（首次默认深色而非刺眼纯白）
 last_inset_color = "#0F172A"  # 记忆上次选择的非白色内嵌留边 HEX
-show_sidebar_on_open = false  # 标注编辑窗打开时是否默认展开侧边属性栏（默认 false，自适应紧凑打开）
+show_sidebar_on_open = true   # 标注编辑窗打开时是否默认展开左侧美化边框属性栏（默认 true，开箱即见美化边框工作室）
 
 [shortcuts]                  # 新增段；值为平台各自的写法，另一端遇到时跳过
 area = "Ctrl+Shift+4"
@@ -267,7 +267,7 @@ Windows 安装包与更新源在 rockshot-windows 的 GitHub Releases，不进�
   - 比例预设：`Auto`、`1:1`（`Square1x1`）、`4:3`、`3:4`、`16:9`、`9:16`、`1.91:1`、`2.35:1`。
   - 统一布局计算（`BackdropStudioMath.ComputeLayout`）：当 `Inset > 0` 且检测到截图外缘非纯色（`HasSolidOuterEdges == false`）时，内图圆角按 `clamp(max(outerR - inset * 0.35, min(outerR, 10)), 0, min(w, h) * 0.5)` 收窄形成同心圆角；外缘纯色时保持内角 `0` 避免露出黑三角。
 - **装饰与投影**：支持 `WindowChrome` 窗口标题栏（32px/32pt 顶栏 + 三色窗口点）及 `AmbientShadow` 基于边缘/背景主色计算的低饱和环境染色投影。
-- **自适应紧凑窗体与记忆上次纯色**：打开标注编辑器时按截图尺寸 + 边框 Chrome 自适应计算工作区上限（`≤88%`）内的紧凑窗体并默认收起侧边栏（`show_sidebar_on_open = false`）；拖滑块自动开启背景或切换纯色/Inset 时，沿用 `last_solid_color` / `last_inset_color`（默认深灰蓝而非纯白）。
+- **默认展开左侧美化边框栏与记忆上次纯色**：打开标注编辑器时按截图尺寸 + 左侧美化边框栏自适应计算工作区上限（`≤88%`）内的窗口尺寸，并默认展开左侧美化边框栏（`show_sidebar_on_open = true`）；拖滑块自动开启背景或切换纯色/Inset 时，沿用 `last_solid_color` / `last_inset_color`（默认深灰蓝而非纯白）。
 
 ## 13. 选区悬浮条统一截图录屏 & 8 向边框缩放指针契约
 

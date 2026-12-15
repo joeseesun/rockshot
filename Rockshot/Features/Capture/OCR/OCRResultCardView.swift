@@ -483,19 +483,33 @@ struct OCRResultCardView: View {
     return model.isSelectionActive ? L10n.OCRResult.copySelectionAction : L10n.OCRResult.copyAction
   }
 
+  static func resolvedFooterHint(
+    isPinned: Bool,
+    hasUnsavedEdits: Bool,
+    showsImagePane: Bool,
+    hasImage: Bool,
+    hasLines: Bool
+  ) -> (icon: String, text: String) {
+    if isPinned {
+      return ("pin.fill", L10n.Translate.footerPinnedHint)
+    }
+    if hasUnsavedEdits {
+      return ("pencil", L10n.OCRResult.footerUnsavedHint)
+    }
+    if showsImagePane, hasImage, hasLines {
+      return ("cursorarrow.rays", L10n.OCRResult.imageSelectionHint)
+    }
+    return ("hand.tap", L10n.Translate.footerEphemeralHint)
+  }
+
   private var footerHint: some View {
-    let (icon, text): (String, String) = {
-      if model.isPinned {
-        return ("pin.fill", L10n.Translate.footerPinnedHint)
-      }
-      if model.hasUnsavedEdits {
-        return ("pencil", L10n.OCRResult.footerUnsavedHint)
-      }
-      if !model.lines.isEmpty {
-        return ("cursorarrow.rays", L10n.OCRResult.imageSelectionHint)
-      }
-      return ("hand.tap", L10n.Translate.footerEphemeralHint)
-    }()
+    let (icon, text) = Self.resolvedFooterHint(
+      isPinned: model.isPinned,
+      hasUnsavedEdits: model.hasUnsavedEdits,
+      showsImagePane: showsImagePane,
+      hasImage: model.image != nil,
+      hasLines: !model.lines.isEmpty
+    )
 
     return Label {
       Text(text)
