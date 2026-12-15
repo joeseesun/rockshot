@@ -163,6 +163,7 @@ final class GIFConverter {
     )
     let expectedCount = frameTimes.count
 
+    let progressStride = max(1, expectedCount / 36)
     try await withCheckedThrowingContinuation {
       (continuation: CheckedContinuation<Void, Error>) in
       generator.generateCGImagesAsynchronously(forTimes: frameTimes) {
@@ -171,9 +172,11 @@ final class GIFConverter {
         let frameIndex = Int(round(requestedSeconds * Double(options.fps)))
         let completedCount = writer.resolve(index: frameIndex, image: result == .succeeded ? image : nil)
 
-        let progress = Double(completedCount) / Double(expectedCount)
-        Task { @MainActor in
-          onProgress(progress * 0.72)
+        if completedCount == expectedCount || completedCount % progressStride == 0 {
+          let progress = Double(completedCount) / Double(expectedCount)
+          Task { @MainActor in
+            onProgress(progress * 0.72)
+          }
         }
 
         if completedCount == expectedCount {
@@ -184,13 +187,25 @@ final class GIFConverter {
     }
 
     let stats = writer.stats
-    guard stats.writtenFrames > 0, CGImageDestinationFinalize(destination) else {
+    guard stats.writtenFrames > 0 else {
       DiagnosticLogger.shared.log(.error, .recording, "GIF conversion produced no valid frames", context: [
         "file": videoURL.lastPathComponent,
         "expectedFrames": "\(expectedCount)",
         "writtenFrames": "\(stats.writtenFrames)",
       ])
-      throw stats.writtenFrames > 0 ? GIFConversionError.finalizationFailed : GIFConversionError.noFrames
+      throw GIFConversionError.noFrames
+    }
+
+    let didFinalize = await Task.detached(priority: .userInitiated) {
+      CGImageDestinationFinalize(destination)
+    }.value
+    guard didFinalize else {
+      DiagnosticLogger.shared.log(.error, .recording, "GIF destination finalization failed", context: [
+        "file": videoURL.lastPathComponent,
+        "expectedFrames": "\(expectedCount)",
+        "writtenFrames": "\(stats.writtenFrames)",
+      ])
+      throw GIFConversionError.finalizationFailed
     }
 
     onProgress(0.76)

@@ -8,7 +8,7 @@
 import Foundation
 import os.log
 
-private let logger = Logger(subsystem: "Rockshot", category: "CaptureHistoryRetentionService")
+private nonisolated let logger = Logger(subsystem: "Rockshot", category: "CaptureHistoryRetentionService")
 
 /// Enforces retention policies for capture history records
 @MainActor
@@ -24,10 +24,13 @@ final class CaptureHistoryRetentionService {
 
   // MARK: - Public API
 
-  /// Start periodic retention sweeps (daily)
+  /// Start periodic retention sweeps (daily), deferring initial sweep past launch warm-up.
   func start() {
-    // Run immediately on start
-    Task { await sweep() }
+    Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .seconds(8))
+      guard let self, !Task.isCancelled else { return }
+      await self.sweep()
+    }
 
     // Schedule daily sweep
     timer = Timer.scheduledTimer(withTimeInterval: 24 * 60 * 60, repeats: true) { _ in
@@ -99,9 +102,6 @@ final class CaptureHistoryRetentionService {
       CaptureHistoryStore.shared.trimToMaxCount(maxCount)
     }
 
-    // Delete associated temp files that are no longer referenced by any history record
-    deleteUnreferencedTempFiles(paths: tempPathsToDelete)
-
     guard let remainingRecords = CaptureHistoryStore.shared.fetchRecords() else {
       DiagnosticLogger.shared.log(
         .warning,
@@ -111,10 +111,27 @@ final class CaptureHistoryRetentionService {
       return
     }
 
-    // Clean up orphaned thumbnails
-    await cleanupOrphanedThumbnails(keeping: remainingRecords)
-    cleanupOrphanedAnnotationSessions(keeping: remainingRecords)
-    cleanupOrphanedVideoEditorSessions(keeping: remainingRecords)
+    // Delete unreferenced temp files and orphaned sidecars off `@MainActor`
+    let unreferencedTempPaths = tempPathsToDelete.filter { !CaptureHistoryStore.shared.hasRecord(forFilePath: $0) }
+    let thumbsDir = HistoryThumbnailGenerator.shared.thumbnailsDirectory
+    let activeRecordIds = Set(remainingRecords.map(\.id.uuidString))
+    let activeScreenshotPaths = Set(
+      remainingRecords
+        .filter { $0.captureType == .screenshot }
+        .map(\.filePath)
+    )
+    let activeMediaPaths = Set(remainingRecords.map(\.filePath))
+    let annotationStore = annotationSessionStore
+    let videoStore = videoEditorSessionStore
+
+    await Task.detached(priority: .utility) {
+      Self.deleteFilesOffMain(paths: unreferencedTempPaths)
+      Self.cleanupOrphanedThumbnailsOffMain(thumbsDir: thumbsDir, activeRecordIds: activeRecordIds)
+      await MainActor.run {
+        annotationStore.cleanup(keepingScreenshotFilePaths: activeScreenshotPaths)
+        videoStore.cleanup(keepingMediaFilePaths: activeMediaPaths)
+      }
+    }.value
 
     logger.info("Retention sweep completed")
     DiagnosticLogger.shared.log(
@@ -281,5 +298,40 @@ final class CaptureHistoryRetentionService {
     let recordId = String(filename.prefix(recordIdLength))
     return recordIds.contains(recordId)
       && (filename.count == recordIdLength || filename.dropFirst(recordIdLength).hasPrefix("-"))
+  }
+
+  private nonisolated static func deleteFilesOffMain(paths: [String]) {
+    let fm = FileManager.default
+    for path in paths {
+      guard !path.hasPrefix("/Volumes/"), fm.fileExists(atPath: path) else { continue }
+      do {
+        try fm.removeItem(atPath: path)
+        logger.debug("Deleted temp file after retention: \(path)")
+      } catch {
+        logger.error("Failed to delete temp file \(path): \(error.localizedDescription)")
+      }
+    }
+  }
+
+  private nonisolated static func cleanupOrphanedThumbnailsOffMain(
+    thumbsDir: URL,
+    activeRecordIds: Set<String>
+  ) {
+    let fm = FileManager.default
+    guard let contents = try? fm.contentsOfDirectory(at: thumbsDir, includingPropertiesForKeys: nil) else {
+      return
+    }
+    var removedCount = 0
+    for url in contents {
+      let filename = url.deletingPathExtension().lastPathComponent
+      if !thumbnail(named: filename, belongsToAnyOf: activeRecordIds) {
+        if (try? fm.removeItem(at: url)) != nil {
+          removedCount += 1
+        }
+      }
+    }
+    if removedCount > 0 {
+      logger.info("Cleaned up \(removedCount) orphaned thumbnail(s)")
+    }
   }
 }

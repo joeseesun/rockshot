@@ -203,9 +203,9 @@ final class ClipboardPanelController {
     scheduleIdleResourceReclaim()
   }
 
-  /// 面板隐藏后回收宿主的 SwiftUI 视图树、毛玻璃图层显存与 ViewModel 索引，恢复到零面板内存。
+  /// 面板隐藏后回收宿主的 SwiftUI 视图树与毛玻璃图层显存；常规 20s 闲置保留轻量预折叠索引热缓存以避免重复冷启动，内存压力下才彻底释放 ViewModel。
   func reclaimIdleResourcesIfHidden(aggressive: Bool) {
-    guard panel != nil || viewModelStorage != nil else {
+    guard panel != nil || (aggressive && viewModelStorage != nil) else {
       ClipThumbnailCache.shared.trimMemory(aggressive: aggressive)
       return
     }
@@ -216,7 +216,9 @@ final class ClipboardPanelController {
     panel?.contentView = nil
     panel?.close()
     panel = nil
-    viewModelStorage = nil
+    if aggressive {
+      viewModelStorage = nil
+    }
     ClipThumbnailCache.shared.trimMemory(aggressive: aggressive)
   }
 

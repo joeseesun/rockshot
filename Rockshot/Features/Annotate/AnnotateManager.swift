@@ -203,7 +203,13 @@ final class AnnotateManager {
     if let sessionData, sessionCache[item.id] == nil {
       sessionCache[item.id] = sessionData
     }
-    let controller = AnnotateWindowController(item: item, sessionData: sessionData)
+    let controller: AnnotateWindowController
+    if let standby = consumeStandbyController() {
+      standby.bindQuickAccessSession(item: item, sessionData: sessionData)
+      controller = standby
+    } else {
+      controller = AnnotateWindowController(item: item, sessionData: sessionData)
+    }
     windowControllers[item.id] = controller
     AppIconManager.shared.recordSuperpower(.annotate)
     DiagnosticLogger.shared.log(.info, .action, "Annotate window opened for item \(item.id)")

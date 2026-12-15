@@ -28,7 +28,7 @@ final class AppCoordinator {
   }
 
   func applicationDidFinishLaunching() {
-    AppIdentityManager.shared.refreshInBackground(force: true)
+    AppIdentityManager.shared.refreshInBackground(force: false)
     let didCrash = CrashSentinel.shared.checkAndReset()
     DiagnosticLogger.shared.startSession()
     DiagnosticLogger.shared.log(

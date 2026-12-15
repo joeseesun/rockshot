@@ -3306,6 +3306,7 @@ final class AreaSelectionOverlayView: NSView {
 
   private let magnifier = AreaSelectionMagnifier()
   private var currentBackdropImage: CGImage?
+  private var currentBackdropSurface: IOSurface?
 
   private lazy var reusableDimMaskLayer: CAShapeLayer = {
     let layer = CAShapeLayer()
@@ -3987,6 +3988,7 @@ final class AreaSelectionOverlayView: NSView {
     CATransaction.commit()
 
     currentBackdropImage = backdrop.image
+    currentBackdropSurface = backdrop.surface
     backdropScale = backdrop.scaleFactor
     backdropPixelDataArray = nil
     backdropWidth = 0
@@ -4014,6 +4016,7 @@ final class AreaSelectionOverlayView: NSView {
     backdropHeight = 0
     backdropScale = 1.0
     currentBackdropImage = nil
+    currentBackdropSurface = nil
     magnifier.zoom = 1.0
     updateRetainedMenuBarPopoverLayers()
   }
@@ -4049,6 +4052,7 @@ final class AreaSelectionOverlayView: NSView {
       at: point,
       bounds: bounds,
       backdropImage: currentBackdropImage,
+      backdropSurface: currentBackdropSurface,
       contentsScale: screenScaleFactor,
       in: layer ?? CALayer()
     )

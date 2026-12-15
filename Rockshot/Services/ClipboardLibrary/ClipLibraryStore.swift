@@ -149,6 +149,21 @@ final class ClipLibraryStore: ObservableObject {
   /// 对内存截断的超长文本（>4096 标量）执行库内全词匹配，确保搜索不漏掉超长文本尾部命中。
   func matchingLongClipIDs(containingAllWords words: [String]) -> Set<UUID> {
     guard let dbPool, !words.isEmpty else { return [] }
+    return Self.queryMatchingLongClipIDs(in: dbPool, words: words)
+  }
+
+  /// 后台异步查询超长文本尾部匹配 ID，避免按键搜索期间在主线程同步扫描多 MB 文本列。
+  func matchingLongClipIDsAsync(containingAllWords words: [String]) async -> Set<UUID> {
+    guard let dbPool, !words.isEmpty else { return [] }
+    return await Task.detached(priority: .userInitiated) {
+      Self.queryMatchingLongClipIDs(in: dbPool, words: words)
+    }.value
+  }
+
+  private nonisolated static func queryMatchingLongClipIDs(
+    in dbPool: DatabasePool,
+    words: [String]
+  ) -> Set<UUID> {
     let predicates = Array(repeating: "instr(lower(plainText), lower(?)) > 0", count: words.count)
       .joined(separator: " AND ")
     let sql = """

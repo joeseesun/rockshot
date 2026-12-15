@@ -617,6 +617,7 @@ private struct InlineAreaAnnotateRootView: View {
         if session.phase == .selecting {
           InlineAreaMagnifierOverlay(
             backdropImage: display.backdropCGImage,
+            backdropSurface: display.backdropSurface,
             point: selectingPointerPoint.map { appKitLocalPoint(fromViewportPoint: $0) },
             hostSize: display.localFrame.size,
             showsByDefault: session.showsMagnifierByDefault,
@@ -1275,6 +1276,7 @@ private final class InlineAreaCGImageLayerView: NSView {
 /// tearing down the host view (which would drop the session's registration of it).
 private struct InlineAreaMagnifierOverlay: NSViewRepresentable {
   let backdropImage: CGImage?
+  let backdropSurface: IOSurface?
   let point: CGPoint?
   let hostSize: CGSize
   let showsByDefault: Bool
@@ -1304,6 +1306,7 @@ private struct InlineAreaMagnifierOverlay: NSViewRepresentable {
     // `InlineAreaMagnifierHostView.displayBounds`.
     nsView.displayBounds = CGRect(origin: .zero, size: hostSize)
     nsView.backdropImage = backdropImage
+    nsView.backdropSurface = backdropSurface
     if let point {
       nsView.update(at: point)
     } else {

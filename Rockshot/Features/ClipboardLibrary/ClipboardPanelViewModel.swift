@@ -157,6 +157,8 @@ final class ClipboardPanelViewModel: ObservableObject {
   private var selectionAnchorID: UUID?
   private var cancellables: Set<AnyCancellable> = []
   private var copiedResetTask: Task<Void, Never>?
+  private var longClipSearchTask: Task<Void, Never>?
+  private var longClipMatchesCache: (words: [String], ids: Set<UUID>) = ([], [])
   private var lastIncludeCaptures = ClipboardLibraryPreferences.includeCaptures()
   private var isBatchUpdatingFilters = false
 
@@ -412,6 +414,22 @@ final class ClipboardPanelViewModel: ObservableObject {
       || isConfirmingClearImages
   }
 
+  private func scheduleAsyncLongClipSearch(words: [String]) {
+    longClipSearchTask?.cancel()
+    longClipSearchTask = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .milliseconds(120))
+      guard let self, !Task.isCancelled else { return }
+      guard ClipSmartQuery(self.queryText).base.highlightWords == words else { return }
+      let matchedIDs = await self.store.matchingLongClipIDsAsync(containingAllWords: words)
+      guard !Task.isCancelled, ClipSmartQuery(self.queryText).base.highlightWords == words else { return }
+      let previousIDs = self.longClipMatchesCache.words == words ? self.longClipMatchesCache.ids : []
+      self.longClipMatchesCache = (words, matchedIDs)
+      if matchedIDs != previousIDs {
+        self.applyFilter(resetFocus: false)
+      }
+    }
+  }
+
   private func applyFilter(resetFocus: Bool) {
     let query = ClipSmartQuery(queryText)
     let wordStrings = query.base.highlightWords
@@ -423,9 +441,18 @@ final class ClipboardPanelViewModel: ObservableObject {
       }
       return false
     }
-    let longClipTextMatches = hasTruncatedLongClips
-      ? store.matchingLongClipIDs(containingAllWords: wordStrings)
-      : []
+    let longClipTextMatches: Set<UUID>
+    if !hasTruncatedLongClips {
+      longClipSearchTask?.cancel()
+      longClipSearchTask = nil
+      longClipMatchesCache = ([], [])
+      longClipTextMatches = []
+    } else if longClipMatchesCache.words == wordStrings {
+      longClipTextMatches = longClipMatchesCache.ids
+    } else {
+      longClipTextMatches = []
+      scheduleAsyncLongClipSearch(words: wordStrings)
+    }
 
     let now = Date()
     var filteredEntries = entries.filter { [category, tagFilter, appFilter] entry in
@@ -439,14 +466,14 @@ final class ClipboardPanelViewModel: ObservableObject {
       }
       if query.matches(
         entry.item,
-        foldedText: nil,
+        foldedText: entry.foldedText,
         categories: entry.categories,
         typeNames: entry.typeNames,
         now: now
       ) {
         return true
       }
-      // 内存仅保留长文本前 4096 标量；若关键词落在尾部，命中 SQLite 全文索引即可补回。
+      // 内存仅保留长文本前 4096 标量；后台防抖查询命中超长文本尾部后异步合并补回，主线程按键 0ms DB 阻塞。
       if hasTruncatedLongClips,
          case .clip(let record) = entry.item,
          (record.plainText?.unicodeScalars.count ?? 0) >= ClipRecord.inMemoryPlainTextMaxScalars,
@@ -460,7 +487,7 @@ final class ClipboardPanelViewModel: ObservableObject {
         )
         return nonWordQuery.matches(
           entry.item,
-          foldedText: nil,
+          foldedText: entry.foldedText,
           categories: entry.categories,
           typeNames: entry.typeNames,
           now: now

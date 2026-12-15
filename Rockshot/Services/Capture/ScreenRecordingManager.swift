@@ -305,15 +305,15 @@ nonisolated enum RecordingAudioEncodingSettings {
   }
 }
 
-enum RecordingAudioCompatibilityExporter {
-  struct Result {
+nonisolated enum RecordingAudioCompatibilityExporter {
+  nonisolated struct Result: Sendable {
     let outputURL: URL
     let audioTrackCount: Int
     let didNormalize: Bool
     let audioSourceURL: URL?
   }
 
-  enum ExportError: LocalizedError {
+  nonisolated enum ExportError: LocalizedError, Sendable {
     case missingVideoTrack
     case cannotAddReaderOutput(String)
     case cannotAddWriterInput(String)

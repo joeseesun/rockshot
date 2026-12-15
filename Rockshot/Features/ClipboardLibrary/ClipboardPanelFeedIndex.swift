@@ -333,6 +333,7 @@ struct ClipFeedIndexedEntry: Identifiable, Equatable {
   let categories: Set<ClipFeedCategory>
   let typeNames: Set<String>
   let appKey: String?
+  let foldedText: String
   var displayMeta: ClipDisplayMeta
   var isListGeometryAnchor = true
   var listYOffset: CGFloat = 0
@@ -345,6 +346,7 @@ struct ClipFeedIndexedEntry: Identifiable, Equatable {
       categories: ClipFeedCategory.memberships(of: item),
       typeNames: item.typeNames,
       appKey: item.sourceAppBundleID ?? item.sourceAppName,
+      foldedText: ClipSearchQuery.fold(item.searchableText),
       displayMeta: ClipDisplayMeta.build(for: item)
     )
   }
@@ -544,6 +546,7 @@ final class ClipFeedIndexCache {
         categories: ClipFeedCategory.memberships(of: item),
         typeNames: item.typeNames,
         appKey: item.sourceAppBundleID ?? item.sourceAppName,
+        foldedText: ClipSearchQuery.fold(item.searchableText),
         displayMeta: ClipDisplayMeta.build(for: item)
       )
       cache[item.id] = CachedRecord(signature: sig, entry: fresh)

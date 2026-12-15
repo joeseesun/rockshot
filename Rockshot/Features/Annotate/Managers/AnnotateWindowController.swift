@@ -89,7 +89,7 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
   private let fileAccessManager = SandboxFileAccessManager.shared
   private var sourceFileAccess: SandboxFileAccessManager.ScopedAccess?
   private let state: AnnotateState
-  private let quickAccessItemId: UUID?
+  private var quickAccessItemId: UUID?
   private var cancellables = Set<AnyCancellable>()
   private var notificationObservers: [NSObjectProtocol] = []
 
@@ -376,7 +376,16 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
     setupSourceURLObservation()
   }
 
-  func bindCaptureSession(url: URL, sessionData: AnnotationSessionData? = nil) {
+  func bindQuickAccessSession(item: QuickAccessItem, sessionData: AnnotationSessionData? = nil) {
+    bindCaptureSession(url: item.url, sessionData: sessionData, quickAccessItem: item)
+  }
+
+  func bindCaptureSession(
+    url: URL,
+    sessionData: AnnotationSessionData? = nil,
+    quickAccessItem: QuickAccessItem? = nil
+  ) {
+    self.quickAccessItemId = quickAccessItem?.id
     self.sourceFileAccess?.stop()
     self.sourceFileAccess = SandboxFileAccessManager.shared.beginAccessingURL(url)
 
@@ -385,10 +394,19 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
         .map({ img in Self.restoredSessionImage(img, sourceLogicalSize: sessionData.sourceLogicalSize) })
         ?? NSImage(data: sessionData.originalImageData)
           .map({ img in Self.restoredSessionImage(img, sourceLogicalSize: sessionData.sourceLogicalSize) })
+        ?? quickAccessItem?.thumbnail
         ?? Self.loadImageWithCorrectScale(from: url)
         ?? NSImage(size: NSSize(width: 400, height: 300))
       self.originalImageData = sessionData.originalImageData
-      self.state.bindCaptureImage(image, url: url, applyDefaultPreset: false)
+      self.state.bindCaptureImage(
+        image,
+        url: url,
+        quickAccessItemId: quickAccessItem?.id,
+        cloudURL: quickAccessItem?.cloudURL,
+        cloudKey: quickAccessItem?.cloudKey,
+        isCloudStale: quickAccessItem?.isCloudStale ?? false,
+        applyDefaultPreset: false
+      )
       self.state.restoreEmbeddedImageAssets(from: sessionData.embeddedImageAssetsData)
       self.state.annotations = sessionData.annotations
       self.state.applyCanvasEffects(
@@ -413,13 +431,30 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
     } else if let cached = CaptureInMemoryImageStore.shared.entry(for: url) {
       let image = cached.makeNSImage()
       self.originalImageData = cached.encodedData ?? Self.readFileData(from: url)
-      self.state.bindCaptureImage(image, url: url, applyDefaultPreset: true)
+      self.state.bindCaptureImage(
+        image,
+        url: url,
+        quickAccessItemId: quickAccessItem?.id,
+        cloudURL: quickAccessItem?.cloudURL,
+        cloudKey: quickAccessItem?.cloudKey,
+        isCloudStale: quickAccessItem?.isCloudStale ?? false,
+        applyDefaultPreset: true
+      )
     } else {
       let fileData = Self.readFileData(from: url)
       let image = fileData.flatMap(AnnotateState.loadImageWithCorrectScale(from:))
+        ?? quickAccessItem?.thumbnail
         ?? NSImage(size: NSSize(width: 400, height: 300))
       self.originalImageData = fileData
-      self.state.bindCaptureImage(image, url: url, applyDefaultPreset: true)
+      self.state.bindCaptureImage(
+        image,
+        url: url,
+        quickAccessItemId: quickAccessItem?.id,
+        cloudURL: quickAccessItem?.cloudURL,
+        cloudKey: quickAccessItem?.cloudKey,
+        isCloudStale: quickAccessItem?.isCloudStale ?? false,
+        applyDefaultPreset: true
+      )
     }
 
     applyStartupToolPreference()

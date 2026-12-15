@@ -971,9 +971,17 @@ final class InlineAreaAnnotateSession: ObservableObject {
     guard phase == .annotating else { return }
     state.commitTextEditing()
     guard let image = AnnotateExporter.renderFinalImage(state: state) else { return }
+    let shouldClose = forceClose || (!keepOpen && Self.closesAfterCopy(defaults: defaults))
+    if shouldClose {
+      cursorHider.showAll()
+      NSCursor.arrow.set()
+      for window in windows.allObjects {
+        window.orderOut(nil)
+      }
+    }
     ClipboardHelper.copyImage(image)
     SoundManager.playCopy()
-    if forceClose || (!keepOpen && Self.closesAfterCopy(defaults: defaults)) {
+    if shouldClose {
       complete(.failure(.cancelled))
     }
     _ = AppToastManager.shared.show(

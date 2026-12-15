@@ -8,6 +8,7 @@
 //
 
 import AppKit
+import IOSurface
 
 /// Pure-display host: never participates in hit-testing, so the selection drag gesture
 /// underneath (driven by SwiftUI) is unaffected. Scroll-wheel zoom and the "C" copy shortcut
@@ -17,6 +18,7 @@ import AppKit
 final class InlineAreaMagnifierHostView: NSView {
   let magnifier = AreaSelectionMagnifier()
   var backdropImage: CGImage?
+  var backdropSurface: IOSurface?
 
   /// The display's known viewport size, pushed in explicitly from SwiftUI
   /// (`InlineAreaMagnifierOverlay`) rather than read off `self.bounds`. AppKit only applies the
@@ -95,6 +97,7 @@ final class InlineAreaMagnifierHostView: NSView {
       at: point,
       bounds: displayBounds,
       backdropImage: backdropImage,
+      backdropSurface: backdropSurface,
       contentsScale: window?.backingScaleFactor ?? 2.0,
       in: layer
     )

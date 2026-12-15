@@ -19,6 +19,10 @@ import SwiftUI
 // ============================================================
 
 struct ClipPreviewView: View {
+  /// Cap rendered CoreText preview length so multi-MB plain-text clips never stall `@MainActor`;
+  /// Copy and Paste always deliver 100% of the stored full text from SQLite.
+  static let maxPreviewTextScalars = 32_768
+
   let item: ClipFeedItem
   @ObservedObject var viewModel: ClipboardPanelViewModel
 
@@ -85,7 +89,12 @@ struct ClipPreviewView: View {
     switch item {
     case .clip(let r):
       if let size = ClipVisualStyle.pixelSize(of: item) { return size }
-      if let text = resolvedFullText(for: r) { return L10n.ClipboardLibrary.charCount(text.count) }
+      if let raw = r.plainText {
+        if raw.unicodeScalars.count < ClipRecord.inMemoryPlainTextMaxScalars {
+          return L10n.ClipboardLibrary.charCount(raw.count)
+        }
+        return ByteCountFormatter.string(fromByteCount: max(r.byteSize, Int64(raw.utf8.count)), countStyle: .file)
+      }
       return ByteCountFormatter.string(fromByteCount: r.byteSize, countStyle: .file)
     case .capture(let r, _, _, _):
       return ClipVisualStyle.pixelSize(of: item) ?? r.formattedFileSize
@@ -130,7 +139,7 @@ struct ClipPreviewView: View {
         case .color:
           ClipColorFormatStudio(rawColorString: record.title, item: item, viewModel: viewModel)
         case .file:
-          VStack(alignment: .leading, spacing: 6) {
+          LazyVStack(alignment: .leading, spacing: 6) {
             ForEach(record.fileURLs, id: \.self) { url in
               ClipPreviewFileRow(url: url) {
                 viewModel.revealFileURLs([url])
@@ -138,15 +147,48 @@ struct ClipPreviewView: View {
             }
           }
         case .code, .text, .richText, .link:
-          Text(resolvedFullText(for: record) ?? record.title)
-            .font(.system(size: 13.5, design: record.kind == .code ? .monospaced : .default))
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+          let previewPayload = resolvedPreviewText(for: record)
+          VStack(alignment: .leading, spacing: 8) {
+            Text(previewPayload.displayText)
+              .font(.system(size: 13.5, design: record.kind == .code ? .monospaced : .default))
+              .textSelection(.enabled)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding(12)
+              .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+            if let notice = previewPayload.truncationNotice {
+              Text(notice)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+            }
+          }
         }
       }
     }
+  }
+
+  static func makePreviewPayload(
+    fullText: String,
+    byteSize: Int64,
+    prefersChinese: Bool = Locale.preferredLanguages.first?.lowercased().hasPrefix("zh") == true
+  ) -> (displayText: String, truncationNotice: String?) {
+    let scalars = fullText.unicodeScalars
+    guard scalars.count > maxPreviewTextScalars else {
+      return (fullText, nil)
+    }
+    let endIdx = scalars.index(scalars.startIndex, offsetBy: maxPreviewTextScalars)
+    let prefixText = String(scalars[..<endIdx])
+    let totalBytes = max(byteSize, Int64(fullText.utf8.count))
+    let formattedSize = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
+    let notice = prefersChinese
+      ? "预览仅展示前 32,768 个字符（完整文本共 \(formattedSize)，复制或粘贴仍保持 100% 完整内容）"
+      : "Showing first 32,768 characters (\(formattedSize) total; Copy and Paste preserve 100% full text)"
+    return (prefixText, notice)
+  }
+
+  private func resolvedPreviewText(for record: ClipRecord) -> (displayText: String, truncationNotice: String?) {
+    let full = resolvedFullText(for: record) ?? record.title
+    return Self.makePreviewPayload(fullText: full, byteSize: record.byteSize)
   }
 
   private func resolvedFullText(for record: ClipRecord) -> String? {
@@ -193,7 +235,7 @@ private struct ClipPreviewFileRow: View {
   @State private var isHovering = false
 
   var body: some View {
-    let exists = FileManager.default.fileExists(atPath: url.path)
+    let exists = url.path.hasPrefix("/Volumes/") || FileManager.default.fileExists(atPath: url.path)
     let icon = ClipThumbnailCache.shared.fileIcon(for: url)
 
     ZStack(alignment: .trailing) {

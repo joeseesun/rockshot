@@ -886,4 +886,72 @@ final class ClipboardPanelViewModelTests: XCTestCase {
     XCTAssertEqual(viewModel.lastCopiedID, secondCardID, "Clicking remaining card body must copy and show feedback")
     XCTAssertEqual(viewModel.inspectorSync.lastCopiedID, secondCardID, "Inspector sync state must mirror copied item")
   }
+
+  func testPreviewPayloadTruncatesMultiMegabytePlainTextAndStorePreservesFullCopy() async throws {
+    let tailToken = "TAIL_TOKEN_\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
+    let hugeText = String(repeating: "A", count: 80_000) + tailToken
+    let record = try XCTUnwrap(store.ingest(makeTextSnapshot(hugeText), now: Date()))
+
+    let payload = ClipPreviewView.makePreviewPayload(
+      fullText: hugeText,
+      byteSize: record.byteSize,
+      prefersChinese: true
+    )
+    XCTAssertEqual(payload.displayText.unicodeScalars.count, ClipPreviewView.maxPreviewTextScalars)
+    XCTAssertNotNil(payload.truncationNotice)
+    XCTAssertEqual(store.fullPlainText(for: record.id), hugeText)
+  }
+
+  func testAsyncLongClipTailSearchMergesTruncatedClipOffMain() async throws {
+    let tailToken = "uniqtail\(Int.random(in: 100_000...999_999))"
+    let longText = String(repeating: "prefix ", count: 900) + " " + tailToken
+    XCTAssertGreaterThan(longText.unicodeScalars.count, ClipRecord.inMemoryPlainTextMaxScalars)
+
+    let record = try XCTUnwrap(store.ingest(makeTextSnapshot(longText), now: Date()))
+    await waitForFeedCount(1)
+
+    viewModel.queryText = tailToken
+    // Wait past the 120ms debounce for the off-main SQLite tail match to merge back
+    let deadline = Date().addingTimeInterval(1.5)
+    while !viewModel.flatItems.contains(where: { $0.id == record.id }), Date() < deadline {
+      try await Task.sleep(for: .milliseconds(40))
+    }
+    XCTAssertEqual(viewModel.flatItems.map(\.id), [record.id])
+  }
+
+  func testMagnifierSamplesExactPixelFromBackdropIOSurface() throws {
+    let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
+    let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+    let ctx = try XCTUnwrap(CGContext(
+      data: nil,
+      width: 8,
+      height: 8,
+      bitsPerComponent: 8,
+      bytesPerRow: 0,
+      space: colorSpace,
+      bitmapInfo: bitmapInfo
+    ))
+    ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [200.0 / 255.0, 90.0 / 255.0, 40.0 / 255.0, 1.0])!)
+    ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+    let cgImage = try XCTUnwrap(ctx.makeImage())
+    let surface = try XCTUnwrap(BackdropIOSurfaceBuilder.makeSurface(from: cgImage))
+    XCTAssertNotNil(IOSurfaceCopyValue(surface, kIOSurfaceColorSpace))
+
+    let rootLayer = CALayer()
+    rootLayer.frame = CGRect(x: 0, y: 0, width: 8, height: 8)
+    let magnifier = AreaSelectionMagnifier()
+    magnifier.resetZoom(showByDefault: true)
+    magnifier.update(
+      at: CGPoint(x: 4, y: 4),
+      bounds: CGRect(x: 0, y: 0, width: 8, height: 8),
+      backdropImage: cgImage,
+      backdropSurface: surface,
+      contentsScale: 2.0,
+      in: rootLayer
+    )
+    let sampled = try XCTUnwrap(magnifier.lastSampledColor)
+    XCTAssertEqual(Int(sampled.red), 200, accuracy: 2)
+    XCTAssertEqual(Int(sampled.green), 90, accuracy: 2)
+    XCTAssertEqual(Int(sampled.blue), 40, accuracy: 2)
+  }
 }

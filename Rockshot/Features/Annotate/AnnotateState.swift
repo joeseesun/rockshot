@@ -301,7 +301,7 @@ final class AnnotateState: ObservableObject {
   var allowsAgentCanvasChanges = true
 
   /// QuickAccess item ID if opened from quick access card (nil for drag-drop workflow)
-  let quickAccessItemId: UUID?
+  private(set) var quickAccessItemId: UUID?
 
   /// Cloud URL if file was already uploaded (passed from QuickAccessItem)
   @Published var cloudURL: URL?
@@ -2587,7 +2587,19 @@ final class AnnotateState: ObservableObject {
   }
 
   /// Bind a captured image and file URL into a pre-warmed standby editor state.
-  func bindCaptureImage(_ image: NSImage, url: URL, applyDefaultPreset: Bool) {
+  func bindCaptureImage(
+    _ image: NSImage,
+    url: URL,
+    quickAccessItemId: UUID? = nil,
+    cloudURL: URL? = nil,
+    cloudKey: String? = nil,
+    isCloudStale: Bool = false,
+    applyDefaultPreset: Bool
+  ) {
+    self.quickAccessItemId = quickAccessItemId
+    self.cloudURL = cloudURL
+    self.cloudKey = cloudKey
+    self.isCloudStale = isCloudStale
     resetCanvasForNewBaseImage(image: image, url: url)
     if applyDefaultPreset {
       applyDefaultCanvasPresetForNewImageIfNeeded(forcing: true)

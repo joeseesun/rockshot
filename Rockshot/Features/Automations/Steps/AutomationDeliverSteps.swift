@@ -148,7 +148,10 @@ struct SaveToFolderStepHandler: AutomationStepHandler {
       )
       // Marked first: a folder watch on this folder must never run on it (loop).
       AutomationFileOriginTracker.shared.markWritten([destination])
-      try Self.copy(file, to: destination, overwrite: conflict == .overwrite)
+      let shouldOverwrite = conflict == .overwrite
+      try await Task.detached(priority: .userInitiated) {
+        try Self.copy(file, to: destination, overwrite: shouldOverwrite)
+      }.value
       lastSaved = destination
     }
 
@@ -187,7 +190,7 @@ struct SaveToFolderStepHandler: AutomationStepHandler {
   }
 
   /// Copies (never moves); an overwrite replaces atomically.
-  static func copy(_ source: URL, to destination: URL, overwrite: Bool) throws {
+  nonisolated static func copy(_ source: URL, to destination: URL, overwrite: Bool) throws {
     let fileManager = FileManager.default
     if overwrite, fileManager.fileExists(atPath: destination.path) {
       let staging = destination.deletingLastPathComponent()

@@ -1,11 +1,13 @@
 /**
- * [INPUT]: 依赖 Cocoa、QuartzCore、MagnifierSizeOption、ClipboardHelper、SoundManager 与 L10n.ScreenCapture。
+ * [INPUT]: 依赖 Cocoa、CoreVideo、IOSurface、QuartzCore、MagnifierSizeOption、ClipboardHelper、SoundManager 与 L10n.ScreenCapture。
  * [OUTPUT]: 提供 MagnifierColorFormat 与 AreaSelectionMagnifier（区域选框放大镜图层渲染、X 格式切换与 C 键色值复制）。
  * [POS]: Services/Capture 的像素级选框放大镜组件，由 AreaSelectionWindow 与 InlineAreaAnnotateSession 共享驱动。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
 import Cocoa
+import CoreVideo
+import IOSurface
 import QuartzCore
 
 enum MagnifierColorFormat: Equatable {
@@ -434,6 +436,7 @@ final class AreaSelectionMagnifier {
     at point: CGPoint,
     bounds: CGRect,
     backdropImage: CGImage?,
+    backdropSurface: IOSurface? = nil,
     contentsScale: CGFloat,
     in rootLayer: CALayer
   ) {
@@ -484,8 +487,13 @@ final class AreaSelectionMagnifier {
     container.isHidden = false
     panel.isHidden = !showsColorPanel
 
-    // Set cropped and scaled image contents via contentsRect (nearest-neighbor)
-    imgLayer.contents = backdropImage
+    // Prefer zero-copy IOSurface over raw CGImage so custom display ICC profiles
+    // never trigger main-thread CPU color conversion on first hover, and avoid
+    // dirtying CALayer.contents on every mouse move when identity is unchanged.
+    let targetContents: AnyObject = backdropSurface ?? backdropImage
+    if (imgLayer.contents as AnyObject?) !== targetContents {
+      imgLayer.contents = targetContents
+    }
     let norm_w = magnifierSize / (zoom * bounds.width)
     let norm_h = magnifierSize / (zoom * bounds.height)
     let norm_x = (point.x / bounds.width) - norm_w / 2.0
@@ -503,7 +511,12 @@ final class AreaSelectionMagnifier {
       : zoom
 
     // Sample pixel color first so the hollow center frame can adapt its neutral contrast.
-    let sampled = samplePixelColor(at: point, bounds: bounds, image: backdropImage)
+    let sampled = samplePixelColor(
+      at: point,
+      bounds: bounds,
+      image: backdropImage,
+      surface: backdropSurface
+    )
     lastSampledColor = sampled
     lastHexColor = sampled?.hex
 
@@ -764,9 +777,14 @@ final class AreaSelectionMagnifier {
     return true
   }
 
-  /// Reads the exact pixel color under `point` by cropping a single pixel out of `image`
-  /// and drawing it into a reusable 1×1 context. Returns nil on any failure.
-  private func samplePixelColor(at point: CGPoint, bounds: CGRect, image: CGImage) -> ColorPickerColor? {
+  /// Reads the exact pixel color under `point` directly from `surface` (32BGRA) when available,
+  /// falling back to cropping a single pixel out of `image` into a reusable 1×1 context.
+  private func samplePixelColor(
+    at point: CGPoint,
+    bounds: CGRect,
+    image: CGImage,
+    surface: IOSurface? = nil
+  ) -> ColorPickerColor? {
     guard bounds.width > 0, bounds.height > 0, image.width > 0, image.height > 0 else {
       return nil
     }
@@ -774,8 +792,22 @@ final class AreaSelectionMagnifier {
     let scaleX = CGFloat(image.width) / bounds.width
     let scaleY = CGFloat(image.height) / bounds.height
     let x = max(0, min(image.width - 1, Int(point.x * scaleX)))
-    // Invert y because Cocoa origin is bottom-left, while CGImage origin is top-left
+    // Invert y because Cocoa origin is bottom-left, while CGImage/IOSurface origin is top-left
     let y = max(0, min(image.height - 1, image.height - 1 - Int(point.y * scaleY)))
+
+    if let surface,
+       surface.pixelFormat == kCVPixelFormatType_32BGRA,
+       x < surface.width,
+       y < surface.height,
+       surface.lock(options: .readOnly, seed: nil) == kIOReturnSuccess {
+      defer { surface.unlock(options: .readOnly, seed: nil) }
+      let bytesPerRow = surface.bytesPerRow
+      let offset = y * bytesPerRow + x * 4
+      if offset + 3 < surface.allocationSize {
+        let ptr = surface.baseAddress.assumingMemoryBound(to: UInt8.self).advanced(by: offset)
+        return ColorPickerColor(red: ptr[2], green: ptr[1], blue: ptr[0])
+      }
+    }
 
     let colorSpace = CGColorSpaceCreateDeviceRGB()
     let context: CGContext

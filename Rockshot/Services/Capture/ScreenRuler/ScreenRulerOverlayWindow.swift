@@ -51,7 +51,7 @@ final class ScreenRulerOverlayWindow: NSPanel {
     // so pointer moves redraw only the measurements, never the full-size snapshot.
     let container = NSView(frame: bounds)
     container.wantsLayer = true
-    container.layer?.contents = snapshot.image
+    container.layer?.contents = snapshot.backdropSurface ?? snapshot.image
     container.layer?.contentsGravity = .resize
     container.layer?.magnificationFilter = .nearest
     overlayView.autoresizingMask = [.width, .height]

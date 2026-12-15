@@ -288,6 +288,12 @@ extension RecordingCoordinator {
       recorder.updateStudioCameraLayout(window.studioLayout)
     }
 
+    // Hide recording chrome immediately on click so Stop feels instant while writer finalizes.
+    for overlay in regionOverlayWindows {
+      overlay.orderOut(nil)
+    }
+    toolbarWindow?.orderOut(nil)
+
     Task {
       let url = await recorder.stopRecording()
       DiagnosticLogger.shared.log(.info, .recording, "Recording stopped", context: [
