@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.9.16</title>
+      <sparkle:version>279</sparkle:version>
+      <sparkle:shortVersionString>2.9.16</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Tue, 15 Dec 2026 16:25:05 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>全面根治卡死 · 录屏可包含 Rockshot 自身 · 截图质量可调 · 更轻的 ⇧⌘7 工具条（v2.9.16）</h3><ul><li><strong>全面根治卡死与假死（三端同步）</strong>：按键监听改为只读不再拦截系统键盘，杜绝输入超时连锁冻结（#690）；截图/OCR/翻译/抠图遮罩任意时刻 <code>Esc</code> 必退且支持同键取消/异键切换；跳过 iPhone 接力剪贴板与离线网络盘阻塞，剪贴板 1,200 条记录连续输入检索降至约 <code>5ms/键</code>。Windows <code>v0.6.12</code> 与 Linux <code>v0.6.13</code> 同步修复卡死与死锁。</li><li><strong>录屏、GIF 与滚动截图可包含 Rockshot 自身</strong>：设置新增「录屏中包含 Rockshot」，<code>⇧⌘7</code> 框选 Rockshot 窗口录制所见即所得不再穿透，录制红框与工具条仍自动排除。</li><li><strong>截图图像压缩质量可调</strong>：新增 70%–100% 压缩质量调节（默认 95%，WebP 100% 为无损且文字更锐利），外接缩放 4K 屏保持物理像素 1:1 锐利输出。</li><li><strong>更轻、更一致的 <code>⇧⌘7</code> 工具条与顺手交互</strong>：同类工具合并为家族按钮，默认常驻钉图、识别文字、录视频、美化（相框图标），全部操作可自定义；画图工具下悬停显示虚线框与手型、单击选中拖动、按住 <code>⌘</code> 直接拖动任意标注；翻译与 OCR 窗自动长高，标注默认展开左侧美化边框栏，录屏智能缩放默认更舒适（1.35×/1.55×/1.85×）且参数自动持久化。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.9.16/Rockshot-v2.9.16.dmg"
+        sparkle:edSignature="oRXTr9US5ukDx3kPfo8T1f8YpZK6nftZTXuec4q1Se9laC1BeGUA480RHaFnzbediOnvIx9OVLFfbVGIfuxgBg=="
+        length="98210592"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.9.16/Rockshot-278-to-279.delta"
+          sparkle:deltaFrom="278"
+          length="5783846"
+          type="application/octet-stream"
+          sparkle:edSignature="30wmvZ4ynpFfLoOLGi6aacMcxoRLUvIAycmyhcKWpw5m/n32PIYcJBgUC36XETBtu76b+ryso69j/MJ7mnQYDQ=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.9.15</title>
       <sparkle:version>278</sparkle:version>
       <sparkle:shortVersionString>2.9.15</sparkle:shortVersionString>
