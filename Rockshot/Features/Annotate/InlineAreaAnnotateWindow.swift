@@ -2470,7 +2470,7 @@ struct InlineAreaOverflowButton: View {
       activeGlassTint: nil
     ) {
       if !showsPopover {
-        isCustomizing = toolbarLayout.overflow.isEmpty
+        isCustomizing = false
       }
       showsPopover.toggle()
     }
@@ -2509,13 +2509,7 @@ private struct InlineAreaOverflowPopoverContent: View {
 
   private var overflowMenuContent: some View {
     VStack(alignment: .leading, spacing: 2) {
-      if toolbarLayout.overflow.isEmpty {
-        Text(L10n.AnnotateUI.allToolsPinnedHint)
-          .font(.system(size: 12))
-          .foregroundStyle(.secondary)
-          .padding(.horizontal, 10)
-          .padding(.vertical, 8)
-      } else {
+      if !toolbarLayout.overflow.isEmpty {
         ForEach(toolbarLayout.overflow) { tool in
           InlineAreaOverflowToolRow(
             tool: tool,
@@ -2526,7 +2520,12 @@ private struct InlineAreaOverflowPopoverContent: View {
             onDismiss()
           }
         }
+
+        Divider()
+          .padding(.vertical, 4)
       }
+
+      captureActionRows
 
       Divider()
         .padding(.vertical, 4)
@@ -2540,6 +2539,54 @@ private struct InlineAreaOverflowPopoverContent: View {
     }
     .padding(6)
     .frame(width: 212)
+  }
+
+  /// 低频出口，图标与菜单栏 / 录屏工具条同源。右侧是全局快捷键（如有）。
+  @ViewBuilder
+  private var captureActionRows: some View {
+    let isChinese = AreaSelectionStyleOption.prefersChinese
+    InlineAreaOverflowActionRow(
+      icon: RecordingOutputMode.video.iconName,
+      title: isChinese ? "录制视频" : "Record Video",
+      isEnabled: session.canStartRecording
+    ) {
+      onDismiss()
+      session.startRecording(outputMode: .video, autoStart: !NSEvent.modifierFlags.contains(.option))
+    }
+    InlineAreaOverflowActionRow(
+      icon: RecordingOutputMode.gif.iconName,
+      title: isChinese ? "录制 GIF" : "Record GIF",
+      isEnabled: session.canStartRecording
+    ) {
+      onDismiss()
+      session.startRecording(outputMode: .gif, autoStart: !NSEvent.modifierFlags.contains(.option))
+    }
+    InlineAreaOverflowActionRow(
+      icon: "arrow.up.and.down",
+      title: session.state.annotations.isEmpty
+        ? L10n.Actions.scrollingCapture
+        : L10n.AnnotateUI.scrollingCaptureDisabledAfterAnnotating,
+      isEnabled: session.canStartScrollingCapture
+    ) {
+      onDismiss()
+      session.startScrollingCapture()
+    }
+    InlineAreaOverflowActionRow(
+      icon: "text.viewfinder",
+      title: L10n.Actions.captureTextOCR,
+      isEnabled: !session.isIntelligenceBusy
+    ) {
+      onDismiss()
+      session.recognizeTextAndCopy()
+    }
+    InlineAreaOverflowActionRow(
+      icon: "translate",
+      title: L10n.Translate.bobWindowTitle,
+      isEnabled: !session.isIntelligenceBusy
+    ) {
+      onDismiss()
+      session.recognizeTextAndTranslate()
+    }
   }
 
   private var customizeContent: some View {
@@ -2766,6 +2813,7 @@ private struct InlineAreaOverflowToolRow: View {
 private struct InlineAreaOverflowActionRow: View {
   let icon: String
   let title: String
+  var isEnabled: Bool = true
   let action: () -> Void
 
   @State private var isHovering = false
@@ -2795,8 +2843,10 @@ private struct InlineAreaOverflowActionRow: View {
       .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
     .buttonStyle(.plain)
+    .disabled(!isEnabled)
+    .opacity(isEnabled ? 1 : 0.4)
     .onHover { hovering in
-      isHovering = hovering
+      isHovering = hovering && isEnabled
     }
   }
 }

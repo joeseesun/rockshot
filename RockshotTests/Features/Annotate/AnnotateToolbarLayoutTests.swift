@@ -272,4 +272,13 @@ final class AnnotateToolbarLayoutTests: XCTestCase {
     XCTAssertLessThanOrEqual(largeClamped.width, floor(screenSize.width * 0.86))
     XCTAssertLessThanOrEqual(largeClamped.height, floor(screenSize.height * 0.86))
   }
+
+  func testInlineDefaultToolbarFoldsVariantsIntoFamilySlotsLikeAnnotateWindow() {
+    let slots = InlineAnnotateToolbarLayout.default.displaySlotGroups.flatMap { $0 }
+    XCTAssertEqual(slots, [
+      .tool(.selection),
+      .family(.shape), .family(.line),
+      .tool(.text), .tool(.blur), .tool(.spotlight), .tool(.counter), .family(.draw),
+    ])
+  }
 }

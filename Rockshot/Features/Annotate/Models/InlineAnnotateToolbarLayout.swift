@@ -71,6 +71,31 @@ nonisolated struct InlineAnnotateToolbarLayout: Equatable {
   }
 }
 
+/// One toolbar slot: a lone tool, or a family slot that holds its variants
+/// (rectangle / filled / oval, arrow / line, pencil / highlighter), the same
+/// grouping the Annotate window toolbar uses.
+enum InlineAnnotateToolbarSlot: Hashable {
+  case tool(AnnotationToolType)
+  case family(AnnotateToolFamily)
+}
+
+extension InlineAnnotateToolbarLayout {
+  /// `displayGroups` with variants folded into one family slot each, first
+  /// occurrence keeping its position.
+  var displaySlotGroups: [[InlineAnnotateToolbarSlot]] {
+    var seenFamilies = Set<AnnotateToolFamily>()
+    return displayGroups.map { tools in
+      tools.compactMap { tool -> InlineAnnotateToolbarSlot? in
+        guard let family = AnnotateToolFamily.family(of: tool), family.hasVariants else {
+          return .tool(tool)
+        }
+        return seenFamilies.insert(family).inserted ? .family(family) : nil
+      }
+    }
+    .filter { !$0.isEmpty }
+  }
+}
+
 /// `@AppStorage` persistence as comma-separated `AnnotationToolType.rawValue` IDs.
 extension InlineAnnotateToolbarLayout: RawRepresentable {
   init?(rawValue: String) {

@@ -4,7 +4,7 @@
 //
 /**
  * [INPUT]: 依赖 SwiftUI、AnnotateState、InlineAreaAnnotateSession、InlineAreaAnnotateSession+Handoffs 与 RecordingOutputMode，复用 InlineAreaToolbarMetrics 等基础胶囊组件。
- * [OUTPUT]: 提供 InlineAreaUnifiedFloatingBar（选区单行统一悬浮胶囊工具条：拖动柄 + 标注工具 + 撤销重做 + 录视频/录GIF/长截图/OCR/翻译/贴图/美化编辑器 + 取消/复制/完成）。
+ * [OUTPUT]: 提供 InlineAreaUnifiedFloatingBar（选区单行统一悬浮胶囊工具条：拖动柄 + 按家族合并的标注工具 + 「更多」 + 撤销重做 + 贴图/美化 + 取消/复制/完成；录视频、录 GIF、长截图、识别文字、翻译收进「更多」）。
  * [POS]: QQ/PixPin 风格选区轻量悬浮控制条，替换原先分散的顶/底横条与侧边竖条。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -27,7 +27,7 @@ struct InlineAreaUnifiedFloatingBar<MoveGesture: Gesture>: View {
   }
 
   var body: some View {
-    let groups = toolbarLayout.displayGroups
+    let groups = toolbarLayout.displaySlotGroups
 
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: InlineAreaToolbarMetrics.itemSpacing) {
@@ -36,12 +36,14 @@ struct InlineAreaUnifiedFloatingBar<MoveGesture: Gesture>: View {
 
         InlineAreaDivider()
 
-        ForEach(Array(groups.enumerated()), id: \.offset) { index, tools in
+        ForEach(Array(groups.enumerated()), id: \.offset) { index, slots in
           if index > 0 {
             InlineAreaDivider()
           }
-          InlineAreaToolGroup(tools: tools, selectedTool: session.state.selectedTool) { tool in
-            session.state.activateTool(tool)
+          HStack(spacing: InlineAreaToolbarMetrics.groupSpacing) {
+            ForEach(slots, id: \.self) { slot in
+              slotButton(slot)
+            }
           }
         }
 
@@ -56,7 +58,7 @@ struct InlineAreaUnifiedFloatingBar<MoveGesture: Gesture>: View {
         InlineAreaDivider()
 
         InlineAreaIconButton(
-          icon: "arrow.uturn.backward",
+          icon: "lucide.undo-2",
           tooltip: L10n.Common.withShortcut(L10n.Common.undo, "⌘Z"),
           isEnabled: session.state.canUndo && !session.state.agent.isRunning
         ) {
@@ -64,7 +66,7 @@ struct InlineAreaUnifiedFloatingBar<MoveGesture: Gesture>: View {
         }
 
         InlineAreaIconButton(
-          icon: "arrow.uturn.forward",
+          icon: "lucide.redo-2",
           tooltip: L10n.Common.withShortcut(L10n.Common.redo, "⇧⌘Z"),
           isEnabled: session.state.canRedo && !session.state.agent.isRunning
         ) {
@@ -73,51 +75,9 @@ struct InlineAreaUnifiedFloatingBar<MoveGesture: Gesture>: View {
 
         InlineAreaDivider()
 
-        // Cross-mode capture & beautify handoffs (PixPin-style unified bar).
+        // 常用出口常驻；录屏、长截图、识别文字、翻译在「更多」里（各有全局快捷键）。
         InlineAreaIconButton(
-          icon: "video",
-          tooltip: isChinese ? "直接录制当前选区视频（按住 ⌥ 点击可先打开录前设置）" : "Record Selected Region as Video Immediately (⌥-Click for Setup)",
-          isEnabled: session.canStartRecording
-        ) {
-          session.startRecording(outputMode: .video, autoStart: !NSEvent.modifierFlags.contains(.option))
-        }
-
-        InlineAreaIconButton(
-          icon: "record.circle",
-          tooltip: isChinese ? "直接录制当前选区动图 GIF（按住 ⌥ 点击可先打开录前设置）" : "Record Selected Region as GIF Immediately (⌥-Click for Setup)",
-          isEnabled: session.canStartRecording
-        ) {
-          session.startRecording(outputMode: .gif, autoStart: !NSEvent.modifierFlags.contains(.option))
-        }
-
-        InlineAreaIconButton(
-          icon: "arrow.up.and.down",
-          tooltip: session.state.annotations.isEmpty
-            ? L10n.Actions.scrollingCapture
-            : L10n.AnnotateUI.scrollingCaptureDisabledAfterAnnotating,
-          isEnabled: session.canStartScrollingCapture
-        ) {
-          session.startScrollingCapture()
-        }
-
-        InlineAreaIconButton(
-          icon: "text.viewfinder",
-          tooltip: L10n.Actions.captureTextOCR,
-          isEnabled: !session.isIntelligenceBusy
-        ) {
-          session.recognizeTextAndCopy()
-        }
-
-        InlineAreaIconButton(
-          icon: "translate",
-          tooltip: L10n.Translate.bobWindowTitle,
-          isEnabled: !session.isIntelligenceBusy
-        ) {
-          session.recognizeTextAndTranslate()
-        }
-
-        InlineAreaIconButton(
-          icon: "pin",
+          icon: "lucide.pin",
           tooltip: L10n.Common.withShortcut(L10n.PreferencesQuickAccess.pinToScreenAction, "⌘T"),
           isEnabled: !session.isIntelligenceBusy
         ) {
@@ -125,8 +85,9 @@ struct InlineAreaUnifiedFloatingBar<MoveGesture: Gesture>: View {
         }
 
         InlineAreaIconButton(
-          icon: "paintbrush",
-          tooltip: isChinese ? "在美化编辑器中展开背景与完整功能" : "Open Beautify & Background Studio",
+          // 与标注编辑器「背景」、悬浮卡片「美化」同一枚相框图标：外框是背景，里面是图。
+          icon: "lucide.image-framed",
+          tooltip: isChinese ? "美化：加背景与边框（在编辑器中打开）" : "Beautify: add background & frame (opens editor)",
           isEnabled: !session.isIntelligenceBusy
         ) {
           Task { await session.openInStudioEditor() }
@@ -142,7 +103,7 @@ struct InlineAreaUnifiedFloatingBar<MoveGesture: Gesture>: View {
         }
 
         InlineAreaIconButton(
-          icon: "doc.on.doc",
+          icon: "lucide.copy",
           tooltip: L10n.Common.withShortcut(L10n.AnnotateUI.copyToClipboard, "⌘C")
         ) {
           session.copyCurrentImage(keepOpen: NSEvent.modifierFlags.contains(.option))
@@ -169,6 +130,24 @@ struct InlineAreaUnifiedFloatingBar<MoveGesture: Gesture>: View {
         isCustomizingToolbar = true
         showsOverflowPopover = true
       }
+    }
+  }
+
+  @ViewBuilder
+  private func slotButton(_ slot: InlineAnnotateToolbarSlot) -> some View {
+    switch slot {
+    case .tool(let tool):
+      InlineAreaToolGroup(tools: [tool], selectedTool: session.state.selectedTool) { tool in
+        session.state.activateTool(tool)
+      }
+    case .family(let family):
+      AnnotateToolFamilyButton(
+        state: session.state,
+        family: family,
+        selectedTool: session.state.selectedTool,
+        isEnabled: true
+      )
+      .frame(width: InlineAreaChrome.controlSize, height: InlineAreaChrome.controlSize)
     }
   }
 }
