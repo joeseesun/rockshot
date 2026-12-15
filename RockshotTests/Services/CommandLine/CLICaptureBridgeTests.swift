@@ -19,7 +19,7 @@ final class CLICaptureBridgeTests: XCTestCase {
     )
 
     guard case .jpeg(let quality) = jpeg.format else { return XCTFail("expected jpeg") }
-    XCTAssertEqual(quality, 0.9, accuracy: 0.001)
+    XCTAssertEqual(quality, Double(ImageEncoderSupport.defaultLossyQuality), accuracy: 0.001)
     XCTAssertEqual(jpeg.maxDimension, 1568)
     XCTAssertTrue(jpeg.showCursor)
     XCTAssertFalse(jpeg.includeWindowShadow)

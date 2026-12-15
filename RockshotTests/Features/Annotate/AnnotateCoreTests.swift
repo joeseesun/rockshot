@@ -779,19 +779,19 @@ final class AnnotateCoreTests: XCTestCase {
 
   func testInlineAreaToolbarPreferredWidthFitsPinnedToolsAndOverflowControl() {
     let defaultToolCount = InlineAnnotateToolbarLayout.default.displayGroups.reduce(0) { $0 + $1.count }
-    XCTAssertEqual(defaultToolCount, 1 + AnnotationToolType.primaryTools.count)
+    XCTAssertEqual(defaultToolCount, 1 + InlineAnnotateToolbarLayout.defaultTools.count)
     // Pinned tools plus the move grip, overflow (`...`), undo and redo, each at least one button wide.
     XCTAssertGreaterThan(
       InlineAreaLayout.toolbarPreferredWidth,
       CGFloat(defaultToolCount + 4) * ToolbarConstants.iconButtonSize
     )
-    // Width follows rendered slots (8 tool slots + 9 fixed buttons), not raw tool count:
+    // Width follows rendered slots (tool slots + fixed buttons + pinned actions), not raw tool count:
     // the old 26-button estimate left a long empty capsule.
     let slotCount = InlineAnnotateToolbarLayout.default.displaySlotGroups.reduce(0) { $0 + $1.count }
-    XCTAssertEqual(slotCount, 8)
+    XCTAssertEqual(slotCount, 7)
     XCTAssertLessThan(
       InlineAreaLayout.toolbarPreferredWidth,
-      CGFloat(slotCount + InlineAreaUnifiedFloatingBarLayout.fixedButtonCount + 1) * (ToolbarConstants.iconButtonSize + 14)
+      CGFloat(slotCount + InlineAreaUnifiedFloatingBarLayout.buttonCount(for: .default) + 1) * (ToolbarConstants.iconButtonSize + 14)
     )
 
     let allPinnedLayout = InlineAnnotateToolbarLayout(pinned: AnnotationToolType.drawableTools)

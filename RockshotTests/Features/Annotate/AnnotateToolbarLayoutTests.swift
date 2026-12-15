@@ -150,8 +150,8 @@ final class AnnotateToolbarLayoutTests: XCTestCase {
 
   func testInlineDefaultPinsPrimaryToolsAndOverflowsAdvancedTools() {
     let layout = InlineAnnotateToolbarLayout.default
-    XCTAssertEqual(layout.pinned, AnnotationToolType.primaryTools)
-    XCTAssertEqual(layout.overflow, AnnotationToolType.advancedTools)
+    XCTAssertEqual(layout.pinned, InlineAnnotateToolbarLayout.defaultTools)
+    XCTAssertEqual(layout.overflow, [.spotlight] + AnnotationToolType.advancedTools)
     XCTAssertEqual(layout.displayGroups.count, 3)
     XCTAssertEqual(layout.displayGroups[0], [.selection])
   }
@@ -191,7 +191,7 @@ final class AnnotateToolbarLayoutTests: XCTestCase {
   func testInlineLayoutRoundTripsRawValueAndMovesAcrossDivider() {
     let custom = InlineAnnotateToolbarLayout(pinned: [.rectangle, .arrow, .magnifier])
     XCTAssertEqual(InlineAnnotateToolbarLayout(rawValue: custom.rawValue), custom)
-    XCTAssertEqual(custom.rawValue, "rectangle,arrow,magnifier|actions:pin,beautify")
+    XCTAssertEqual(custom.rawValue, "rectangle,arrow,magnifier|actions:pin,ocr,record_video,beautify")
 
     let initial = InlineAnnotateToolbarLayout.default
     let dividerIndex = initial.pinned.count
@@ -278,20 +278,21 @@ final class AnnotateToolbarLayoutTests: XCTestCase {
     XCTAssertEqual(slots, [
       .tool(.selection),
       .family(.shape), .family(.line),
-      .tool(.text), .tool(.blur), .tool(.spotlight), .tool(.counter), .family(.draw),
+      .tool(.text), .tool(.blur), .tool(.counter), .family(.draw),
     ])
   }
 
   func testInlineLayoutCustomizesActionsAndKeepsOldSavesOnDefaults() {
-    XCTAssertEqual(InlineAnnotateToolbarLayout.default.pinnedActions, [.pin, .beautify])
+    XCTAssertEqual(InlineAnnotateToolbarLayout.default.pinnedActions, [.pin, .recognizeText, .recordVideo, .beautify])
+    XCTAssertTrue(InlineAnnotateToolbarLayout.default.overflow.contains(.spotlight))
     XCTAssertEqual(
       Set(InlineAnnotateToolbarLayout.default.overflowActions),
-      [.recordVideo, .recordGIF, .scrollingCapture, .recognizeText, .translate]
+      [.recordGIF, .scrollingCapture, .translate]
     )
     // A string saved before actions existed keeps its tools and gets the default actions.
     let legacy = InlineAnnotateToolbarLayout(rawValue: "arrow,text")
     XCTAssertEqual(legacy?.pinned, [.arrow, .text])
-    XCTAssertEqual(legacy?.pinnedActions, [.pin, .beautify])
+    XCTAssertEqual(legacy?.pinnedActions, InlineAnnotateAction.defaultPinned)
     // Pinning video and unpinning everything else round-trips, including an empty action list.
     let custom = InlineAnnotateToolbarLayout.default.withPinnedActions([.recordVideo, .translate])
     XCTAssertEqual(InlineAnnotateToolbarLayout(rawValue: custom.rawValue), custom)

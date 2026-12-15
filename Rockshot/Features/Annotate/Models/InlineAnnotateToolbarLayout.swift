@@ -23,10 +23,12 @@ nonisolated struct InlineAnnotateToolbarLayout: Equatable {
     .rectangle, .filledRectangle, .oval, .arrow, .line
   ]
 
-  /// Primary tools on the bar, advanced tools in `...`; Pin and Beautify on the bar,
-  /// recording / scrolling / OCR / translate (each has a global shortcut) in `...`.
+  /// Everyday markup tools on the bar; Spotlight (rare, icon not self-explanatory) and the
+  /// advanced tools in `...`. Actions: see `InlineAnnotateAction.defaultPinned`.
+  static let defaultTools: [AnnotationToolType] = AnnotationToolType.primaryTools.filter { $0 != .spotlight }
+
   static let `default` = InlineAnnotateToolbarLayout(
-    validatedTools: AnnotationToolType.primaryTools,
+    validatedTools: defaultTools,
     actions: InlineAnnotateAction.defaultPinned
   )
 
@@ -41,7 +43,7 @@ nonisolated struct InlineAnnotateToolbarLayout: Equatable {
     let actions = actionRawIDs.map {
       $0.compactMap(InlineAnnotateAction.init(rawValue:)).filter { seenActions.insert($0).inserted }
     } ?? InlineAnnotateAction.defaultPinned
-    self.init(validatedTools: tools.isEmpty ? AnnotationToolType.primaryTools : tools, actions: actions)
+    self.init(validatedTools: tools.isEmpty ? Self.defaultTools : tools, actions: actions)
   }
 
   init(pinned: [AnnotationToolType], pinnedActions: [InlineAnnotateAction] = InlineAnnotateAction.defaultPinned) {

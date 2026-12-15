@@ -22,7 +22,11 @@ nonisolated enum InlineAnnotateAction: String, CaseIterable, Hashable, Identifia
 
   var id: String { rawValue }
 
-  static let defaultPinned: [InlineAnnotateAction] = [.pin, .beautify]
+  /// Pin (keep it on screen), OCR (the habit WeChat/QQ taught), Record Video (frame first,
+  /// then decide to record) and Beautify (Rockshot's differentiator). GIF, scrolling capture
+  /// and translate stay in `...`: each has a global shortcut, and scrolling greys out once
+  /// anything is drawn.
+  static let defaultPinned: [InlineAnnotateAction] = [.pin, .recognizeText, .recordVideo, .beautify]
 
   /// SF Symbol or `lucide.` glyph, matching the menu bar, recording toolbar and Annotate window.
   @MainActor var icon: String {
