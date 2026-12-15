@@ -785,6 +785,14 @@ final class AnnotateCoreTests: XCTestCase {
       InlineAreaLayout.toolbarPreferredWidth,
       CGFloat(defaultToolCount + 4) * ToolbarConstants.iconButtonSize
     )
+    // Width follows rendered slots (8 tool slots + 9 fixed buttons), not raw tool count:
+    // the old 26-button estimate left a long empty capsule.
+    let slotCount = InlineAnnotateToolbarLayout.default.displaySlotGroups.reduce(0) { $0 + $1.count }
+    XCTAssertEqual(slotCount, 8)
+    XCTAssertLessThan(
+      InlineAreaLayout.toolbarPreferredWidth,
+      CGFloat(slotCount + InlineAreaUnifiedFloatingBarLayout.fixedButtonCount + 1) * (ToolbarConstants.iconButtonSize + 14)
+    )
 
     let allPinnedLayout = InlineAnnotateToolbarLayout(pinned: AnnotationToolType.drawableTools)
     let allPinnedToolCount = allPinnedLayout.displayGroups.reduce(0) { $0 + $1.count }

@@ -1779,14 +1779,15 @@ enum InlineAreaLayout {
   /// move grip, pinned tool groups, overflow (`...`), undo/redo, recording (MP4/GIF),
   /// scrolling capture, OCR, translate, pin, beautify studio, cancel, copy, and done.
   static func toolbarPreferredWidth(for layout: InlineAnnotateToolbarLayout = .default) -> CGFloat {
-    let groups = layout.displayGroups
+    // Same slots the bar renders (variants folded into family buttons).
+    let groups = layout.displaySlotGroups
     let button = InlineAreaToolbarMetrics.iconButtonSize
     let toolCount = groups.reduce(0) { $0 + $1.count }
     let groupSpacing = groups.reduce(CGFloat(0)) {
       $0 + CGFloat(max($1.count - 1, 0)) * InlineAreaToolbarMetrics.groupSpacing
     }
-    let dividerCount = max(groups.count - 1, 0) + 4
-    let buttonCount = toolCount + 14
+    let dividerCount = max(groups.count - 1, 0) + InlineAreaUnifiedFloatingBarLayout.fixedDividerCount
+    let buttonCount = toolCount + InlineAreaUnifiedFloatingBarLayout.fixedButtonCount
     let itemCount = buttonCount + dividerCount
     return CGFloat(buttonCount) * button
       + groupSpacing

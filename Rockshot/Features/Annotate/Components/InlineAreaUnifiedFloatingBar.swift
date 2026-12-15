@@ -12,6 +12,15 @@
 import AppKit
 import SwiftUI
 
+/// Non-tool items of the bar below, for `InlineAreaLayout.toolbarPreferredWidth`.
+/// Change together with the body when adding or removing a fixed button.
+enum InlineAreaUnifiedFloatingBarLayout {
+  /// Move grip, More, Undo, Redo, Pin, Beautify, Cancel, Copy, Done.
+  static let fixedButtonCount = 9
+  /// After the grip, before Undo, before Pin, before Cancel.
+  static let fixedDividerCount = 4
+}
+
 struct InlineAreaUnifiedFloatingBar<MoveGesture: Gesture>: View {
   @ObservedObject var session: InlineAreaAnnotateSession
   @Binding var toolbarLayout: InlineAnnotateToolbarLayout
