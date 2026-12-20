@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.9.17</title>
+      <sparkle:version>280</sparkle:version>
+      <sparkle:shortVersionString>2.9.17</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Sun, 20 Dec 2026 15:46:08 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>标注参数完整记忆（三端同步） · Quick Access 顺滑横滑 · 录屏与编辑原子保护（v2.9.17）</h3><ul><li><strong>标注工具参数记忆全面修复（三端同步）</strong>：修复画完矩形等标注自动选中后调整粗细、圆角、线型或颜色不回写默认值的问题；补齐线型、文字加粗/描边/字体/样式、放大镜、水印与 Standby 预热窗口默认刷新；<strong>打码强度与线宽语义隔离</strong>不再串味；修复全新安装下改选 <code>SF Pro</code> 字体后被旧迁移覆盖的问题。Windows <code>v0.6.13</code> 与 Linux <code>v0.6.14</code> 同步将标注默认参数持久化到 <code>config.toml</code> <code>[annotate]</code>。</li><li><strong>合并多项上游稳定性与流畅度修复（Snapzy PR #812 / #863 / #864 / #874 / #930–#936）</strong>：Quick Access 横向滑动不再被面板裁切，优化 120Hz 触控板流畅度与滑入即显操作按钮；录屏选区遮罩减少自定义光标重建，录屏收尾校验 writer 完成状态与可读视频轨、混音失败立即唤醒并限制停滞超时、损坏元数据索引拒绝静默覆盖；视频/GIF 编辑替换原文件全部改走原子暂存与失败回滚，标注会话与临时截图防误删；云删除校验目标桶指纹，macOS 13 首帧等待极早取消不再挂起，CLI 并发输出独占原子重命名，并修复 TOML 边界解析。</li><li><strong>OCR、翻译、剪贴板与选区体验打磨</strong>：优化 OCR 卡片紧凑自适应高度与补充信息留白、翻译卡片布局、剪贴板护栏提示、按键监听与选区即时标注缩放边框体验。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.9.17/Rockshot-v2.9.17.dmg"
+        sparkle:edSignature="pue2+PnM3IvgrP85sFjkFHmJvatCELWpO30y5E8JZ6OQdsECV2sqgV7rAjDKvvzCyZ4lLGQrp5N3DdhN+5nNBA=="
+        length="98255907"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.9.17/Rockshot-279-to-280.delta"
+          sparkle:deltaFrom="279"
+          length="5268442"
+          type="application/octet-stream"
+          sparkle:edSignature="1/LP8FYmy/ckJsZLJExCTyesj+6FDjuNVbkrxq26CmmuG4TJkagVXXavct8hGzzj8NH/fBtvudANvCw5X9C3CA=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.9.16</title>
       <sparkle:version>279</sparkle:version>
       <sparkle:shortVersionString>2.9.16</sparkle:shortVersionString>
