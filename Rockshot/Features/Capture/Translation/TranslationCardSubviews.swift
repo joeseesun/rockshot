@@ -67,6 +67,7 @@ struct TranslationSpeakCapsuleButton: View {
         Text(title)
           .font(.system(size: 10.5, weight: .medium))
           .lineLimit(1)
+          .fixedSize(horizontal: true, vertical: false)
       }
       .foregroundStyle(isActive ? Color.accentColor : (isHovered ? LiquidGlassTokens.inkPrimary : LiquidGlassTokens.inkBody))
       .padding(.horizontal, 8)
@@ -80,6 +81,7 @@ struct TranslationSpeakCapsuleButton: View {
       .contentShape(Capsule(style: .continuous))
     }
     .buttonStyle(.plain)
+    .fixedSize(horizontal: true, vertical: false)
     .onHover { isHovered = $0 }
     .animation(.easeOut(duration: 0.14), value: isHovered)
     .tip(tipText)
@@ -118,6 +120,8 @@ struct TranslationCardTopBar: View {
       Text(L10n.Translate.pinnedBadge)
         .font(.system(size: 10, weight: .semibold))
         .foregroundStyle(Color.accentColor)
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 6)
         .frame(height: 18)
         .background(Capsule(style: .continuous).fill(Color.accentColor.opacity(0.14)))
@@ -125,22 +129,26 @@ struct TranslationCardTopBar: View {
         .allowsHitTesting(false)
 
       Spacer(minLength: 4)
-      if showsImagePaneToggle, let onToggleImagePane {
-        TranslationIconPillButton(
-          systemName: "sidebar.left",
-          isActive: isImagePaneExpanded,
-          tipText: isImagePaneExpanded
-            ? L10n.Translate.toggleImagePaneHideTip
-            : L10n.Translate.toggleImagePaneShowTip,
-          action: onToggleImagePane
-        )
-      } else if model.canSwitchToImageMode, let onImageMode {
-        TranslationIconPillButton(systemName: "photo", tipText: L10n.Translate.imageOverlayModeTip, action: onImageMode)
+      HStack(spacing: 7) {
+        if showsImagePaneToggle, let onToggleImagePane {
+          TranslationIconPillButton(
+            systemName: "sidebar.left",
+            isActive: isImagePaneExpanded,
+            tipText: isImagePaneExpanded
+              ? L10n.Translate.toggleImagePaneHideTip
+              : L10n.Translate.toggleImagePaneShowTip,
+            action: onToggleImagePane
+          )
+        } else if model.canSwitchToImageMode, let onImageMode {
+          TranslationIconPillButton(systemName: "photo", tipText: L10n.Translate.imageOverlayModeTip, action: onImageMode)
+        }
+        TranslationIconPillButton(systemName: "viewfinder", tipText: L10n.Translate.resnipTip, action: onResnip)
+        servicesMenu
+        TranslationIconPillButton(systemName: "gearshape", tipText: L10n.Translate.settingsTip, action: onOpenSettings)
+        TranslationIconPillButton(systemName: "xmark", iconSize: 10.5, tipText: L10n.Translate.closeTip, action: onClose)
       }
-      TranslationIconPillButton(systemName: "viewfinder", tipText: L10n.Translate.resnipTip, action: onResnip)
-      servicesMenu
-      TranslationIconPillButton(systemName: "gearshape", tipText: L10n.Translate.settingsTip, action: onOpenSettings)
-      TranslationIconPillButton(systemName: "xmark", iconSize: 10.5, tipText: L10n.Translate.closeTip, action: onClose)
+      .fixedSize(horizontal: true, vertical: false)
+      .layoutPriority(1)
     }
     .onAppear {
       if !cliDetector.hasScanned {
@@ -218,6 +226,8 @@ struct TranslationCardTopBar: View {
         Text(servicesLabelText)
           .font(.system(size: 11, weight: .medium))
           .lineLimit(1)
+          .truncationMode(.tail)
+          .frame(maxWidth: 112, alignment: .leading)
         Image(systemName: "chevron.down")
           .font(.system(size: 8, weight: .bold))
       }

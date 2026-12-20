@@ -81,6 +81,7 @@ struct TranslationCardView: View {
         footerBar
           .padding(.horizontal, Self.margin)
           .frame(height: 52)
+          .layoutPriority(1)
       } else {
         footerBar
           .padding(.horizontal, Self.margin)
@@ -200,9 +201,12 @@ struct TranslationCardView: View {
               .rotationEffect(.degrees(showsOriginal ? 90 : 0))
             Text(L10n.Translate.originalText)
               .font(.system(size: 11.5, weight: .semibold))
+              .lineLimit(1)
             Text(L10n.Translate.characterCountBadge(model.sourceText.count))
               .font(.system(size: 10, weight: .medium).monospacedDigit())
               .foregroundStyle(LiquidGlassTokens.inkMuted)
+              .lineLimit(1)
+              .fixedSize(horizontal: true, vertical: false)
               .padding(.horizontal, 6)
               .frame(height: 17)
               .background(Capsule(style: .continuous).fill(LiquidGlassTokens.veilFill.opacity(0.06)))
@@ -293,6 +297,7 @@ struct TranslationCardView: View {
         Text(title)
           .font(.system(size: 10.5, weight: .medium))
           .lineLimit(1)
+          .fixedSize(horizontal: true, vertical: false)
       }
       .foregroundStyle(isActive ? Color.accentColor : LiquidGlassTokens.inkBody)
       .padding(.horizontal, 8)
@@ -308,6 +313,7 @@ struct TranslationCardView: View {
       .contentShape(Capsule(style: .continuous))
     }
     .buttonStyle(.plain)
+    .fixedSize(horizontal: true, vertical: false)
     .tip(tipText)
   }
 
@@ -376,12 +382,14 @@ struct TranslationCardView: View {
       Label {
         Text(model.isPinned ? L10n.Translate.footerPinnedHint : L10n.Translate.footerEphemeralHint)
           .lineLimit(1)
+          .truncationMode(.tail)
       } icon: {
         Image(systemName: model.isPinned ? "pin.fill" : "hand.tap")
           .font(.system(size: 9.5, weight: .semibold))
       }
       .font(.system(size: 10.5))
       .foregroundStyle(LiquidGlassTokens.inkMuted)
+      .frame(minWidth: 0, alignment: .leading)
 
       Spacer(minLength: 4)
 
@@ -392,6 +400,7 @@ struct TranslationCardView: View {
           emphasis: .primary,
           action: onCopyAndClose
         )
+        .layoutPriority(1)
         .tip(L10n.Translate.copyTranslation + " (⌘↩)")
       }
     }

@@ -841,6 +841,27 @@ final class InlineAreaAnnotateSessionTests: XCTestCase {
     XCTAssertEqual(state.editingTextAnnotationId, existingText.id)
   }
 
+  @MainActor
+  func testDrawingCanvasInlineTripleClickAfterWindowSelectStillConfirms() throws {
+    let state = AnnotateState()
+    state.sourceImage = NSImage(size: CGSize(width: 400, height: 300))
+    state.selectedTool = .arrow
+    var confirmCount = 0
+    state.onSelectionCanvasDoubleClick = { confirmCount += 1 }
+
+    let canvas = DrawingCanvasNSView(state: state, acceptsFirstMouse: true)
+    canvas.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+    canvas.displayScale = 1
+    canvas.canvasBounds = CGRect(x: 0, y: 0, width: 400, height: 300)
+
+    let point = CGPoint(x: 180, y: 150)
+    canvas.mouseDown(with: try makeMouseEvent(type: .leftMouseDown, location: point, clickCount: 3, timestamp: 60.2))
+    canvas.mouseUp(with: try makeMouseEvent(type: .leftMouseUp, location: point, clickCount: 3, timestamp: 60.24))
+
+    XCTAssertEqual(confirmCount, 1)
+    XCTAssertTrue(state.annotations.isEmpty)
+  }
+
   private func makeMouseEvent(
     type: NSEvent.EventType,
     location: CGPoint,

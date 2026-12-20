@@ -9,6 +9,7 @@
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 
+import ApplicationServices
 import SwiftUI
 
 struct ToolbarOptionsMenu: View {
@@ -230,6 +231,9 @@ private struct ToolbarOptionsPopoverContent: View {
             set: { newValue in
               state.showKeystrokes = newValue
               UserDefaults.standard.set(newValue, forKey: PreferencesKeys.recordingShowKeystrokes)
+              if newValue, !CGPreflightListenEventAccess(), !AXIsProcessTrusted() {
+                CGRequestListenEventAccess()
+              }
             }
           )
         )

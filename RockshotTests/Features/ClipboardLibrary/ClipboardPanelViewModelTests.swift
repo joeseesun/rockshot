@@ -954,4 +954,34 @@ final class ClipboardPanelViewModelTests: XCTestCase {
     XCTAssertEqual(Int(sampled.green), 90, accuracy: 2)
     XCTAssertEqual(Int(sampled.blue), 40, accuracy: 2)
   }
+
+  func testPasteFromSystemClipboardIngestsPromotesAndRejectsConcealed() throws {
+    let pb = NSPasteboard(name: NSPasteboard.Name("RockshotTests.PanelPaste.\(UUID().uuidString)"))
+    defer { pb.releaseGlobally() }
+
+    pb.clearContents()
+    pb.setString("Pasted manually into Rockshot", forType: .string)
+
+    // Even while filtered on another category, manual paste switches to .all and focuses the new item
+    viewModel.category = .favorites
+    XCTAssertTrue(viewModel.pasteFromSystemClipboard(pasteboard: pb))
+    XCTAssertEqual(viewModel.category, .all)
+    XCTAssertEqual(store.records.count, 1)
+    let firstID = try XCTUnwrap(store.records.first?.id)
+    XCTAssertEqual(viewModel.focusedID, firstID)
+
+    // Pasting the same content again promotes without duplicating
+    XCTAssertTrue(viewModel.pasteFromSystemClipboard(pasteboard: pb))
+    XCTAssertEqual(store.records.count, 1)
+    XCTAssertEqual(viewModel.focusedID, firstID)
+
+    // Concealed password items are rejected
+    let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+    pb.clearContents()
+    pb.declareTypes([.string, concealedType], owner: nil)
+    pb.setString("hidden-password", forType: .string)
+    pb.setData(Data(), forType: concealedType)
+    XCTAssertFalse(viewModel.pasteFromSystemClipboard(pasteboard: pb))
+    XCTAssertEqual(store.records.count, 1)
+  }
 }

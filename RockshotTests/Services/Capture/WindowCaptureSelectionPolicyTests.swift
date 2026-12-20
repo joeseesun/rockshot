@@ -25,6 +25,19 @@ final class WindowCaptureSelectionPolicyTests: XCTestCase {
     )
   }
 
+  func testLayerZeroSystemOwnedWindowIsExcluded() {
+    XCTAssertNil(
+      WindowCaptureSelectionPolicy.targetKind(
+        windowLayer: 0,
+        frame: CGRect(x: 1440, y: 0, width: 2560, height: 1440),
+        visibleFrame: CGRect(x: 1440, y: 0, width: 2560, height: 1415),
+        alpha: 1,
+        isOwnApplication: false,
+        isSystemOwned: true
+      )
+    )
+  }
+
   func testTopAnchoredThirdPartyNonZeroLayerIsMenuBarPopover() {
     XCTAssertEqual(
       WindowCaptureSelectionPolicy.targetKind(
@@ -66,6 +79,10 @@ final class WindowCaptureSelectionPolicyTests: XCTestCase {
     XCTAssertTrue(WindowCaptureSelectionPolicy.isSystemOwned(bundleIdentifier: "com.apple.dock", ownerName: "Dock"))
     XCTAssertTrue(WindowCaptureSelectionPolicy.isSystemOwned(bundleIdentifier: "com.apple.controlcenter", ownerName: "Control Center"))
     XCTAssertTrue(WindowCaptureSelectionPolicy.isSystemOwned(bundleIdentifier: "com.apple.notificationcenterui", ownerName: "Notification Center"))
+    XCTAssertTrue(WindowCaptureSelectionPolicy.isSystemOwned(bundleIdentifier: "com.apple.WindowManager", ownerName: "WindowManager"))
+    XCTAssertTrue(WindowCaptureSelectionPolicy.isSystemOwned(bundleIdentifier: "com.apple.wallpaper.agent", ownerName: "Wallpaper"))
+    XCTAssertTrue(WindowCaptureSelectionPolicy.isSystemOwned(bundleIdentifier: nil, ownerName: "Window Server"))
+    XCTAssertFalse(WindowCaptureSelectionPolicy.isSystemOwned(bundleIdentifier: "com.apple.finder", ownerName: "Finder"))
     XCTAssertFalse(WindowCaptureSelectionPolicy.isSystemOwned(bundleIdentifier: "com.example.codexbar", ownerName: "CodexBar"))
   }
 

@@ -817,6 +817,58 @@ final class ClipboardPanelViewModel: ObservableObject {
     if ClipPasteService.copyTransformed(item, transform: transform) { markCopied(item) }
   }
 
+  /// 将当前系统剪贴板内容显式粘贴入库（⌘V / ⌘⇧V）。
+  /// 绕过暂停采集、启动前旧内容与应用过滤，但仍拒绝密码管理器 ConcealedType 与远程剪贴板。
+  @discardableResult
+  func pasteFromSystemClipboard(pasteboard: NSPasteboard = .general) -> Bool {
+    let types = Set(pasteboard.types ?? [])
+    let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+    guard !types.isEmpty,
+          !types.contains(concealedType),
+          types.isDisjoint(with: AutomationClipboardWatcher.remoteClipboardTypes)
+    else { return false }
+
+    guard let snapshot = ClipboardSnapshotReader.read(from: pasteboard, sourceApp: nil) else {
+      return false
+    }
+    let trimmedText = snapshot.plainText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    guard !snapshot.fileURLs.isEmpty || snapshot.hasImageData || !trimmedText.isEmpty else {
+      return false
+    }
+
+    let existingIDs = Set(store.records.map(\.id))
+    guard let record = store.ingest(snapshot) else { return false }
+    let wasPromoted = existingIDs.contains(record.id)
+
+    monitor.syncChangeCount(from: pasteboard)
+    rebuildFeed(
+      clips: store.records,
+      captureRecords: captures.records,
+      texts: store.captureTexts,
+      favoriteCaptureIDs: store.favoriteCaptureIDs,
+      captureTags: store.captureTags
+    )
+    if flatIndexByID[record.id] == nil {
+      if category != .all { category = .all }
+      if hasActiveFilter { clearFilters() }
+      applyFilter(resetFocus: false)
+    }
+    focusedID = record.id
+    scrollRequests.send(record.id)
+
+    if !DatabaseManager.isRunningUnderXCTest {
+      AppToastManager.shared.show(
+        message: wasPromoted
+          ? L10n.ClipboardLibrary.pastedPromotedToast
+          : L10n.ClipboardLibrary.pastedIntoLibraryToast,
+        style: .info,
+        duration: 1.6,
+        variant: .compact
+      )
+    }
+    return true
+  }
+
   func toggleFavorite(_ item: ClipFeedItem? = nil) {
     if item == nil, !selectedIDs.isEmpty { toggleFavoriteSelection(); return }
     guard let target = item ?? focusedItem else { return }

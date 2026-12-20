@@ -175,6 +175,7 @@ struct TranslationComparisonView: View {
               Text(copiedImageFeedback ? L10n.Translate.copied : L10n.Translate.imageCopy)
                 .font(.system(size: 11, weight: .medium))
                 .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
             }
             .foregroundStyle(copiedImageFeedback ? Color.green : LiquidGlassTokens.inkPrimary)
             .padding(.horizontal, 8)
@@ -189,6 +190,8 @@ struct TranslationComparisonView: View {
             )
           }
           .buttonStyle(.plain)
+          .fixedSize(horizontal: true, vertical: false)
+          .layoutPriority(1)
           .tip(L10n.Translate.imageCopy)
           .task(id: copiedImageFeedback) {
             guard copiedImageFeedback else { return }

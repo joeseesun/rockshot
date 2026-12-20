@@ -9,7 +9,9 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
+import AppKit
 import CoreGraphics
+import SwiftUI
 import XCTest
 @testable import Rockshot
 
@@ -462,5 +464,64 @@ final class OCRResultCardTests: XCTestCase {
     )
     XCTAssertEqual(huge.height, floor(area.height * 0.86), accuracy: 0.5)
     XCTAssertTrue(area.contains(huge))
+  }
+
+  func testCompactMinimumWidthFitsOCRResultCardFooterAndTableActions() {
+    XCTAssertGreaterThanOrEqual(OCRResultCardManager.compactMinimumSize.width, 400)
+
+    let table = OCRTable(rows: [["Col A", "Col B"], ["1", "2"], ["3", "4"]], hasHeader: true, numericColumns: [0, 1])
+    let model = OCRResultCardModel(
+      phase: .ready,
+      originalText: "Col A\tCol B\n1\t2\n3\t4",
+      structuredContent: .table(table)
+    )
+    model.updateSelection(NSRange(location: 0, length: 5))
+
+    let view = OCRResultCardView(
+      model: model,
+      showsImagePane: .constant(false),
+      onToggleImagePane: {},
+      onClose: {},
+      onTogglePin: {},
+      onResnip: {},
+      onCopyPrimary: {},
+      onTranslate: {},
+      onOpenSettings: {}
+    )
+    let controller = NSHostingController(rootView: view)
+    let constrained = controller.sizeThatFits(in: OCRResultCardManager.compactMinimumSize)
+
+    XCTAssertLessThanOrEqual(
+      constrained.width,
+      OCRResultCardManager.compactMinimumSize.width + 1,
+      "OCRResultCardView should fit within compactMinimumSize without clipping footer or structured action buttons"
+    )
+    XCTAssertLessThanOrEqual(
+      constrained.height,
+      OCRResultCardManager.compactMinimumSize.height + 1,
+      "OCRResultCardView should fit vertically within compactMinimumSize without clipping footerBar"
+    )
+
+    let shortModel = OCRResultCardModel(phase: .ready, originalText: "| Link", autoCopiedOnArrival: true)
+    let shortHeight = OCRResultCardManager.preferredCompactHeight(for: 40, text: "| Link", maxHeight: 800)
+    let shortView = OCRResultCardView(
+      model: shortModel,
+      showsImagePane: .constant(false),
+      onToggleImagePane: {},
+      onClose: {},
+      onTogglePin: {},
+      onResnip: {},
+      onCopyPrimary: {},
+      onTranslate: {},
+      onOpenSettings: {}
+    )
+    let shortSize = NSHostingController(rootView: shortView).sizeThatFits(
+      in: CGSize(width: TranslationCardManager.cardWidth, height: shortHeight)
+    )
+    XCTAssertLessThanOrEqual(
+      shortSize.height,
+      shortHeight + 1,
+      "Short OCR result should never overflow preferredCompactHeight and clip footer buttons"
+    )
   }
 }

@@ -26,10 +26,16 @@ struct ClipboardPanelView: View {
   @Environment(\.colorScheme) private var colorScheme
   @ObservedObject private var monitor = ClipboardMonitor.shared
   @ObservedObject private var stack = PasteQueueManager.shared
+  @AppStorage(PreferencesKeys.clipboardLibraryCaptureMode)
+  private var captureModeRaw = ClipboardCaptureMode.all.rawValue
   @AppStorage(PreferencesKeys.clipboardLibraryRetentionDays)
   private var retentionDays = ClipboardLibraryPreferences.defaultRetentionDays
   @AppStorage(PreferencesKeys.clipboardLibraryShowListInspector)
   private var showListInspector = true
+
+  private var captureMode: ClipboardCaptureMode {
+    ClipboardCaptureMode(rawValue: captureModeRaw) ?? .all
+  }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -276,7 +282,9 @@ struct ClipboardPanelView: View {
 
       ClipPanelGearMenuView(
         isPaused: viewModel.isPaused,
+        captureMode: captureMode,
         retentionDays: retentionDays,
+        onSelectCaptureMode: { ClipboardLibraryPreferences.setCaptureMode($0) },
         onSelectRetentionTier: { selectRetentionTier($0) },
         onToggleOrPause30m: {
           if viewModel.isPaused { viewModel.togglePause() } else { viewModel.pauseFor30Minutes() }

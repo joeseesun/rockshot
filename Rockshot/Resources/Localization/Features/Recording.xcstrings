@@ -5020,13 +5020,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "突出显示点击次数"
+            "value": "高亮鼠标点击"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "突出顯示按一下次數"
+            "value": "高亮滑鼠點擊"
           }
         }
       }

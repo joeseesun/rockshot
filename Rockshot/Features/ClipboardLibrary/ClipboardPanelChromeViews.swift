@@ -375,7 +375,9 @@ struct ClipPanelSourceMenuView: View, Equatable {
 
 struct ClipPanelGearMenuView: View, Equatable {
   let isPaused: Bool
+  let captureMode: ClipboardCaptureMode
   let retentionDays: Int
+  let onSelectCaptureMode: (ClipboardCaptureMode) -> Void
   let onSelectRetentionTier: (ClipboardRetentionTier) -> Void
   let onToggleOrPause30m: () -> Void
   let onIgnoreNext: () -> Void
@@ -384,59 +386,51 @@ struct ClipPanelGearMenuView: View, Equatable {
   let onClearHistory: () -> Void
 
   static func == (lhs: ClipPanelGearMenuView, rhs: ClipPanelGearMenuView) -> Bool {
-    lhs.isPaused == rhs.isPaused && lhs.retentionDays == rhs.retentionDays
+    lhs.isPaused == rhs.isPaused
+      && lhs.captureMode == rhs.captureMode
+      && lhs.retentionDays == rhs.retentionDays
+  }
+
+  private var captureModeSelection: Binding<ClipboardCaptureMode> {
+    Binding(
+      get: { captureMode },
+      set: { onSelectCaptureMode($0) }
+    )
+  }
+
+  private var retentionDaysSelection: Binding<Int> {
+    Binding(
+      get: { retentionDays },
+      set: { value in
+        if let tier = ClipboardRetentionTier(rawValue: value) {
+          onSelectRetentionTier(tier)
+        }
+      }
+    )
   }
 
   var body: some View {
     Menu {
       Menu(L10n.ClipboardLibrary.guardModeTitle) {
-        let currentMode = ClipboardLibraryPreferences.captureMode()
-        Button {
-          ClipboardLibraryPreferences.setCaptureMode(.all)
-        } label: {
-          if currentMode == .all {
-            Label(L10n.ClipboardLibrary.guardModeAll, systemImage: "checkmark")
-          } else {
-            Text(L10n.ClipboardLibrary.guardModeAll)
-          }
+        Picker(L10n.ClipboardLibrary.guardModeTitle, selection: captureModeSelection) {
+          Text(L10n.ClipboardLibrary.guardModeAll).tag(ClipboardCaptureMode.all)
+          Text(L10n.ClipboardLibrary.guardModeLight).tag(ClipboardCaptureMode.light)
+          Text(L10n.ClipboardLibrary.guardModeCollectOnly).tag(ClipboardCaptureMode.collectOnly)
         }
-        Button {
-          ClipboardLibraryPreferences.setCaptureMode(.light)
-        } label: {
-          if currentMode == .light {
-            Label(L10n.ClipboardLibrary.guardModeLight, systemImage: "checkmark")
-          } else {
-            Text(L10n.ClipboardLibrary.guardModeLight)
-          }
-        }
-        Button {
-          ClipboardLibraryPreferences.setCaptureMode(.collectOnly)
-        } label: {
-          if currentMode == .collectOnly {
-            Label(L10n.ClipboardLibrary.guardModeCollectOnly, systemImage: "checkmark")
-          } else {
-            Text(L10n.ClipboardLibrary.guardModeCollectOnly)
-          }
-        }
+        .pickerStyle(.inline)
+        .labelsHidden()
       }
       Menu(L10n.ClipboardLibrary.retentionMenuTitle) {
-        ForEach(ClipboardRetentionTier.allCases) { tier in
-          Button {
-            onSelectRetentionTier(tier)
-          } label: {
-            if retentionDays == tier.rawValue {
-              Label(L10n.ClipboardLibrary.retentionMenuLabel(for: tier), systemImage: "checkmark")
-            } else {
-              Text(L10n.ClipboardLibrary.retentionMenuLabel(for: tier))
-            }
+        Picker(L10n.ClipboardLibrary.retentionMenuTitle, selection: retentionDaysSelection) {
+          ForEach(ClipboardRetentionTier.allCases) { tier in
+            Text(L10n.ClipboardLibrary.retentionMenuLabel(for: tier)).tag(tier.rawValue)
+          }
+          if ClipboardLibraryPreferences.retentionTier(for: retentionDays) == nil, retentionDays > 0 {
+            Text(L10n.ClipboardLibrary.prefsDays(retentionDays)).tag(retentionDays)
           }
         }
-        if ClipboardLibraryPreferences.retentionTier(for: retentionDays) == nil, retentionDays > 0 {
-          Divider()
-          Button {} label: {
-            Label(L10n.ClipboardLibrary.prefsDays(retentionDays), systemImage: "checkmark")
-          }
-        }
+        .pickerStyle(.inline)
+        .labelsHidden()
       }
       Button(isPaused ? L10n.ClipboardLibrary.resume : L10n.ClipboardLibrary.guardPause30m, action: onToggleOrPause30m)
       Button(L10n.ClipboardLibrary.guardIgnoreNext, action: onIgnoreNext)

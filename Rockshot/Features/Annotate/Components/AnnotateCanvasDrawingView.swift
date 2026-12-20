@@ -1599,7 +1599,7 @@ final class DrawingCanvasNSView: NSView {
     if let editingTextId {
       let displayPoint = convert(event.locationInWindow, from: nil)
       let imagePoint = interactionPoint(from: displayPoint)
-      if event.clickCount == 2,
+      if event.clickCount >= 2,
          let onDoubleClick = state.onSelectionCanvasDoubleClick,
          let recent = inlineFirstClickRecord,
          recent.wasTextCreation,
@@ -1773,7 +1773,7 @@ final class DrawingCanvasNSView: NSView {
     // handle, so a new stroke can start exactly at an endpoint.
     if !Self.drawingToolOptionDraws(tool: state.selectedTool, optionHeld: event.modifierFlags.contains(.option)),
        let selectedId = state.selectedAnnotationId,
-       !(event.clickCount == 2 && transientFirstClickIDs.contains(selectedId)),
+       !(event.clickCount >= 2 && transientFirstClickIDs.contains(selectedId)),
        let annotation = state.annotations.first(where: { $0.id == selectedId }),
        annotation.supportsResize,
        canResizeAnnotation(annotation) {
@@ -1802,7 +1802,7 @@ final class DrawingCanvasNSView: NSView {
     // (consistent across Selection and active drawing tools, while preserving
     // double-click on existing text/translation boxes and resize/rotation handles)
     // rolls back any transient single-click item created by click #1, then copies & exits.
-    if event.clickCount == 2,
+    if event.clickCount >= 2,
        !startedOutside,
        Self.supportsInlineDoubleClickConfirm(tool: state.selectedTool),
        let onDoubleClick = state.onSelectionCanvasDoubleClick {

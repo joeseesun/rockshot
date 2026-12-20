@@ -257,7 +257,7 @@ final class InlineAreaSelectionResizeNSView: NSView {
       return
     }
 
-    if zone == .interiorMove, event.clickCount == 2 {
+    if zone == .interiorMove, event.clickCount >= 2 {
       onDoubleClickFinish?()
       return
     }
@@ -324,7 +324,9 @@ final class InlineAreaSelectionResizeNSView: NSView {
     case .interiorMove:
       let candidate = dragStartDesktopRect.offsetBy(dx: translation.width, dy: translation.height)
       let finalRect = clampMoveRect?(candidate) ?? candidate
-      onMoveCommit?(finalRect)
+      if finalRect != dragStartDesktopRect {
+        onMoveCommit?(finalRect)
+      }
     }
 
     updateCursor(forWindowPoint: event.locationInWindow, fallbackEvent: event)

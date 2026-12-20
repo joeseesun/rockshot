@@ -38,6 +38,7 @@ struct OCRResultCardView: View {
       topBar
         .padding(.horizontal, Self.margin)
         .frame(height: 48)
+        .layoutPriority(1)
       Divider()
       if showsImagePane {
         GeometryReader { proxy in
@@ -52,12 +53,14 @@ struct OCRResultCardView: View {
         }
       } else {
         transcriptPane
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+          .clipped()
       }
       Divider()
       footerBar
         .padding(.horizontal, Self.margin)
         .frame(height: 54)
+        .layoutPriority(1)
     }
     .onDisappear {
       copiedPrimaryResetTask?.cancel()
@@ -155,39 +158,43 @@ struct OCRResultCardView: View {
         .lineLimit(1)
       statusBadge
       Spacer(minLength: 4)
-      TranslationIconPillButton(
-        systemName: "sidebar.left",
-        isActive: showsImagePane,
-        tipText: showsImagePane
-          ? L10n.Translate.toggleImagePaneHideTip
-          : L10n.Translate.toggleImagePaneShowTip,
-        action: onToggleImagePane
-      )
-      TranslationIconPillButton(
-        systemName: "pin",
-        activeSystemName: "pin.fill",
-        isActive: model.isPinned,
-        tipText: model.isPinned ? L10n.Translate.unpinWindowTip : L10n.Translate.pinWindowTip,
-        action: onTogglePin
-      )
+      HStack(spacing: 7) {
+        TranslationIconPillButton(
+          systemName: "sidebar.left",
+          isActive: showsImagePane,
+          tipText: showsImagePane
+            ? L10n.Translate.toggleImagePaneHideTip
+            : L10n.Translate.toggleImagePaneShowTip,
+          action: onToggleImagePane
+        )
+        TranslationIconPillButton(
+          systemName: "pin",
+          activeSystemName: "pin.fill",
+          isActive: model.isPinned,
+          tipText: model.isPinned ? L10n.Translate.unpinWindowTip : L10n.Translate.pinWindowTip,
+          action: onTogglePin
+        )
 
-      TranslationIconPillButton(
-        systemName: "viewfinder",
-        tipText: L10n.OCRResult.resnipTip,
-        action: onResnip
-      )
-      .disabled(model.phase == .recognizing)
-      TranslationIconPillButton(
-        systemName: "gearshape",
-        tipText: L10n.OCRResult.settingsTip,
-        action: onOpenSettings
-      )
-      TranslationIconPillButton(
-        systemName: "xmark",
-        iconSize: 10.5,
-        tipText: L10n.Translate.closeTip,
-        action: onClose
-      )
+        TranslationIconPillButton(
+          systemName: "viewfinder",
+          tipText: L10n.OCRResult.resnipTip,
+          action: onResnip
+        )
+        .disabled(model.phase == .recognizing)
+        TranslationIconPillButton(
+          systemName: "gearshape",
+          tipText: L10n.OCRResult.settingsTip,
+          action: onOpenSettings
+        )
+        TranslationIconPillButton(
+          systemName: "xmark",
+          iconSize: 10.5,
+          tipText: L10n.Translate.closeTip,
+          action: onClose
+        )
+      }
+      .fixedSize(horizontal: true, vertical: false)
+      .layoutPriority(1)
     }
   }
 
@@ -206,6 +213,8 @@ struct OCRResultCardView: View {
     Text(text)
       .font(.system(size: 10, weight: .semibold))
       .foregroundStyle(tint)
+      .lineLimit(1)
+      .fixedSize(horizontal: true, vertical: false)
       .padding(.horizontal, 6)
       .frame(height: 18)
       .background(Capsule(style: .continuous).fill(tint.opacity(0.14)))
@@ -286,7 +295,7 @@ struct OCRResultCardView: View {
           if model.imageOnlyRange != nil { model.updateSelection(nil) }
         }
       )
-      .frame(minHeight: 96, maxHeight: .infinity)
+      .frame(minHeight: 64, maxHeight: .infinity)
       .background(Self.wellShape.fill(Color(nsColor: .textBackgroundColor)))
       .overlay(Self.wellShape.strokeBorder(LiquidGlassTokens.veilFill.opacity(0.09), lineWidth: 0.5))
       .clipShape(Self.wellShape)
@@ -300,7 +309,7 @@ struct OCRResultCardView: View {
             if !model.entities.isEmpty { entitiesSection }
           }
         }
-        .frame(maxHeight: supplementalHeight)
+        .frame(minHeight: 0, maxHeight: supplementalHeight)
       }
       editingUtilityRow
     }
@@ -312,9 +321,9 @@ struct OCRResultCardView: View {
   }
 
   private var supplementalHeight: CGFloat {
-    let structured: CGFloat = model.structuredContent == nil ? 0 : 72
+    let structured: CGFloat = model.structuredContent == nil ? 0 : 92
     let entities = CGFloat(min(4, model.entities.count)) * 30
-    return min(140, structured + entities + 16)
+    return min(156, structured + entities + 16)
   }
 
   private var editingUtilityRow: some View {
@@ -377,7 +386,7 @@ struct OCRResultCardView: View {
         Spacer(minLength: 0)
       }
 
-      HStack(spacing: 6) {
+      PreferencesFlowLayout(horizontalSpacing: 6, verticalSpacing: 6, alignment: .leading) {
         ForEach(content.actions, id: \.self) { action in
           let isCopied = copiedStructuredAction == action
           OCRUtilityCapsuleButton(
@@ -393,7 +402,6 @@ struct OCRResultCardView: View {
             }
           }
         }
-        Spacer(minLength: 0)
       }
     }
     .padding(.horizontal, 10)
@@ -451,27 +459,31 @@ struct OCRResultCardView: View {
 
     return HStack(spacing: 8) {
       footerHint
+        .frame(minWidth: 0, alignment: .leading)
 
       Spacer(minLength: 4)
 
       if hasCopyableText {
-        LiquidGlassActionButton(
-          title: model.isSelectionActive ? L10n.OCRResult.translateSelectionAction : L10n.OCRResult.translateAction,
-          icon: "character.book.closed",
-          trailingKey: "⌘T",
-          emphasis: .secondary,
-          action: onTranslate
-        )
-        .tip(L10n.OCRResult.translateTip)
+        HStack(spacing: 8) {
+          LiquidGlassActionButton(
+            title: model.isSelectionActive ? L10n.OCRResult.translateSelectionAction : L10n.OCRResult.translateAction,
+            icon: "character.book.closed",
+            trailingKey: "⌘T",
+            emphasis: .secondary,
+            action: onTranslate
+          )
+          .tip(L10n.OCRResult.translateTip)
 
-        LiquidGlassActionButton(
-          title: primaryCopyButtonTitle,
-          icon: copiedPrimaryFeedback ? "checkmark" : "doc.on.doc",
-          trailingKey: copiedPrimaryFeedback ? nil : "⌘↩",
-          emphasis: .primary,
-          action: onCopyPrimary
-        )
-        .tip(model.isSelectionActive ? L10n.OCRResult.copySelectionTip : L10n.OCRResult.copyTip)
+          LiquidGlassActionButton(
+            title: primaryCopyButtonTitle,
+            icon: copiedPrimaryFeedback ? "checkmark" : "doc.on.doc",
+            trailingKey: copiedPrimaryFeedback ? nil : "⌘↩",
+            emphasis: .primary,
+            action: onCopyPrimary
+          )
+          .tip(model.isSelectionActive ? L10n.OCRResult.copySelectionTip : L10n.OCRResult.copyTip)
+        }
+        .layoutPriority(1)
       }
     }
   }
@@ -514,6 +526,7 @@ struct OCRResultCardView: View {
     return Label {
       Text(text)
         .lineLimit(1)
+        .truncationMode(.tail)
     } icon: {
       Image(systemName: icon)
         .font(.system(size: 9.5, weight: .semibold))
@@ -562,6 +575,7 @@ private struct OCRUtilityCapsuleButton: View {
         Text(title)
           .font(.system(size: 10.5, weight: .medium))
           .lineLimit(1)
+          .fixedSize(horizontal: true, vertical: false)
       }
       .foregroundStyle(isActive ? Color.accentColor : (isHovered ? LiquidGlassTokens.inkPrimary : LiquidGlassTokens.inkBody))
       .padding(.horizontal, 8)
@@ -586,6 +600,7 @@ private struct OCRUtilityCapsuleButton: View {
       .contentShape(Capsule(style: .continuous))
     }
     .buttonStyle(.plain)
+    .fixedSize(horizontal: true, vertical: false)
     .onHover { isHovered = $0 }
     .animation(.easeOut(duration: 0.14), value: isHovered)
     .tip(tipText)
@@ -655,6 +670,8 @@ private struct OCRResultEntityRow: View {
           HStack(spacing: 3) {
             Text(openLabel)
               .font(.system(size: 10.5, weight: .medium))
+              .lineLimit(1)
+              .fixedSize(horizontal: true, vertical: false)
             Image(systemName: "arrow.up.right")
               .font(.system(size: 8.5, weight: .bold))
           }
@@ -668,6 +685,8 @@ private struct OCRResultEntityRow: View {
           .contentShape(Capsule(style: .continuous))
         }
         .buttonStyle(.plain)
+        .fixedSize(horizontal: true, vertical: false)
+        .layoutPriority(1)
         .onHover { isHoveringOpen = $0 }
         .tip(L10n.OCR.openLinkAccessibility(entity.rawValue))
       }

@@ -21,10 +21,11 @@ nonisolated enum WindowCaptureSelectionPolicy {
     isOwnApplication: Bool,
     isSystemOwned: Bool
   ) -> WindowCaptureTargetKind? {
-    // Keep the established layer-0 behaviour unchanged. The query service
-    // applies the existing size, display, and alpha guards before this call.
+    // Keep normal layer-0 app windows selectable, but exclude system shell/compositor
+    // windows (e.g. Dock, WindowManager, Wallpaper) that can span an entire secondary
+    // display on macOS and mask every real window and AX element underneath.
     if windowLayer == 0 {
-      return .normal
+      return isSystemOwned ? nil : .normal
     }
 
     guard
@@ -49,8 +50,19 @@ nonisolated enum WindowCaptureSelectionPolicy {
       "com.apple.dock",
       "com.apple.controlcenter",
       "com.apple.notificationcenterui",
+      "com.apple.windowmanager",
+      "com.apple.wallpaper.agent",
+      "com.apple.wallpaper.image",
+      "com.apple.wallpaper.video",
     ]
-    let excludedOwnerNames = ["dock", "control center", "notification center"]
+    let excludedOwnerNames = [
+      "dock",
+      "control center",
+      "notification center",
+      "windowmanager",
+      "window server",
+      "wallpaper",
+    ]
 
     return excludedBundleIdentifiers.contains(bundleIdentifier)
       || excludedOwnerNames.contains(where: { ownerName.contains($0) })

@@ -20,6 +20,8 @@ final class KeystrokeMonitorService {
 
   private var eventTap: CFMachPort?
   private var runLoopSource: CFRunLoopSource?
+  private var globalKeyDownMonitor: Any?
+  private var localKeyDownMonitor: Any?
   private var globalFlagsChangedMonitor: Any?
   private var localFlagsChangedMonitor: Any?
   private var observedModifierFlags: NSEvent.ModifierFlags = []
@@ -30,27 +32,40 @@ final class KeystrokeMonitorService {
 
   func start() {
     guard !isRunning else { return }
-    guard let eventTap = CGEvent.tapCreate(
+    if let eventTap = CGEvent.tapCreate(
       tap: Self.tapLocation,
       place: Self.tapPlacement,
       options: Self.tapOptions,
       eventsOfInterest: Self.eventMask,
       callback: Self.tapCallback,
       userInfo: Unmanaged.passUnretained(self).toOpaque()
-    ) else {
-      DiagnosticLogger.shared.log(.error, .recording, "Failed to create keystroke event tap")
-      return
+    ), let runLoopSource = CFMachPortCreateRunLoopSource(nil, eventTap, 0) {
+      self.eventTap = eventTap
+      self.runLoopSource = runLoopSource
+      CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+      CGEvent.tapEnable(tap: eventTap, enable: true)
+    } else {
+      // Fallback when Input Monitoring isn't granted yet: NSEvent global keyDown monitor
+      // still works under Accessibility permission so Show Keystrokes doesn't silently die.
+      DiagnosticLogger.shared.log(
+        .warning,
+        .recording,
+        "Keystroke CGEventTap unavailable (Input Monitoring not granted); falling back to NSEvent keyDown monitors"
+      )
+      globalKeyDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) {
+        [weak self] event in
+        MainActor.assumeIsolated {
+          self?.handleKeyDown(event)
+        }
+      }
+      localKeyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
+        [weak self] event in
+        MainActor.assumeIsolated {
+          self?.handleKeyDown(event)
+        }
+        return event
+      }
     }
-    guard let runLoopSource = CFMachPortCreateRunLoopSource(nil, eventTap, 0) else {
-      CFMachPortInvalidate(eventTap)
-      DiagnosticLogger.shared.log(.error, .recording, "Failed to create keystroke event tap source")
-      return
-    }
-
-    self.eventTap = eventTap
-    self.runLoopSource = runLoopSource
-    CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-    CGEvent.tapEnable(tap: eventTap, enable: true)
 
     globalFlagsChangedMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) {
       [weak self] event in
@@ -77,6 +92,12 @@ final class KeystrokeMonitorService {
       CGEvent.tapEnable(tap: eventTap, enable: false)
       CFMachPortInvalidate(eventTap)
     }
+    if let globalKeyDownMonitor {
+      NSEvent.removeMonitor(globalKeyDownMonitor)
+    }
+    if let localKeyDownMonitor {
+      NSEvent.removeMonitor(localKeyDownMonitor)
+    }
     if let globalFlagsChangedMonitor {
       NSEvent.removeMonitor(globalFlagsChangedMonitor)
     }
@@ -85,6 +106,8 @@ final class KeystrokeMonitorService {
     }
     runLoopSource = nil
     eventTap = nil
+    globalKeyDownMonitor = nil
+    localKeyDownMonitor = nil
     globalFlagsChangedMonitor = nil
     localFlagsChangedMonitor = nil
     observedModifierFlags = []

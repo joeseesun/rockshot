@@ -89,21 +89,52 @@ enum AXElementInspector {
   }
 
   /// Flips an AX top-left rect into AppKit bottom-left global coordinates
-  /// using the screen that contains the rect. Returns nil if no screen matches.
+  /// using the active displays. Uses CoreGraphics display APIs so it stays
+  /// thread-safe when invoked off-main on `SmartElementQueryService`'s query queue.
   static func screenRect(forTopLeftRect axRect: CGRect) -> CGRect? {
-    let primaryHeight = NSScreen.screens.first(where: { $0.displayID == CGMainDisplayID() })?.frame.height
-      ?? CGDisplayBounds(CGMainDisplayID()).height
-    // AppKit frames are in bottom-left. Flip the AX rect into AppKit space
-    // using the primary-display height, then verify a screen contains it.
+    let primaryHeight = CGDisplayBounds(CGMainDisplayID()).height
+    let displayFrames = activeAppKitDisplayFrames(primaryDisplayHeight: primaryHeight)
+    return screenRect(
+      forTopLeftRect: axRect,
+      primaryDisplayHeight: primaryHeight,
+      screenFrames: displayFrames
+    )
+  }
+
+  nonisolated static func screenRect(
+    forTopLeftRect axRect: CGRect,
+    primaryDisplayHeight: CGFloat,
+    screenFrames: [CGRect]
+  ) -> CGRect? {
+    guard primaryDisplayHeight > 0, !screenFrames.isEmpty else { return nil }
     let flippedProbe = CGRect(
       x: axRect.origin.x,
-      y: primaryHeight - axRect.maxY,
+      y: primaryDisplayHeight - axRect.maxY,
       width: axRect.width,
       height: axRect.height
     )
-    let screen = NSScreen.screens.first(where: { $0.frame.intersects(flippedProbe) })
-      ?? NSScreen.screens.first(where: { $0.frame.contains(flippedProbe.origin) })
-    guard screen != nil else { return nil }
+    let matchesDisplay = screenFrames.contains { $0.intersects(flippedProbe) || $0.contains(flippedProbe.origin) }
+    guard matchesDisplay else { return nil }
     return flippedProbe.integral
+  }
+
+  nonisolated private static func activeAppKitDisplayFrames(primaryDisplayHeight: CGFloat) -> [CGRect] {
+    var displayCount: UInt32 = 0
+    guard CGGetActiveDisplayList(0, nil, &displayCount) == .success, displayCount > 0 else {
+      return []
+    }
+    var displayIDs = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
+    guard CGGetActiveDisplayList(displayCount, &displayIDs, &displayCount) == .success else {
+      return []
+    }
+    return displayIDs.prefix(Int(displayCount)).map { displayID in
+      let quartzBounds = CGDisplayBounds(displayID)
+      return CGRect(
+        x: quartzBounds.origin.x,
+        y: primaryDisplayHeight - quartzBounds.maxY,
+        width: quartzBounds.width,
+        height: quartzBounds.height
+      )
+    }
   }
 }

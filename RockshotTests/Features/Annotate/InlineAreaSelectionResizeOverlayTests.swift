@@ -79,4 +79,62 @@ final class InlineAreaSelectionResizeOverlayTests: XCTestCase {
       NSCursor.closedHand
     )
   }
+
+  func testInteriorDoubleAndTripleClickTriggerFinishWithoutZeroMoveCommit() throws {
+    let view = InlineAreaSelectionResizeNSView(frame: CGRect(x: 0, y: 0, width: 600, height: 400))
+    view.viewportRect = selectionRect
+    view.desktopRect = selectionRect
+    view.containerSize = CGSize(width: 600, height: 400)
+    view.isInteractionEnabled = true
+    view.allowsInteriorMove = true
+
+    var finishCount = 0
+    var moveCommitCount = 0
+    view.onDoubleClickFinish = { finishCount += 1 }
+    view.onMoveCommit = { _ in moveCommitCount += 1 }
+
+    let point = CGPoint(x: 250, y: 190)
+    let singleDown = try XCTUnwrap(NSEvent.mouseEvent(
+      with: .leftMouseDown,
+      location: point,
+      modifierFlags: [],
+      timestamp: 1.0,
+      windowNumber: 0,
+      context: nil,
+      eventNumber: 0,
+      clickCount: 1,
+      pressure: 1.0
+    ))
+    let singleUp = try XCTUnwrap(NSEvent.mouseEvent(
+      with: .leftMouseUp,
+      location: point,
+      modifierFlags: [],
+      timestamp: 1.04,
+      windowNumber: 0,
+      context: nil,
+      eventNumber: 0,
+      clickCount: 1,
+      pressure: 0.0
+    ))
+    view.mouseDown(with: singleDown)
+    view.mouseUp(with: singleUp)
+    XCTAssertEqual(finishCount, 0)
+    XCTAssertEqual(moveCommitCount, 0)
+
+    for clickCount in [2, 3] {
+      let down = try XCTUnwrap(NSEvent.mouseEvent(
+        with: .leftMouseDown,
+        location: point,
+        modifierFlags: [],
+        timestamp: 1.2 + Double(clickCount) * 0.1,
+        windowNumber: 0,
+        context: nil,
+        eventNumber: 0,
+        clickCount: clickCount,
+        pressure: 1.0
+      ))
+      view.mouseDown(with: down)
+    }
+    XCTAssertEqual(finishCount, 2)
+  }
 }

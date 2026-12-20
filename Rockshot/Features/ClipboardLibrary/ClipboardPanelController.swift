@@ -12,7 +12,8 @@
 //         外部拖拽期间通过 beginExternalDrag 将面板淡出并设为鼠标穿透（不 orderOut 销毁拖拽源视图），彻底避让微信/访达等落点窗口。
 //         支持类 Maccy 的按住/连按/方向键循环选定并松开修饰键即复制；每次 show() 触发 enforceRetentionDays 与 reconcileDeletedFiles 清理过期与磁盘已删条目。
 //         键盘路由分三态：确认框（Esc 取消 / 回车确认 / 其余吞掉）、灯箱（左右换图）、主视图（多选态下 Esc 退出多选、空搜索词时单按 Delete 删除）；
-//         ⌘ 组合键在 performKeyEquivalent 里先过路由，否则 ⌘A 被主菜单的「全选」吃掉；⌘R 在访达中显示。
+//         ⌘ 组合键在 performKeyEquivalent 里先过路由，否则 ⌘A 被主菜单的「全选」吃掉；⌘R 在访达中显示；
+//         ⌘V 支持将图片/文件（或在搜索框外将文本）粘贴入库，⌘⇧V 任意位置强制粘贴入库。
 //         粘贴栈、中转架与 AI 复制快捷键：⌘⇧S 入栈、⌘⇧E 放入中转架、⌘⇧L 连续收集、⌘⇧C AI 优化图、⌘⇧M Markdown。
 //  [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 //
@@ -710,6 +711,15 @@ final class ClipboardPanel: NSPanel {
 
     case kVK_ANSI_C where flags == .command && !fieldHasSelection:
       vm.copy(); return true
+
+    case kVK_ANSI_V where flags == [.command, .shift]:
+      return vm.pasteFromSystemClipboard()
+
+    case kVK_ANSI_V where flags == .command:
+      if fieldEditor == nil || ClipboardMonitor.pasteboardHasNonTextPayload() {
+        return vm.pasteFromSystemClipboard()
+      }
+      return false
 
     case kVK_ANSI_D where flags == .command:
       vm.toggleFavorite(); return true

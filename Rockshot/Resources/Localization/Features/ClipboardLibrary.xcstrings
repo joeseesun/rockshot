@@ -3040,6 +3040,54 @@
         }
       }
     },
+    "clipboard-library.paste-in.toast.added": {
+      "comment": "Compact toast shown after pasting system clipboard content into the clipboard library",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasted to Clipboard"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已粘贴到剪贴板"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已貼上到剪貼簿"
+          }
+        }
+      }
+    },
+    "clipboard-library.paste-in.toast.promoted": {
+      "comment": "Compact toast shown when pasted content already exists and is moved to the top",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Already in Clipboard · Moved to Top"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在剪贴板中，已置顶"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在剪貼簿中，已置頂"
+          }
+        }
+      }
+    },
     "clipboard-library.prefs.title": {
       "comment": "Preferences tab",
       "extractionState": "manual",

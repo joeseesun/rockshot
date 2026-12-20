@@ -56,14 +56,18 @@ struct LiquidGlassActionButton: View {
         if let trailingKey {
           Text(trailingKey)
             .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
             .background(LiquidGlassTokens.veilFill.opacity(0.12))
             .clipShape(Radius.rect(Radius.ornament))
         }
       }
+      .fixedSize(horizontal: true, vertical: false)
     }
     .buttonStyle(LiquidGlassButtonStyle(emphasis: emphasis, capsule: capsule))
+    .fixedSize(horizontal: true, vertical: false)
   }
 }
 

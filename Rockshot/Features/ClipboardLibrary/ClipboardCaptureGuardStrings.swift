@@ -275,4 +275,21 @@ extension L10n.ClipboardLibrary {
       comment: "Toolbar button tooltip to toggle the right-hand split inspector pane in list mode"
     )
   }
+
+  // MARK: - Manual Paste Into Library
+  static var pastedIntoLibraryToast: String {
+    L10n.string(
+      "clipboard-library.paste-in.toast.added",
+      defaultValue: "Pasted to Clipboard",
+      comment: "Compact toast shown after pasting system clipboard content into the clipboard library"
+    )
+  }
+
+  static var pastedPromotedToast: String {
+    L10n.string(
+      "clipboard-library.paste-in.toast.promoted",
+      defaultValue: "Already in Clipboard · Moved to Top",
+      comment: "Compact toast shown when pasted content already exists and is moved to the top"
+    )
+  }
 }

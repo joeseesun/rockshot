@@ -1383,13 +1383,9 @@ private struct InlineAreaSelectionGestureModifier<SelectionGesture: Gesture>: Vi
   let isEnabled: Bool
 
   func body(content: Content) -> some View {
-    if isEnabled {
-      content
-        .contentShape(Rectangle())
-        .gesture(selectionGesture)
-    } else {
-      content
-    }
+    content
+      .contentShape(Rectangle())
+      .gesture(selectionGesture, isEnabled: isEnabled)
   }
 }
 
@@ -2562,7 +2558,7 @@ private struct InlineAreaOverflowPopoverContent: View {
   private var customizeContent: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 6) {
-        if !toolbarLayout.overflow.isEmpty {
+        if !toolbarLayout.overflow.isEmpty || !toolbarLayout.overflowActions.isEmpty {
           Button {
             isCustomizing = false
           } label: {
@@ -2636,7 +2632,7 @@ private struct InlineAreaOverflowPopoverContent: View {
           }
         }
       }
-      .frame(maxHeight: 380)
+      .frame(minHeight: 280, idealHeight: 340, maxHeight: 380)
 
       Divider()
 

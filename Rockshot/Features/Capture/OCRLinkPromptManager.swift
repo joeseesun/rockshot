@@ -275,6 +275,8 @@ private struct OCREntityPromptView: View {
               HStack(spacing: 4) {
                 Text(L10n.OCR.openAllLinks)
                   .font(.system(size: 11, weight: .medium))
+                  .lineLimit(1)
+                  .fixedSize(horizontal: true, vertical: false)
                 Image(systemName: "arrow.up.right")
                   .font(.system(size: 9, weight: .bold))
               }
@@ -287,6 +289,8 @@ private struct OCREntityPromptView: View {
               )
             }
             .buttonStyle(.plain)
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
             .tip(L10n.OCR.openAllLinks)
           }
 
@@ -453,6 +457,8 @@ private struct OCREntityRowCard: View {
             HStack(spacing: 3) {
               Text(primaryActionLabel)
                 .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
               Image(systemName: "arrow.up.right")
                 .font(.system(size: 9, weight: .bold))
             }
@@ -466,6 +472,8 @@ private struct OCREntityRowCard: View {
             .contentShape(Rectangle())
           }
           .buttonStyle(.plain)
+          .fixedSize(horizontal: true, vertical: false)
+          .layoutPriority(1)
           .onHover { isHoveringPrimary = $0 }
           .tip(L10n.OCR.openLinkAccessibility(entity.rawValue))
         }

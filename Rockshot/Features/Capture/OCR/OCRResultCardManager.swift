@@ -19,7 +19,7 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
 
   static let cardWindowLevel = TranslationCardManager.cardWindowLevel
   static let minimumSize = CGSize(width: 680, height: 360)
-  static let compactMinimumSize = CGSize(width: 360, height: 240)
+  static let compactMinimumSize = CGSize(width: 420, height: 280)
 
   static func storedShowsImagePane(defaults: UserDefaults = .standard) -> Bool {
     defaults.object(forKey: PreferencesKeys.comparisonWindowShowsImagePane) as? Bool ?? false
@@ -46,14 +46,21 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
     defaults.set([Double(size.width.rounded()), Double(size.height.rounded())], forKey: key)
   }
 
-  static func preferredCompactHeight(for anchorHeight: CGFloat, text: String?, maxHeight: CGFloat) -> CGFloat {
-    let ceiling = max(260, floor(maxHeight * 0.84))
+  static func preferredCompactHeight(
+    for anchorHeight: CGFloat,
+    text: String?,
+    maxHeight: CGFloat,
+    hasSupplementalContent: Bool = false
+  ) -> CGFloat {
+    let floorHeight: CGFloat = hasSupplementalContent ? 360 : 296
+    let ceiling = max(floorHeight, floor(maxHeight * 0.84))
     guard let text else {
-      return min(maxHeight, max(260, min(420, anchorHeight + 130)))
+      return min(maxHeight, max(floorHeight, min(420, anchorHeight + 130)))
     }
     let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
     let estimatedLines = max(2, lines.reduce(0) { $0 + max(1, Int(ceil(Double($1.count) / 26.0))) })
-    return min(maxHeight, max(260, min(ceiling, 168 + CGFloat(estimatedLines) * 22 + 28)))
+    let supplementalBonus: CGFloat = hasSupplementalContent ? 96 : 0
+    return min(maxHeight, max(floorHeight, min(ceiling, 184 + CGFloat(estimatedLines) * 22 + 28 + supplementalBonus)))
   }
 
   // Match the display containing the captured area, including screens at
@@ -149,7 +156,8 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
       let contentHeight = Self.preferredCompactHeight(
         for: anchorRect.height,
         text: text,
-        maxHeight: area.height
+        maxHeight: area.height,
+        hasSupplementalContent: structuredContent != nil || !entities.isEmpty
       )
       let targetHeight = showsImagePane ? max(window.frame.height, contentHeight) : contentHeight
       if abs(targetHeight - window.frame.height) >= 12 {
@@ -431,7 +439,8 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
       targetHeight = Self.preferredCompactHeight(
         for: anchorRect.height,
         text: model.phase == .ready ? model.currentText : nil,
-        maxHeight: area.height
+        maxHeight: area.height,
+        hasSupplementalContent: model.structuredContent != nil || !model.entities.isEmpty
       )
     }
     let newX = min(max(area.minX, window.frame.maxX - targetWidth), area.maxX - targetWidth)

@@ -36,6 +36,35 @@ final class AXElementInspectorTests: XCTestCase {
     XCTAssertNil(AXElementInspector.screenRect(forTopLeftRect: axRect))
   }
 
+  func testScreenRect_flipsSecondaryDisplaysAcrossMultiScreenLayouts() throws {
+    let primaryHeight: CGFloat = 982
+    let screenFrames = [
+      CGRect(x: 0, y: 0, width: 1512, height: 982),
+      CGRect(x: 1512, y: -200, width: 2560, height: 1440),
+      CGRect(x: -1920, y: 0, width: 1920, height: 1080),
+    ]
+
+    let rightDisplayAX = CGRect(x: 1700, y: 120, width: 240, height: 60)
+    let rightFlipped = try XCTUnwrap(
+      AXElementInspector.screenRect(
+        forTopLeftRect: rightDisplayAX,
+        primaryDisplayHeight: primaryHeight,
+        screenFrames: screenFrames
+      )
+    )
+    XCTAssertEqual(rightFlipped, CGRect(x: 1700, y: primaryHeight - 180, width: 240, height: 60))
+
+    let leftDisplayAX = CGRect(x: -800, y: 200, width: 180, height: 40)
+    let leftFlipped = try XCTUnwrap(
+      AXElementInspector.screenRect(
+        forTopLeftRect: leftDisplayAX,
+        primaryDisplayHeight: primaryHeight,
+        screenFrames: screenFrames
+      )
+    )
+    XCTAssertEqual(leftFlipped, CGRect(x: -800, y: primaryHeight - 240, width: 180, height: 40))
+  }
+
   // MARK: - Parent walk filter
 
   func testFindMeaningful_acceptsAXButtonOfReasonableSize() {

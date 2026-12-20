@@ -255,9 +255,6 @@ final class InlineAreaAnnotateSession: ObservableObject {
 
   deinit {
     windowSelectionTask?.cancel()
-    Task { @MainActor in
-      SmartElementQueryService.shared.cancelPendingQueries()
-    }
   }
 
   private func subscribeToSmartElementHighlights() {
@@ -313,7 +310,13 @@ final class InlineAreaAnnotateSession: ObservableObject {
     _ snapshot: WindowSelectionSnapshot?,
     screenPoint: CGPoint? = nil
   ) {
-    windowSelectionSnapshot = snapshot
+    if let snapshot {
+      if !snapshot.orderedCandidates.isEmpty || windowSelectionSnapshot == nil {
+        windowSelectionSnapshot = snapshot
+      }
+    } else if windowSelectionSnapshot == nil {
+      windowSelectionSnapshot = nil
+    }
     guard phase == .selecting, selectionStartPoint == nil, autoDetectWindowUnderCursor else { return }
     let point = screenPoint ?? lastTrackedScreenPoint ?? NSEvent.mouseLocation
     guard displays.contains(where: { $0.screenFrame.contains(point) }) else { return }
@@ -1423,6 +1426,13 @@ final class InlineAreaAnnotateSession: ObservableObject {
 
   func teardownSession(closeWindow: Bool) {
     didComplete = true
+    windowSelectionTask?.cancel()
+    windowSelectionTask = nil
+    smartElementCancellable?.cancel()
+    smartElementCancellable = nil
+    if autoDetectElementUnderCursor {
+      SmartElementQueryService.shared.cancelPendingQueries()
+    }
     isMoveModifierActive = false
     selectionPointerLocation = nil
     lastBackdropCropImage = nil
