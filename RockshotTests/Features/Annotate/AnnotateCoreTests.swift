@@ -4157,7 +4157,8 @@ final class AnnotateCoreTests: XCTestCase {
     XCTAssertEqual(state.annotationCreationProperties(for: .rectangle).strokeWidth, 9)
     XCTAssertEqual(state.annotationCreationProperties(for: .filledRectangle).strokeWidth, 9)
     XCTAssertEqual(state.annotationCreationProperties(for: .arrow).strokeWidth, 9)
-    XCTAssertEqual(state.annotationCreationProperties(for: .blur).strokeWidth, 9)
+    // Blur intensity is semantic-isolated from shape stroke width.
+    XCTAssertEqual(state.annotationCreationProperties(for: .blur).strokeWidth, 1)
     XCTAssertEqual(state.annotationCreationProperties(for: .pencil).strokeWidth, 9)
 
     state.activateTool(.arrow)
@@ -4247,8 +4248,9 @@ final class AnnotateCoreTests: XCTestCase {
   }
 
   @MainActor
-  func testSelectedItemNumericControlsDoNotUpdateFutureToolDefaults() throws {
-    let state = makeAnnotateState(defaults: UserDefaultsFactory.make())
+  func testSelectedItemNumericControlsPersistFutureToolDefaults() throws {
+    let defaults = UserDefaultsFactory.make()
+    let state = makeAnnotateState(defaults: defaults)
     let annotation = AnnotationItem(
       type: .rectangle,
       bounds: CGRect(x: 0, y: 0, width: 80, height: 40),
@@ -4258,11 +4260,21 @@ final class AnnotateCoreTests: XCTestCase {
     state.setSelectedAnnotationIds([annotation.id])
 
     state.quickStrokeWidthBinding.wrappedValue = 12
+    state.quickCornerRadiusBinding.wrappedValue = 14
+    state.quickLineStyleBinding.wrappedValue = .dashed
 
     let updated = try XCTUnwrap(state.annotations.first)
     XCTAssertEqual(updated.properties.strokeWidth, 12)
-    XCTAssertEqual(state.annotationCreationProperties(for: .arrow).strokeWidth, 3)
-    XCTAssertEqual(state.annotationCreationProperties(for: .rectangle).strokeWidth, 3)
+    XCTAssertEqual(updated.properties.cornerRadius, 14)
+    XCTAssertEqual(updated.properties.lineStyle, .dashed)
+
+    let reloaded = makeAnnotateState(defaults: defaults)
+    XCTAssertEqual(reloaded.annotationCreationProperties(for: .rectangle).strokeWidth, 12)
+    XCTAssertEqual(reloaded.annotationCreationProperties(for: .arrow).strokeWidth, 12)
+    XCTAssertEqual(reloaded.annotationCreationProperties(for: .rectangle).cornerRadius, 14)
+    XCTAssertEqual(reloaded.annotationCreationProperties(for: .rectangle).lineStyle, .dashed)
+    // Blur intensity stays isolated from shape stroke width.
+    XCTAssertEqual(reloaded.annotationCreationProperties(for: .blur).strokeWidth, 1)
   }
 
   @MainActor
@@ -4364,19 +4376,29 @@ final class AnnotateCoreTests: XCTestCase {
     firstState.activateTool(.rectangle)
     firstState.quickStrokeWidthBinding.wrappedValue = 11
     firstState.quickCornerRadiusBinding.wrappedValue = 7
+    firstState.quickLineStyleBinding.wrappedValue = .dotted
+    firstState.activateTool(.blur)
+    firstState.quickStrokeWidthBinding.wrappedValue = 6
     firstState.activateTool(.text)
     firstState.quickTextFontSizeBinding.wrappedValue = 32
+    firstState.quickTextBoldBinding.wrappedValue = true
+    firstState.quickTextOutlineBinding.wrappedValue = true
     firstState.activateTool(.watermark)
+    firstState.quickWatermarkTextBinding.wrappedValue = "Confidential"
     firstState.quickWatermarkOpacityBinding.wrappedValue = 0.4
     firstState.quickWatermarkRotationBinding.wrappedValue = -12
 
     let reloadedState = makeAnnotateState(defaults: defaults)
 
     XCTAssertEqual(reloadedState.annotationCreationProperties(for: .line).strokeWidth, 11)
-    XCTAssertEqual(reloadedState.annotationCreationProperties(for: .blur).strokeWidth, 11)
+    XCTAssertEqual(reloadedState.annotationCreationProperties(for: .blur).strokeWidth, 6)
+    XCTAssertEqual(reloadedState.annotationCreationProperties(for: .rectangle).lineStyle, .dotted)
     XCTAssertEqual(reloadedState.annotationCreationProperties(for: .filledRectangle).cornerRadius, 7)
     XCTAssertEqual(reloadedState.annotationCreationProperties(for: .text).fontSize, 32)
+    XCTAssertTrue(reloadedState.annotationCreationProperties(for: .text).isBold)
+    XCTAssertTrue(reloadedState.annotationCreationProperties(for: .text).hasTextOutline)
     XCTAssertEqual(reloadedState.annotationCreationProperties(for: .watermark).fontSize, 32)
+    XCTAssertEqual(reloadedState.watermarkText, "Confidential")
     XCTAssertEqual(reloadedState.annotationCreationProperties(for: .watermark).opacity, 0.4)
     XCTAssertEqual(reloadedState.annotationCreationProperties(for: .watermark).rotationDegrees, -12)
   }
@@ -4503,7 +4525,7 @@ final class AnnotateCoreTests: XCTestCase {
   }
 
   @MainActor
-  func testQuickPropertiesSyncOffKeepsSelectedItemPrimaryColorLocal() throws {
+  func testQuickPropertiesSyncOffPersistsSelectedItemColorPerTool() throws {
     let defaults = UserDefaultsFactory.make()
     defaults.set(false, forKey: PreferencesKeys.annotateQuickPropertiesSyncEnabled)
     let state = makeAnnotateState(defaults: defaults)
@@ -4520,7 +4542,7 @@ final class AnnotateCoreTests: XCTestCase {
     let updated = try XCTUnwrap(state.annotations.first)
     assertColorsMatch(updated.properties.strokeColor, .green)
     assertColorsMatch(state.annotationCreationProperties(for: .line).strokeColor, .red)
-    assertColorsMatch(state.annotationCreationProperties(for: .rectangle).strokeColor, .red)
+    assertColorsMatch(state.annotationCreationProperties(for: .rectangle).strokeColor, .green)
   }
 
   @MainActor
@@ -5050,5 +5072,67 @@ final class AnnotateCoreTests: XCTestCase {
 
     let reloaded = makeAnnotateState(defaults: defaults)
     XCTAssertEqual(reloaded.annotationCreationProperties(for: .counter).strokeWidth, 10, accuracy: 0.01)
+  }
+
+  @MainActor
+  func testSelectedTextAndWatermarkEditsPersistAcrossReload() {
+    let defaults = UserDefaultsFactory.make()
+    let state = makeAnnotateState(defaults: defaults)
+    let textItem = AnnotationItem(
+      type: .text("Hello"),
+      bounds: CGRect(x: 20, y: 20, width: 120, height: 32),
+      properties: state.annotationCreationProperties(for: .text)
+    )
+    let watermarkItem = AnnotationItem(
+      type: .watermark("Old"),
+      bounds: CGRect(x: 40, y: 40, width: 200, height: 60),
+      properties: state.annotationCreationProperties(for: .watermark)
+    )
+    state.annotations = [textItem, watermarkItem]
+
+    state.setSelectedAnnotationIds([textItem.id])
+    state.setTextFont("SF Pro")
+    state.setTextPresentation(.callout)
+    state.quickTextBoldBinding.wrappedValue = true
+    state.quickTextOutlineBinding.wrappedValue = true
+
+    state.setSelectedAnnotationIds([watermarkItem.id])
+    state.quickWatermarkTextBinding.wrappedValue = "Internal"
+    state.setActiveWatermarkStyle(.tiled)
+    state.quickWatermarkOpacityBinding.wrappedValue = 0.55
+    state.quickWatermarkRotationBinding.wrappedValue = -15
+
+    let reloaded = makeAnnotateState(defaults: defaults)
+    XCTAssertEqual(reloaded.annotationCreationProperties(for: .text).fontName, "SF Pro")
+    XCTAssertEqual(reloaded.annotationCreationProperties(for: .text).textPresentation, .callout)
+    XCTAssertTrue(reloaded.annotationCreationProperties(for: .text).isBold)
+    XCTAssertTrue(reloaded.annotationCreationProperties(for: .text).hasTextOutline)
+    XCTAssertEqual(reloaded.watermarkText, "Internal")
+    XCTAssertEqual(reloaded.annotationCreationProperties(for: .watermark).watermarkStyle, .tiled)
+    XCTAssertEqual(reloaded.annotationCreationProperties(for: .watermark).opacity, 0.55, accuracy: 0.001)
+    XCTAssertEqual(reloaded.annotationCreationProperties(for: .watermark).rotationDegrees, -15, accuracy: 0.001)
+  }
+
+  @MainActor
+  func testStandbyBindCaptureImageReloadsPersistedDefaults() {
+    let defaults = UserDefaultsFactory.make()
+    let standby = AnnotateState(defaults: defaults, appliesDefaultCanvasPresetOnNewImages: false)
+    standby.activateTool(.rectangle)
+    XCTAssertEqual(standby.annotationCreationProperties(for: .rectangle).strokeWidth, 3)
+
+    let otherEditor = makeAnnotateState(defaults: defaults)
+    otherEditor.activateTool(.rectangle)
+    otherEditor.quickStrokeWidthBinding.wrappedValue = 9
+    otherEditor.quickLineStyleBinding.wrappedValue = .dashed
+
+    standby.bindCaptureImage(
+      NSImage(size: CGSize(width: 200, height: 120)),
+      url: URL(fileURLWithPath: "/tmp/standby-test.png"),
+      applyDefaultPreset: false
+    )
+
+    XCTAssertEqual(standby.annotationCreationProperties(for: .rectangle).strokeWidth, 9)
+    XCTAssertEqual(standby.annotationCreationProperties(for: .rectangle).lineStyle, .dashed)
+    XCTAssertEqual(standby.strokeWidth, 9)
   }
 }

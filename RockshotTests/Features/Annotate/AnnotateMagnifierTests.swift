@@ -203,10 +203,9 @@ final class AnnotateMagnifierTests: XCTestCase {
     let item = magnifier(lens: CGRect(x: 0, y: 0, width: 40, height: 40), source: CGPoint(x: 150, y: 50))
     state.annotations = [item]
     state.setSelectedAnnotationIds([item.id])
-    let defaultZoom = state.magnifierStyle.zoom
     state.updateMagnifierStyle { $0.zoom = 6 }
     XCTAssertEqual(state.annotations[0].type.magnifierGeometry?.zoom, 6)
-    XCTAssertEqual(state.magnifierStyle.zoom, defaultZoom)
+    XCTAssertEqual(state.magnifierStyle.zoom, 6)
     state.undo()
     XCTAssertEqual(state.annotations[0].type.magnifierGeometry?.zoom, 2)
   }

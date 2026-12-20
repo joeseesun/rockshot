@@ -109,10 +109,12 @@ final class AnnotateState: ObservableObject {
   private struct SharedAnnotationParameterDefaults: Codable {
     var strokeWidth: CGFloat?
     var counterSize: CGFloat?
+    var blurIntensity: CGFloat?
     var cornerRadius: CGFloat?
     var fontSize: CGFloat?
     var textIsBold: Bool?
     var textHasOutline: Bool?
+    var watermarkText: String?
     var watermarkOpacity: CGFloat?
     var watermarkRotationDegrees: CGFloat?
     var spotlightCornerRadius: CGFloat?
@@ -132,6 +134,8 @@ final class AnnotateState: ObservableObject {
     var cornerRadius: CGFloat
     var fontSize: CGFloat
     var fontName: String
+    var isBold: Bool?
+    var hasTextOutline: Bool?
     var opacity: CGFloat
     var rotationDegrees: CGFloat
     var watermarkStyle: String
@@ -151,6 +155,8 @@ final class AnnotateState: ObservableObject {
       self.cornerRadius = properties.cornerRadius
       self.fontSize = properties.fontSize
       self.fontName = properties.fontName
+      self.isBold = properties.isBold
+      self.hasTextOutline = properties.hasTextOutline
       self.opacity = properties.opacity
       self.rotationDegrees = properties.rotationDegrees
       self.watermarkStyle = properties.watermarkStyle.rawValue
@@ -168,6 +174,8 @@ final class AnnotateState: ObservableObject {
         cornerRadius: cornerRadius,
         fontSize: fontSize,
         fontName: fontName,
+        isBold: isBold ?? false,
+        hasTextOutline: hasTextOutline ?? false,
         opacity: opacity,
         rotationDegrees: rotationDegrees,
         watermarkStyle: WatermarkStyle(rawValue: watermarkStyle) ?? .single,
@@ -2600,10 +2608,29 @@ final class AnnotateState: ObservableObject {
     self.cloudURL = cloudURL
     self.cloudKey = cloudKey
     self.isCloudStale = isCloudStale
+    reloadPersistedToolDefaults()
     resetCanvasForNewBaseImage(image: image, url: url)
     if applyDefaultPreset {
       applyDefaultCanvasPresetForNewImageIfNeeded(forcing: true)
     }
+  }
+
+  /// Refreshes persisted tool defaults before reusing a pre-warmed standby window so
+  /// edits made in another editor or inline capture overlay are immediately picked up.
+  private func reloadPersistedToolDefaults() {
+    isCropEdgeSnappingEnabled =
+      defaults.object(forKey: PreferencesKeys.annotateCropSnapToEdgesEnabled) as? Bool ?? true
+    isHighlighterTextSnappingEnabled =
+      defaults.object(forKey: PreferencesKeys.annotateHighlighterTextSnappingEnabled) as? Bool ?? true
+    measureAxis = defaults.string(forKey: PreferencesKeys.annotateMeasureAxis).flatMap(MeasureAxis.init(rawValue:)) ?? .both
+    magnifierStyle = Self.loadMagnifierStyle(from: defaults)
+    measureUnit = defaults.string(forKey: PreferencesKeys.annotateMeasureUnit).flatMap(MeasureUnit.init(rawValue:)) ?? .points
+    blurType = defaults.string(forKey: PreferencesKeys.annotateLastBlurType).flatMap(BlurType.init(rawValue:)) ?? .pixelated
+    recentBackdropPayload = AnnotateBeautifyStyle.remembered(defaults: defaults)?.payload
+    loadSharedAnnotationColor()
+    loadSharedAnnotationParameterDefaults()
+    loadAnnotationToolProperties()
+    syncActiveToolProperties()
   }
 
   /// Replace the backing screenshot while keeping editable annotations.
@@ -4956,6 +4983,11 @@ final class AnnotateState: ObservableObject {
     for (index, geometry) in updated {
       annotations[index].type = .magnifier(geometry)
     }
+    change(&magnifierStyle)
+    magnifierStyle.zoom = MagnifierGeometry.clampedZoom(magnifierStyle.zoom, for: magnifierStyle.shape)
+    if let data = try? JSONEncoder().encode(magnifierStyle) {
+      defaults.set(data, forKey: PreferencesKeys.annotateMagnifierStyle)
+    }
     hasUnsavedChanges = true
   }
 
@@ -6038,7 +6070,8 @@ final class AnnotateState: ObservableObject {
     color: Color,
     recordsUndo: Bool = false
   ) {
-    let isSpotlight = annotations.first(where: { $0.id == id })?.type.toolType == .spotlight
+    let tool = annotations.first(where: { $0.id == id })?.type.toolType
+    let isSpotlight = tool == .spotlight
     updateAnnotationProperties(
       id: id,
       strokeColor: color,
@@ -6051,6 +6084,8 @@ final class AnnotateState: ObservableObject {
       }
     } else if isQuickPropertiesSyncEnabled {
       rememberSharedAnnotationColor(color)
+    } else if let tool, tool.supportsQuickStrokeColor {
+      updateDefaultAnnotationProperties(for: tool, strokeColor: color)
     }
   }
 
@@ -6455,13 +6490,13 @@ final class AnnotateState: ObservableObject {
           watermarkStyle: style
         )
       }
-    } else {
-      updateDefaultAnnotationProperties(
-        for: .watermark,
-        rotationDegrees: rotationDegrees,
-        watermarkStyle: style
-      )
     }
+    updateDefaultAnnotationProperties(
+      for: .watermark,
+      rotationDegrees: rotationDegrees,
+      watermarkStyle: style
+    )
+    rememberWatermarkRotation(rotationDegrees)
   }
 
   private func loadSharedAnnotationColor() {
@@ -6527,6 +6562,9 @@ final class AnnotateState: ObservableObject {
        let savedEndHead = ArrowEndpointStyle(rawValue: savedEndHeadRaw) {
       arrowEndHead = savedEndHead
     }
+    if let savedWatermarkText = sharedAnnotationParameterDefaults.watermarkText {
+      watermarkText = savedWatermarkText
+    }
   }
 
   private func persistSharedAnnotationParameterDefaults() {
@@ -6539,8 +6577,13 @@ final class AnnotateState: ObservableObject {
   ) -> SharedAnnotationParameterDefaults {
     SharedAnnotationParameterDefaults(
       strokeWidth: defaults.strokeWidth.map(AnnotationProperties.clampedControlValue(_:)),
+      counterSize: defaults.counterSize.map(AnnotationProperties.clampedControlValue(_:)),
+      blurIntensity: defaults.blurIntensity.map(AnnotationProperties.clampedControlValue(_:)),
       cornerRadius: defaults.cornerRadius.map { max(0, $0) },
       fontSize: defaults.fontSize.map { min(max($0, 12), 72) },
+      textIsBold: defaults.textIsBold,
+      textHasOutline: defaults.textHasOutline,
+      watermarkText: defaults.watermarkText,
       watermarkOpacity: defaults.watermarkOpacity.map(AnnotationProperties.clampedOpacity(_:)),
       watermarkRotationDegrees: defaults.watermarkRotationDegrees.map(AnnotationProperties.clampedRotationDegrees(_:)),
       spotlightCornerRadius: defaults.spotlightCornerRadius.map { max(0, $0) },
@@ -6549,7 +6592,8 @@ final class AnnotateState: ObservableObject {
       arrowOutline: defaults.arrowOutline,
       arrowBendDirection: defaults.arrowBendDirection,
       arrowStartHead: defaults.arrowStartHead,
-      arrowEndHead: defaults.arrowEndHead
+      arrowEndHead: defaults.arrowEndHead,
+      lineStyle: defaults.lineStyle
     )
   }
 
@@ -6612,7 +6656,7 @@ final class AnnotateState: ObservableObject {
     persistSharedAnnotationParameterDefaults()
 
     for tool in AnnotationToolType.allCases
-      where tool.supportsQuickStrokeWidth && tool != .counter {
+      where tool.supportsQuickStrokeWidth && tool != .counter && tool != .blur {
       updateDefaultAnnotationProperties(for: tool, strokeWidth: clampedWidth)
     }
 
@@ -6689,6 +6733,12 @@ final class AnnotateState: ObservableObject {
       sharedAnnotationParameterDefaults.counterSize = clampedWidth
       persistSharedAnnotationParameterDefaults()
       updateDefaultAnnotationProperties(for: .counter, strokeWidth: clampedWidth)
+      return
+    }
+    if tool == .blur {
+      sharedAnnotationParameterDefaults.blurIntensity = clampedWidth
+      persistSharedAnnotationParameterDefaults()
+      updateDefaultAnnotationProperties(for: .blur, strokeWidth: clampedWidth)
       return
     }
 
@@ -6885,7 +6935,7 @@ final class AnnotateState: ObservableObject {
       }
     }
 
-    if tool.supportsQuickStrokeWidth, tool != .counter {
+    if tool.supportsQuickStrokeWidth, tool != .counter, tool != .blur {
       properties.strokeWidth = sharedProperties.strokeWidth
     }
 
@@ -6925,6 +6975,10 @@ final class AnnotateState: ObservableObject {
     if tool == .counter {
       if let counterSize = defaults.counterSize {
         properties.strokeWidth = counterSize
+      }
+    } else if tool == .blur {
+      if let blurIntensity = defaults.blurIntensity {
+        properties.strokeWidth = blurIntensity
       }
     } else if tool == nil || tool?.supportsQuickStrokeWidth == true,
               let strokeWidth = defaults.strokeWidth {
@@ -7416,36 +7470,36 @@ final class AnnotateState: ObservableObject {
       return false
     })
 
-    guard !selected.isEmpty else {
+    if selected.isEmpty {
       guard quickPropertiesTool == .text else { return }
-      var properties = defaultAnnotationProperties(for: .text)
-      properties.textPresentation = presentation
-      properties.calloutTailTarget = nil
-      if presentation != .plain, properties.fillColor == .clear {
-        properties.fillColor = .black
+    } else {
+      saveState()
+      for annotation in selected {
+        guard let index = annotations.firstIndex(where: { $0.id == annotation.id }) else { continue }
+        annotations[index].properties.textPresentation = presentation
+        if presentation == .plain {
+          annotations[index].properties.calloutTailTarget = nil
+        } else if presentation == .callout {
+          annotations[index].properties.calloutTailTarget = annotations[index].properties.calloutTailTarget
+            ?? defaultCalloutTailTarget(for: annotations[index].bounds, fontSize: annotations[index].properties.fontSize)
+        } else {
+          annotations[index].properties.calloutTailTarget = nil
+        }
+        if presentation != .plain, annotations[index].properties.fillColor == .clear {
+          annotations[index].properties.fillColor = .black
+        }
       }
-      annotationToolProperties[.text] = properties
-      persistAnnotationToolProperties()
-      return
+      hasUnsavedChanges = true
     }
 
-    saveState()
-    for annotation in selected {
-      guard let index = annotations.firstIndex(where: { $0.id == annotation.id }) else { continue }
-      annotations[index].properties.textPresentation = presentation
-      if presentation == .plain {
-        annotations[index].properties.calloutTailTarget = nil
-      } else if presentation == .callout {
-        annotations[index].properties.calloutTailTarget = annotations[index].properties.calloutTailTarget
-          ?? defaultCalloutTailTarget(for: annotations[index].bounds, fontSize: annotations[index].properties.fontSize)
-      } else {
-        annotations[index].properties.calloutTailTarget = nil
-      }
-      if presentation != .plain, annotations[index].properties.fillColor == .clear {
-        annotations[index].properties.fillColor = .black
-      }
+    var properties = defaultAnnotationProperties(for: .text)
+    properties.textPresentation = presentation
+    properties.calloutTailTarget = nil
+    if presentation != .plain, properties.fillColor == .clear {
+      properties.fillColor = .black
     }
-    hasUnsavedChanges = true
+    annotationToolProperties[.text] = properties
+    persistAnnotationToolProperties()
   }
 
   // ------------------------------------------------------------
@@ -7491,6 +7545,7 @@ final class AnnotateState: ObservableObject {
         currentBounds: annotations[index].bounds
       )
     }
+    updateDefaultAnnotationProperties(for: .text, fontName: fontName)
     hasUnsavedChanges = true
   }
 
@@ -7729,9 +7784,10 @@ final class AnnotateState: ObservableObject {
           if case .watermark = $0 { return true }
           return false
         })
-        if selected.isEmpty {
-          self.watermarkText = newText
-        } else {
+        self.watermarkText = newText
+        self.sharedAnnotationParameterDefaults.watermarkText = newText
+        self.persistSharedAnnotationParameterDefaults()
+        if !selected.isEmpty {
           selected.forEach { self.updateWatermarkText(id: $0.id, text: newText) }
         }
       }
@@ -7762,16 +7818,15 @@ final class AnnotateState: ObservableObject {
       set: { [weak self] newOpacity in
         guard let self else { return }
         let clampedOpacity = AnnotationProperties.clampedOpacity(newOpacity)
-        if !self.updateQuickSelectionProperties(
+        _ = self.updateQuickSelectionProperties(
           opacity: clampedOpacity,
           recordsUndo: true,
           matching: {
             if case .watermark = $0 { return true }
             return false
           }
-        ) {
-          self.rememberWatermarkOpacity(clampedOpacity)
-        }
+        )
+        self.rememberWatermarkOpacity(clampedOpacity)
       }
     )
   }
@@ -7841,16 +7896,15 @@ final class AnnotateState: ObservableObject {
       set: { [weak self] newRotation in
         guard let self else { return }
         let clampedRotation = AnnotationProperties.clampedRotationDegrees(newRotation)
-        if !self.updateQuickSelectionProperties(
+        _ = self.updateQuickSelectionProperties(
           rotationDegrees: clampedRotation,
           recordsUndo: true,
           matching: {
             if case .watermark = $0 { return true }
             return false
           }
-        ) {
-          self.rememberWatermarkRotation(clampedRotation)
-        }
+        )
+        self.rememberWatermarkRotation(clampedRotation)
       }
     )
   }
@@ -8138,6 +8192,11 @@ final class AnnotateState: ObservableObject {
             hasSpotlightTarget && self.isTransparentColor(newColor)
           ) {
             self.rememberSharedAnnotationColor(newColor)
+          } else if !self.isQuickPropertiesSyncEnabled {
+            for tool in Set(selectedStrokeTargets.map(\.type.toolType))
+              where tool.supportsQuickStrokeColor && tool != .spotlight && tool != .counter {
+              self.updateDefaultAnnotationProperties(for: tool, strokeColor: newColor)
+            }
           }
         } else {
           self.rememberAnnotationPrimaryColor(newColor, for: self.quickPropertiesTool)
@@ -8193,8 +8252,8 @@ final class AnnotateState: ObservableObject {
           matching: { $0.supportsQuickStrokeWidth }
         )
         if didUpdate {
-          if targets.contains(where: { $0.type.toolType == .counter }) {
-            self.rememberAnnotationStrokeWidth(newWidth, for: .counter)
+          for tool in Set(targets.map(\.type.toolType)) {
+            self.rememberAnnotationStrokeWidth(newWidth, for: tool)
           }
         } else {
           self.rememberAnnotationStrokeWidth(newWidth, for: self.quickPropertiesTool)
@@ -8213,14 +8272,19 @@ final class AnnotateState: ObservableObject {
       set: { [weak self] newRadius in
         guard let self else { return }
         let clampedRadius = max(0, newRadius)
-        guard !self.updateQuickSelectionProperties(
+        let targets = self.quickSelectionTargets(matching: { $0.toolType.supportsQuickCornerRadius })
+        let didUpdate = self.updateQuickSelectionProperties(
           cornerRadius: clampedRadius,
           recordsUndo: true,
           matching: { $0.toolType.supportsQuickCornerRadius }
-        ) else {
-          return
+        )
+        if didUpdate {
+          for tool in Set(targets.map(\.type.toolType)) {
+            self.rememberAnnotationCornerRadius(clampedRadius, for: tool)
+          }
+        } else {
+          self.rememberAnnotationCornerRadius(clampedRadius, for: self.quickPropertiesTool)
         }
-        self.rememberAnnotationCornerRadius(clampedRadius, for: self.quickPropertiesTool)
       }
     )
   }
@@ -8234,14 +8298,19 @@ final class AnnotateState: ObservableObject {
       },
       set: { [weak self] newStyle in
         guard let self else { return }
-        guard !self.updateQuickSelectionProperties(
+        let targets = self.quickSelectionTargets(matching: { $0.supportsQuickLineStyle })
+        let didUpdate = self.updateQuickSelectionProperties(
           lineStyle: newStyle,
           recordsUndo: true,
           matching: { $0.supportsQuickLineStyle }
-        ) else {
-          return
+        )
+        if didUpdate {
+          for tool in Set(targets.map(\.type.toolType)) {
+            self.rememberAnnotationLineStyle(newStyle, for: tool)
+          }
+        } else {
+          self.rememberAnnotationLineStyle(newStyle, for: self.quickPropertiesTool)
         }
-        self.rememberAnnotationLineStyle(newStyle, for: self.quickPropertiesTool)
       }
     )
   }

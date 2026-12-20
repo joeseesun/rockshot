@@ -166,7 +166,7 @@ extension AnnotateState {
 
     case .blurIntensity:
       let next = AnnotationProperties.clampedControlValue(current.strokeWidth.rounded() + CGFloat(steps))
-      updateDefaultAnnotationProperties(for: .blur, strokeWidth: next)
+      rememberAnnotationStrokeWidth(next, for: .blur)
       showWheelHud(AnnotateWheelHudState(
         label: L10n.AnnotateUI.wheelHudBlur,
         valueText: "\(Int((next / AnnotationProperties.controlValueRange.upperBound * 100).rounded()))%",
@@ -298,7 +298,7 @@ extension AnnotateState {
       case .blurIntensity:
         let next = AnnotationProperties.clampedControlValue(item.properties.strokeWidth.rounded() + CGFloat(steps))
         updated.properties.strokeWidth = next
-        updateDefaultAnnotationProperties(for: .blur, strokeWidth: next)
+        rememberAnnotationStrokeWidth(next, for: .blur)
         primaryHud = primaryHud ?? AnnotateWheelHudState(
           label: L10n.AnnotateUI.wheelHudBlur,
           valueText: "\(Int((next / AnnotationProperties.controlValueRange.upperBound * 100).rounded()))%",

@@ -108,7 +108,9 @@ struct AnnotationPropertiesSection: View {
       get: { annotation?.properties.strokeWidth ?? 3 },
       set: { newWidth in
         guard let id = state.selectedAnnotationId else { return }
+        let tool = state.selectedAnnotation?.type.toolType
         state.updateAnnotationProperties(id: id, strokeWidth: newWidth, recordsUndo: true)
+        state.rememberAnnotationStrokeWidth(newWidth, for: tool)
       }
     )
   }
