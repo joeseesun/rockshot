@@ -59,6 +59,18 @@ enum ReleaseNotesCatalog {
 
   nonisolated static let bundledEntries: [ReleaseNoteEntry] = [
     ReleaseNoteEntry(
+      version: "2.9.17",
+      build: "280",
+      date: "2026-12-20",
+      headline: "标注参数完整记忆（三端同步） · Quick Access 顺滑横滑 · 录屏与编辑原子保护",
+      highlights: [
+        "修复画完矩形等标注自动选中后调整粗细、圆角、线型、颜色不记住默认值的问题，并补齐线型、文字加粗/描边/字体/样式、放大镜、水印与 Standby 预热窗口默认刷新；打码强度与线宽语义隔离。",
+        "修复全新安装下改选 SF Pro 后下次打开被旧迁移覆盖回思源黑体的问题；Windows v0.6.13 与 Linux v0.6.14 同步在 config.toml [annotate] 持久化标注默认参数。",
+        "合并上游 Snapzy PR #812/#863/#864/#874/#930-#936：Quick Access 横滑防裁切与 120Hz 触控板流畅度优化、滑入即显操作按钮、录屏收尾/混音超时与索引保护、视频/GIF 编辑原子暂存与失败回滚、标注会话与临时截图防误删、云删除目标校验、CLI 并发独占输出与 TOML 边界修复。",
+        "打磨 OCR/翻译卡片自适应高度、剪贴板护栏提示、按键监听与选区即时标注缩放体验。"
+      ]
+    ),
+    ReleaseNoteEntry(
       version: "2.9.16",
       build: "279",
       date: "2026-12-15",
