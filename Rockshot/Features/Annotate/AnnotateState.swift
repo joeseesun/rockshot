@@ -6600,7 +6600,10 @@ final class AnnotateState: ObservableObject {
   private func loadAnnotationToolProperties() {
     guard let data = defaults.data(forKey: PreferencesKeys.annotateToolParameterDefaults),
           let decoded = try? JSONDecoder().decode([String: PersistedAnnotationProperties].self, from: data)
-    else { return }
+    else {
+      migrateTextDefaultFontIfNeeded()
+      return
+    }
 
     annotationToolProperties = decoded.reduce(into: [:]) { result, entry in
       guard let tool = AnnotationToolType(rawValue: entry.key) else { return }
@@ -7098,6 +7101,9 @@ final class AnnotateState: ObservableObject {
     }
     if let fontName = fontName {
       properties.fontName = fontName
+      if tool == .text {
+        defaults.set(true, forKey: Self.textDefaultFontMigrationKey)
+      }
     }
     if let isBold = isBold {
       properties.isBold = isBold

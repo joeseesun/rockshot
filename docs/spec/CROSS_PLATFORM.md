@@ -186,6 +186,17 @@ inline_toolbar_pinned_actions = ["pin", "ocr", "record_video", "beautify"] # mac
 last_solid_color = "#1E293B"  # 记忆上次选择的非白色纯色背景 HEX（首次默认深色而非刺眼纯白）
 last_inset_color = "#0F172A"  # 记忆上次选择的非白色内嵌留边 HEX
 show_sidebar_on_open = true   # 标注编辑窗打开时是否默认展开左侧美化边框属性栏（默认 true，开箱即见美化边框工作室）
+stroke_width = 4.0            # Windows/Linux：记忆上次标注线宽（macOS 存在 UserDefaults 并隔离 blur/counter）
+color = "#EF4444"             # Windows/Linux：记忆上次标注颜色 HEX
+dash_style = "solid"          # Windows/Linux：solid | dashed | dotted
+corner_radius = 3.0           # Windows/Linux：记忆上次矩形圆角
+blur_intensity = 10           # Windows/Linux：记忆上次打码强度（与线宽隔离）
+font_size = 22.0              # Windows/Linux：记忆上次文字字号
+font_bold = true              # Windows/Linux：记忆上次文字加粗
+blur_style = "pixelated"      # Windows/Linux：pixelated | gaussian | skeleton | solid
+arrow_path_style = "straight" # Windows/Linux：straight | curvedLeft | curvedRight
+arrow_body_style = "tapered"  # Windows/Linux：classic | tapered
+arrow_outline = true          # Windows/Linux：箭头描边开关
 
 [shortcuts]                  # 新增段；值为平台各自的写法，另一端遇到时跳过
 area = "Ctrl+Shift+4"

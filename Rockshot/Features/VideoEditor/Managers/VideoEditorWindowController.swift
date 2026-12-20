@@ -413,10 +413,6 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     guard let state else { return }
 
     let targetSize = state.exportSettings.exportSize(from: state.naturalSize)
-    let tempURL = FileManager.default.temporaryDirectory
-      .appendingPathComponent("GIFResize_\(UUID().uuidString)")
-      .appendingPathComponent(state.sourceURL.lastPathComponent)
-
     let progressOperation: VideoEditorProgressOperation = .saveGIF
     state.progressOperation = progressOperation
     state.isExporting = true
@@ -425,50 +421,33 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
 
     Task {
       var preparedSource: VideoEditorSessionStore.PreparedSourceSnapshot?
-      defer {
-        try? FileManager.default.removeItem(at: tempURL.deletingLastPathComponent())
-      }
-
       do {
         preparedSource = try await prepareSessionSourceIfNeeded(for: state)
+        let originalAccess = SandboxFileAccessManager.shared.beginAccessingURL(
+          state.originalURL.deletingLastPathComponent()
+        )
+        defer { originalAccess.stop() }
+        let staged = StagedMediaExport(
+          destination: originalAccess.url.appendingPathComponent(state.originalURL.lastPathComponent)
+        )
+        defer { staged.discard() }
         try await GIFFrameTimeline.exportEditedGIF(
           sourceURL: state.editingSourceURL,
           clips: state.clips,
           targetSize: targetSize,
           qualityPreset: state.exportSettings.gifQualityPreset,
-          outputURL: tempURL
+          outputURL: staged.renderURL
         ) { progress in
           Task { @MainActor in
             state.exportProgress = Float(progress)
             state.exportStatusMessage = progress < 0.95 ? L10n.VideoEditor.resizingFrames : L10n.VideoEditor.finalizing
           }
         }
-
-        // Replace original
-        let originalURL = state.originalURL
-        let originalAccess = SandboxFileAccessManager.shared.beginAccessingURL(originalURL)
-        defer { originalAccess.stop() }
-        let targetURL = originalAccess.url
-        let backupURL = targetURL.deletingLastPathComponent()
-          .appendingPathComponent(".\(targetURL.lastPathComponent).backup")
-
-        try? FileManager.default.removeItem(at: backupURL)
-        try FileManager.default.moveItem(at: targetURL, to: backupURL)
-        do {
-          try FileManager.default.copyItem(at: tempURL, to: targetURL)
-          try? FileManager.default.removeItem(at: backupURL)
-        } catch {
-          try? FileManager.default.removeItem(at: targetURL)
-          try? FileManager.default.moveItem(at: backupURL, to: targetURL)
-          throw error
+        try await staged.publish { [self, preparedSource] in
+          try await persistSessionAfterCommit(for: state, preparedSource: preparedSource)
         }
 
         invalidateEditedCloudState()
-        guard await persistSessionAfterCommit(for: state, preparedSource: preparedSource) else {
-          state.isExporting = false
-          showExportError(VideoEditorSessionStore.StoreError.packageUnavailable)
-          return
-        }
         state.markAsSaved()
         state.refreshSourceFileSize()
         state.isExporting = false
@@ -477,7 +456,7 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         }
         PostCaptureActionHandler.shared.copyEditedCaptureToClipboardIfEnabled(
           for: .recording,
-          url: originalAccess.url
+          url: state.originalURL
         )
         forceClose()
       } catch {
@@ -634,32 +613,22 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
           }
         }
 
-        let originalAccess = SandboxFileAccessManager.shared.beginAccessingURL(state.originalURL)
+        let originalAccess = SandboxFileAccessManager.shared.beginAccessingURL(
+          state.originalURL.deletingLastPathComponent()
+        )
         defer { originalAccess.stop() }
-        let targetURL = originalAccess.url
-        let backupURL = targetURL.deletingLastPathComponent()
-          .appendingPathComponent(".\(targetURL.lastPathComponent).backup")
-
-        try? FileManager.default.removeItem(at: backupURL)
-        try FileManager.default.moveItem(at: targetURL, to: backupURL)
-        do {
-          try FileManager.default.copyItem(at: generatedGIF, to: targetURL)
-          try? FileManager.default.removeItem(at: backupURL)
-        } catch {
-          try? FileManager.default.removeItem(at: targetURL)
-          try? FileManager.default.moveItem(at: backupURL, to: targetURL)
-          throw error
+        let targetURL = originalAccess.url.appendingPathComponent(state.originalURL.lastPathComponent)
+        let staged = StagedMediaExport(destination: targetURL)
+        defer { staged.discard() }
+        try FileManager.default.copyItem(at: generatedGIF, to: staged.renderURL)
+        try await staged.publish { [self, preparedSource] in
+          try await persistSessionAfterCommit(for: state, preparedSource: preparedSource)
         }
 
         if let metadata = state.recordingMetadata {
           try? RecordingMetadataStore.save(metadata, for: targetURL)
         }
         invalidateEditedCloudState()
-        guard await persistSessionAfterCommit(for: state, preparedSource: preparedSource) else {
-          state.isExporting = false
-          showExportError(VideoEditorSessionStore.StoreError.packageUnavailable)
-          return
-        }
         state.markAsSaved()
         state.refreshSourceFileSize()
         state.isExporting = false
@@ -764,7 +733,13 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
       var preparedSource: VideoEditorSessionStore.PreparedSourceSnapshot?
       do {
         preparedSource = try await prepareSessionSourceIfNeeded(for: state)
-        try await VideoEditorExporter.replaceOriginal(state: state) { [weak self] progress in
+        try await VideoEditorExporter.exportTrimmed(
+          state: state,
+          to: state.originalURL,
+          persistSession: { [self, preparedSource] in
+            try await persistSessionAfterCommit(for: state, preparedSource: preparedSource)
+          }
+        ) { [weak self] progress in
           Task { @MainActor in
             self?.state?.exportProgress = progress
             self?.state?.exportStatusMessage = self?.progressMessage(
@@ -773,12 +748,8 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
             ) ?? progressOperation.initialStatusMessage
           }
         }
+        try? RecordingMetadataStore.delete(for: state.originalURL)
         invalidateEditedCloudState()
-        guard await persistSessionAfterCommit(for: state, preparedSource: preparedSource) else {
-          state.isExporting = false
-          showExportError(VideoEditorSessionStore.StoreError.packageUnavailable)
-          return
-        }
         state.markAsSaved()
         state.refreshSourceFileSize()
         state.isExporting = false
@@ -878,33 +849,24 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
     )
   }
 
-  /// Cache and persist the recipe after the rendered file has been replaced.
-  /// Caching happens even if the disk manifest fails, so the current Quick Access
-  /// session can still be reopened and promoted in this app process.
-  @discardableResult
+  /// Publish the new recipe to the cache only after its manifest is durable.
   private func persistSessionAfterCommit(
     for state: VideoEditorState,
     preparedSource: VideoEditorSessionStore.PreparedSourceSnapshot?
-  ) async -> Bool {
+  ) async throws {
     guard let sourceSnapshotURL = sessionData?.sourceSnapshotURL ?? preparedSource?.sourceURL else {
       DiagnosticLogger.shared.log(
         .warning,
         .editor,
         "Video Editor session cache skipped; source snapshot missing"
       )
-      return false
+      throw VideoEditorSessionStore.StoreError.packageUnavailable
     }
 
     let snapshot = VideoEditorSessionData.snapshot(
       from: state,
       sourceSnapshotURL: sourceSnapshotURL
     )
-    if let quickAccessItemID {
-      VideoEditorManager.shared.saveSessionData(snapshot, for: quickAccessItemID)
-    } else {
-      VideoEditorManager.shared.saveSessionData(snapshot, for: state.originalURL)
-    }
-    sessionData = snapshot
 
     let didPersist = await VideoEditorSessionStore.shared.persistOffMain(
       snapshot,
@@ -915,20 +877,27 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
       DiagnosticLogger.shared.log(
         .warning,
         .editor,
-        "Video Editor session disk persistence failed; in-memory session retained",
+        "Video Editor session persistence failed; restoring previous output",
         context: ["fileName": state.originalURL.lastPathComponent]
       )
-      return false
+      throw VideoEditorSessionStore.StoreError.packageUnavailable
     }
 
-    if let reloaded = VideoEditorSessionStore.shared.load(for: state.originalURL) {
+    if preparedSource == nil {
+      if let quickAccessItemID {
+        VideoEditorManager.shared.saveSessionData(snapshot, for: quickAccessItemID)
+      } else {
+        VideoEditorManager.shared.saveSessionData(snapshot, for: state.originalURL)
+      }
+      sessionData = snapshot
+    } else if let reloaded = VideoEditorSessionStore.shared.load(for: state.originalURL) {
       sessionData = reloaded
       if let quickAccessItemID {
         VideoEditorManager.shared.saveSessionData(reloaded, for: quickAccessItemID)
       } else {
         VideoEditorManager.shared.saveSessionData(reloaded, for: state.originalURL)
       }
-    } else if preparedSource != nil {
+    } else {
       // The pending source directory has been moved into its stable package.
       // Keep the in-memory fallback usable even if the immediate signature
       // re-read races with a filesystem timestamp update.
@@ -947,7 +916,6 @@ final class VideoEditorWindowController: NSWindowController, NSWindowDelegate {
         VideoEditorManager.shared.saveSessionData(committedSnapshot, for: state.originalURL)
       }
     }
-    return true
   }
 
   private func progressMessage(

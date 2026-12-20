@@ -322,6 +322,12 @@ final class DatabaseManager: @unchecked Sendable {
       }
     }
 
+    migrator.registerMigration("v9_addUploadDestination") { db in
+      try db.alter(table: "cloudUploadRecord") { t in
+        t.add(column: "destinationID", .text)
+      }
+    }
+
     return migrator
   }
 

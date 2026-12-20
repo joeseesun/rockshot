@@ -45,6 +45,7 @@ enum VideoEditorExporter {
   static func exportTrimmed(
     state: VideoEditorState,
     to outputURL: URL,
+    persistSession: (@MainActor () async throws -> Void)? = nil,
     progress: @escaping (Float) -> Void
   ) async throws {
     let state = try await prepareSnapshot(for: state)
@@ -63,6 +64,10 @@ enum VideoEditorExporter {
     defer { outputAccess.stop() }
     let scopedOutputURL = outputAccess.url.appendingPathComponent(outputURL.lastPathComponent)
 
+    let staged = StagedMediaExport(destination: scopedOutputURL)
+    defer { staged.discard() }
+    let renderURL = staged.renderURL
+
     let hasCameraEffects = state.zoomSegments.contains { $0.isEnabled }
     let hasBackground = state.backgroundStyle != .none && state.backgroundPadding > 0
     let hasCardEffects = state.backgroundInset > 0
@@ -80,26 +85,29 @@ enum VideoEditorExporter {
     // even with no other effects (and even when muted — audio is simply dropped while
     // the video is still time-scaled).
     if hasCameraEffects || hasBackground || hasCardEffects || hasCustomAudio || hasSpeed || hasSequenceEdits || hasStudioLayers {
-      try await exportWithZooms(state: state, to: scopedOutputURL, progress: progress)
+      try await exportWithZooms(state: state, to: renderURL, progress: progress)
       try await normalizeExportAudioForCompatibilityIfNeeded(
-        at: scopedOutputURL,
+        at: renderURL,
         fileExtension: state.fileExtension
       )
+      try await staged.publish(persistSession: persistSession)
       return
     }
 
     // If muted via export settings, export without audio
     if state.exportSettings.audioMode == .mute {
-      try await exportVideoOnly(state: state, to: scopedOutputURL, progress: progress)
+      try await exportVideoOnly(state: state, to: renderURL, progress: progress)
+      try await staged.publish(persistSession: persistSession)
       return
     }
 
     // Standard export without zooms
-    try await exportStandard(state: state, to: scopedOutputURL, progress: progress)
+    try await exportStandard(state: state, to: renderURL, progress: progress)
     try await normalizeExportAudioForCompatibilityIfNeeded(
-      at: scopedOutputURL,
+      at: renderURL,
       fileExtension: state.fileExtension
     )
+    try await staged.publish(persistSession: persistSession)
   }
 
   /// Standard export without zoom effects
@@ -611,71 +619,6 @@ enum VideoEditorExporter {
       "Video-only export completed",
       context: ["output": outputURL.lastPathComponent]
     )
-  }
-
-  /// Replace original file with trimmed version
-  static func replaceOriginal(state: VideoEditorState, progress: @escaping (Float) -> Void) async throws {
-    let tempURL = FileManager.default.temporaryDirectory
-      .appendingPathComponent(UUID().uuidString)
-      .appendingPathExtension(state.fileExtension)
-
-    DiagnosticLogger.shared.log(
-      .info,
-      .export,
-      "Replace original started",
-      context: ["file": state.originalURL.lastPathComponent]
-    )
-
-    try await exportTrimmed(state: state, to: tempURL, progress: progress)
-
-    // Verify temp file was created
-    guard FileManager.default.fileExists(atPath: tempURL.path) else {
-      DiagnosticLogger.shared.log(.error, .export, "Temp file missing after export")
-      throw ExportError.exportFailed
-    }
-
-    // Replace original with temp file - use originalURL for correct target
-    let targetDirectoryAccess = SandboxFileAccessManager.shared.beginAccessingURL(
-      state.originalURL.deletingLastPathComponent()
-    )
-    defer { targetDirectoryAccess.stop() }
-
-    let targetURL = targetDirectoryAccess.url.appendingPathComponent(state.originalURL.lastPathComponent)
-
-    // Use replaceItemAt for atomic replacement (safer)
-    let backupURL = targetURL.deletingLastPathComponent()
-      .appendingPathComponent(".\(targetURL.lastPathComponent).backup")
-
-    do {
-      // Remove any existing backup
-      try? FileManager.default.removeItem(at: backupURL)
-
-      // Move original to backup
-      try FileManager.default.moveItem(at: targetURL, to: backupURL)
-      DiagnosticLogger.shared.log(.debug, .export, "Original video moved to backup before replacement")
-
-      // Move temp to original location
-      try FileManager.default.moveItem(at: tempURL, to: targetURL)
-      DiagnosticLogger.shared.log(.debug, .export, "Trimmed video moved to original location")
-
-      try? RecordingMetadataStore.delete(for: targetURL)
-
-      // Remove backup
-      try? FileManager.default.removeItem(at: backupURL)
-
-    } catch {
-      DiagnosticLogger.shared.logError(.export, error, "File replacement failed")
-      // Try to restore from backup if something went wrong
-      if FileManager.default.fileExists(atPath: backupURL.path) {
-        try? FileManager.default.moveItem(at: backupURL, to: targetURL)
-      }
-      throw error
-    }
-
-    // Verify final file
-    let finalAttributes = try? FileManager.default.attributesOfItem(atPath: targetURL.path)
-    let finalSize = finalAttributes?[.size] as? Int64 ?? 0
-    DiagnosticLogger.shared.log(.info, .export, "Replace original completed", context: ["size": "\(finalSize) bytes"])
   }
 
   /// Save trimmed video as a copy
