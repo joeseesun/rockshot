@@ -45,6 +45,7 @@ final class VideoEditorManager {
       guard !hasOpenWindows else { return }
       guard !AnnotateManager.shared.hasOpenWindows else { return }
       NSApp.revertActivationPolicyToAccessoryIfNeeded()
+      MemoryPressureCoordinator.shared.reclaimIdleMemory()
     }
   }
 

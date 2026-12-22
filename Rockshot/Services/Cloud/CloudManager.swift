@@ -821,6 +821,33 @@ final class CloudManager: ObservableObject {
 
   /// Delete a single object from cloud storage and remove local record.
   func deleteFromCloud(record: CloudUploadRecord) async throws {
+    if record.providerType == .customHTTP {
+      if let deletionURL = record.deleteURL {
+        let provider = CustomHTTPCloudProvider(uploaderID: CustomHTTPCloudProvider.storedUploaderID())
+        try await provider.deleteRemote(url: deletionURL)
+        CloudUploadHistoryStore.shared.remove(id: record.id)
+        cleanupThumbnail(recordId: record.id)
+        AppToastManager.shared.show(
+          message: AreaSelectionStyleOption.prefersChinese ? "已从远端删除" : "Deleted from remote storage",
+          style: .success,
+          duration: 1.6,
+          variant: .compact
+        )
+        return
+      }
+      CloudUploadHistoryStore.shared.remove(id: record.id)
+      cleanupThumbnail(recordId: record.id)
+      AppToastManager.shared.show(
+        message: AreaSelectionStyleOption.prefersChinese
+          ? "当前自定义上传器未配置删除链接，仅移除了本地记录"
+          : "No deletion URL configured; removed local record only",
+        style: .info,
+        duration: 2.2,
+        variant: .compact
+      )
+      return
+    }
+
     if !record.providerType.supportsRemoteDelete {
       removeRecordWithDeletePage(record)
       return

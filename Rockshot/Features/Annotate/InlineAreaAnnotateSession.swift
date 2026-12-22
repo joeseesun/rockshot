@@ -64,6 +64,8 @@ nonisolated enum InlineAreaKeyAction: Equatable {
   case finish
   case finishAndPin
   case copyCurrentImage
+  case copyCurrentImageWithoutHistory
+  case fitSelectionToContent
   case copyMagnifierColor
   case toggleMagnifierColorFormat
   case setMoveModifierActive(Bool)
@@ -166,6 +168,8 @@ final class InlineAreaAnnotateSession: ObservableObject {
   private var lastTrackedScreenPoint: CGPoint?
   private var hoverEventCount = 0
   private var polledPointerMoveCount = 0
+  private var preFitSelectionRect: CGRect?
+  private var fitTask: Task<Void, Never>?
 
   init(
     primaryDisplayID: CGDirectDisplayID,
@@ -177,6 +181,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
     defaults: UserDefaults = .standard,
     context: CaptureContext = .empty,
     prefetchedContentTask: ShareableContentPrefetchTask? = nil,
+    initialWindowSnapshot: WindowSelectionSnapshot? = nil,
     excludeOwnApplication: Bool = false,
     onStartScrollingCapture: ((CGRect) -> Void)? = nil,
     onStartRecording: ((CGRect, RecordingOutputMode, Bool) -> Void)? = nil,
@@ -242,19 +247,22 @@ final class InlineAreaAnnotateSession: ObservableObject {
           self?.objectWillChange.send()
         }
       }
+    self.windowSelectionSnapshot = initialWindowSnapshot
     // Session always starts in `.selecting` — hide the real cursor for every display up
     // front; `beginAnnotating(with:)` shows it again once selection ends.
     cursorHider.hide(displayIDs: Set(displays.map(\.displayID)))
     startPointerTracking()
-    startWindowSelectionQuery(prefetchedContentTask: prefetchedContentTask, excludeOwnApplication: excludeOwnApplication)
     if autoDetectElementUnderCursor {
       SmartElementQueryService.shared.ensureAccessibilityPermission()
+      SmartElementQueryService.shared.cancelPendingQueries()
     }
     subscribeToSmartElementHighlights()
+    startWindowSelectionQuery(prefetchedContentTask: prefetchedContentTask, excludeOwnApplication: excludeOwnApplication)
   }
 
   deinit {
     windowSelectionTask?.cancel()
+    fitTask?.cancel()
   }
 
   private func subscribeToSmartElementHighlights() {
@@ -262,6 +270,11 @@ final class InlineAreaAnnotateSession: ObservableObject {
       .receive(on: DispatchQueue.main)
       .sink { [weak self] rect in
         guard let self, autoDetectElementUnderCursor, phase == .selecting else { return }
+        if let rect, let windowFrame = hoveredWindowCandidate?.target.frame {
+          guard windowFrame.insetBy(dx: -24, dy: -24).intersects(rect) else {
+            return
+          }
+        }
         hoveredSmartElementRect = rect
       }
   }
@@ -290,13 +303,18 @@ final class InlineAreaAnnotateSession: ObservableObject {
     excludeOwnApplication: Bool
   ) {
     guard autoDetectWindowUnderCursor else { return }
+    let hasInitialSnapshot = windowSelectionSnapshot != nil
     windowSelectionTask = Task { [weak self] in
       await Task.yield()
       guard !Task.isCancelled, let self else { return }
-      let immediate = WindowSelectionQueryService.prepareImmediateSnapshot(
-        excludeOwnApplication: excludeOwnApplication
-      )
-      self.applyWindowSelectionSnapshot(immediate)
+      if hasInitialSnapshot {
+        self.applyWindowSelectionSnapshot(self.windowSelectionSnapshot)
+      } else {
+        let immediate = WindowSelectionQueryService.prepareImmediateSnapshot(
+          excludeOwnApplication: excludeOwnApplication
+        )
+        self.applyWindowSelectionSnapshot(immediate)
+      }
       let snapshot = await WindowSelectionQueryService.prepareSnapshot(
         prefetchedContentTask: prefetchedContentTask,
         excludeOwnApplication: excludeOwnApplication
@@ -311,9 +329,27 @@ final class InlineAreaAnnotateSession: ObservableObject {
     screenPoint: CGPoint? = nil
   ) {
     if let snapshot {
-      if !snapshot.orderedCandidates.isEmpty || windowSelectionSnapshot == nil {
-        windowSelectionSnapshot = snapshot
+      let resolved = snapshot.preservingMissingDisplays(from: windowSelectionSnapshot)
+      if !resolved.orderedCandidates.isEmpty || windowSelectionSnapshot == nil {
+        windowSelectionSnapshot = resolved
       }
+      var perDisplayCounts: [CGDirectDisplayID: Int] = [:]
+      for candidate in resolved.orderedCandidates {
+        perDisplayCounts[candidate.target.displayID, default: 0] += 1
+      }
+      let summary = perDisplayCounts
+        .sorted { $0.key < $1.key }
+        .map { "\($0.key):\($0.value)" }
+        .joined(separator: ",")
+      DiagnosticLogger.shared.log(
+        .debug,
+        .capture,
+        "Inline area annotate window snapshot applied",
+        context: [
+          "total": "\(resolved.orderedCandidates.count)",
+          "byDisplay": summary,
+        ]
+      )
     } else if windowSelectionSnapshot == nil {
       windowSelectionSnapshot = nil
     }
@@ -351,20 +387,22 @@ final class InlineAreaAnnotateSession: ObservableObject {
       hoveredSmartElementRect = nil
       return
     }
-    let previousOwnerPID = hoveredWindowCandidate?.target.ownerPID
+    let previousWindowID = hoveredWindowCandidate?.target.windowID
     hoveredWindowCandidate = windowSelectionSnapshot?.hitTest(at: point)
     // Also layers in element-level detection (a button, a popup, an element inside a browser
     // page) on top of the whole-window highlight, when that's separately turned on — the
     // result arrives later via `subscribeToSmartElementHighlights` and updates
     // `hoveredSmartElementRect` once it does.
     guard autoDetectElementUnderCursor else { return }
+    let currentWindowID = hoveredWindowCandidate?.target.windowID
+    if currentWindowID != previousWindowID {
+      hoveredSmartElementRect = nil
+      SmartElementQueryService.shared.resetForWindowChange()
+    }
     guard let ownerPID = hoveredWindowCandidate?.target.ownerPID else {
       hoveredSmartElementRect = nil
       SmartElementQueryService.shared.cancelPendingQueries()
       return
-    }
-    if ownerPID != previousOwnerPID {
-      hoveredSmartElementRect = nil
     }
     // `updateLocation(_:pid:)`, not `updateMouseLocation(pid:)`: the latter internally
     // re-reads `CGEvent(source: nil)?.location`, which can go stale if anything else is
@@ -566,6 +604,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
 
   func moveSelection(to localRect: CGRect, refreshImage: Bool) {
     guard !isIntelligenceBusy else { return }
+    clearSelectionFitState()
     let clampedRect = clampedSelectionRect(localRect.standardized)
     guard refreshImage else {
       selectionRect = clampedRect
@@ -578,7 +617,14 @@ final class InlineAreaAnnotateSession: ObservableObject {
   }
 
   func resizeSelection(to localRect: CGRect, previousRect: CGRect) {
+    resizeSelection(to: localRect, previousRect: previousRect, clearFitState: true)
+  }
+
+  private func resizeSelection(to localRect: CGRect, previousRect: CGRect, clearFitState: Bool) {
     guard !isIntelligenceBusy else { return }
+    if clearFitState {
+      clearSelectionFitState()
+    }
     let clampedRect = clampedSelectionRect(localRect.standardized)
     guard clampedRect.width > 5,
           clampedRect.height > 5,
@@ -595,6 +641,91 @@ final class InlineAreaAnnotateSession: ObservableObject {
     selectionRect = crop.localRect
     lastBackdropCropImage = crop.image
     state.replaceSourceImagePreservingAnnotations(crop.image, annotationOffset: annotationOffset)
+  }
+
+  private func clearSelectionFitState() {
+    fitTask?.cancel()
+    fitTask = nil
+    preFitSelectionRect = nil
+  }
+
+  func toggleFitSelectionToContent() {
+    guard phase == .annotating, !isIntelligenceBusy, let currentRect = selectionRect else { return }
+    let decision = SelectionEdgeFitService.resolveToggle(currentRect: currentRect, preFitRect: preFitSelectionRect)
+    if let restoreRect = decision.restoreRect {
+      preFitSelectionRect = nil
+      fitTask?.cancel()
+      fitTask = nil
+      resizeSelection(to: restoreRect, previousRect: currentRect, clearFitState: false)
+      AppToastManager.shared.show(
+        message: AreaSelectionStyleOption.prefersChinese ? "已恢复原选区" : "Restored original selection",
+        style: .info,
+        duration: 1.2,
+        variant: .compact
+      )
+      return
+    }
+    guard decision.shouldScan else { return }
+    let screenRect = self.screenRect(for: currentRect)
+    guard let displayID = Self.primaryDisplayID(
+      for: screenRect,
+      screenFramesByDisplayID: screenFramesByDisplayID,
+      fallback: primaryDisplayID
+    ),
+    let display = displays.first(where: { $0.displayID == displayID }) else {
+      return
+    }
+
+    let image = display.backdropCGImage
+    let displayLocalFrame = display.localFrame
+    let backingScale = display.backdropScaleFactor
+    let tolerance = ScreenRulerPreferences().edgeTolerance
+
+    fitTask?.cancel()
+    let applyFitted: @MainActor (CGRect?) -> Void = { [weak self] fittedRect in
+      guard let self, self.phase == .annotating, self.selectionRect == currentRect else { return }
+      guard let fittedRect else {
+        AppToastManager.shared.show(
+          message: AreaSelectionStyleOption.prefersChinese ? "未检测到清晰内容边缘" : "No clear content edges found",
+          style: .info,
+          duration: 1.3,
+          variant: .compact
+        )
+        return
+      }
+      self.preFitSelectionRect = currentRect
+      self.resizeSelection(to: fittedRect, previousRect: currentRect, clearFitState: false)
+      AppToastManager.shared.show(
+        message: AreaSelectionStyleOption.prefersChinese ? "已贴合内容边缘（再按 B 还原）" : "Fitted to content edges (B to restore)",
+        style: .success,
+        duration: 1.4,
+        variant: .compact
+      )
+    }
+
+    if SelectionEdgeFitService.pixelCount(of: currentRect, backingScale: backingScale) > SelectionEdgeFitService.backgroundThresholdPixels {
+      fitTask = Task { @MainActor [weak self] in
+        let fitted = await Task.detached(priority: .userInitiated) {
+          SelectionEdgeFitService.fit(
+            selectionRect: currentRect,
+            in: image,
+            imageFrameInLocalCoords: displayLocalFrame,
+            tolerance: tolerance
+          )
+        }.value
+        guard !Task.isCancelled else { return }
+        self?.fitTask = nil
+        applyFitted(fitted)
+      }
+    } else {
+      let fitted = SelectionEdgeFitService.fit(
+        selectionRect: currentRect,
+        in: image,
+        imageFrameInLocalCoords: displayLocalFrame,
+        tolerance: tolerance
+      )
+      applyFitted(fitted)
+    }
   }
 
   func clampedSelectionPreview(for localRect: CGRect) -> CGRect {
@@ -635,6 +766,12 @@ final class InlineAreaAnnotateSession: ObservableObject {
       return true
     case .copyCurrentImage:
       copyCurrentImage()
+      return true
+    case .copyCurrentImageWithoutHistory:
+      copyCurrentImageWithoutHistory()
+      return true
+    case .fitSelectionToContent:
+      toggleFitSelectionToContent()
       return true
     case .copyMagnifierColor:
       // Only claim the key when the magnifier was actually active — otherwise this falls
@@ -827,11 +964,13 @@ final class InlineAreaAnnotateSession: ObservableObject {
   }
 
   func cancel() {
+    clearSelectionFitState()
     state.flushPendingWheelTransaction()
     complete(.failure(.cancelled))
   }
 
   func windowDidClose() {
+    clearSelectionFitState()
     complete(.failure(.cancelled), closeWindow: false)
   }
 
@@ -890,6 +1029,7 @@ final class InlineAreaAnnotateSession: ObservableObject {
 
   private func finish(pinToScreen: Bool) async {
     guard phase == .annotating else { return }
+    clearSelectionFitState()
     state.flushPendingWheelTransaction()
     state.commitTextEditing()
     stopIntelligence()
@@ -991,6 +1131,27 @@ final class InlineAreaAnnotateSession: ObservableObject {
       message: L10n.Common.copiedToClipboard,
       style: .success,
       duration: 1.5,
+      variant: .compact
+    )
+  }
+
+  func copyCurrentImageWithoutHistory() {
+    guard phase == .annotating else { return }
+    clearSelectionFitState()
+    state.commitTextEditing()
+    guard let image = AnnotateExporter.renderFinalImage(state: state) else { return }
+    cursorHider.showAll()
+    NSCursor.arrow.set()
+    for window in windows.allObjects {
+      window.orderOut(nil)
+    }
+    ClipboardHelper.copyImageConcealed(image)
+    SoundManager.playCopy()
+    complete(.failure(.cancelled))
+    _ = AppToastManager.shared.show(
+      message: AreaSelectionStyleOption.prefersChinese ? "已无痕复制（未保存历史）" : "Copied without history",
+      style: .success,
+      duration: 1.6,
       variant: .compact
     )
   }
@@ -1542,6 +1703,14 @@ final class InlineAreaAnnotateSession: ObservableObject {
       return .copyCurrentImage
     }
 
+    if !activeLocalTextResponder, matchesCopyWithoutHistoryShortcut(event) {
+      return .copyCurrentImageWithoutHistory
+    }
+
+    if !activeLocalTextResponder, matchesFitSelectionShortcut(event) {
+      return .fitSelectionToContent
+    }
+
     if matchesMoveModifierKey(event) {
       return .setMoveModifierActive(event.type == .keyDown)
     }
@@ -1565,6 +1734,23 @@ final class InlineAreaAnnotateSession: ObservableObject {
   nonisolated static func matchesCancelShortcut(_ event: NSEvent) -> Bool {
     guard event.type == .keyDown else { return false }
     return event.keyCode == 53
+  }
+
+  /// ⌥⇧⌘C copies the current annotated selection as concealed/transient without saving history.
+  nonisolated static func matchesCopyWithoutHistoryShortcut(_ event: NSEvent) -> Bool {
+    guard event.type == .keyDown else { return false }
+    let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+    guard flags.contains(.command),
+          flags.contains(.shift),
+          flags.contains(.option),
+          !flags.contains(.control) else { return false }
+    return event.keyCode == 8 || event.charactersIgnoringModifiers?.lowercased() == "c"
+  }
+
+  /// Plain "B" (no modifiers) fits the selection inward to sharp content edges, or restores it.
+  nonisolated static func matchesFitSelectionShortcut(_ event: NSEvent) -> Bool {
+    guard event.type == .keyDown, event.keyCode == 11 else { return false } // kVK_ANSI_B
+    return event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
   }
 
   /// Plain "C" (no modifiers), matching `AreaSelectionOverlayView.copyMagnifierColorIfActive`.

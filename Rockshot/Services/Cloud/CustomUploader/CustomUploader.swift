@@ -22,6 +22,12 @@ nonisolated struct CustomUploader: Codable, Equatable, Identifiable, Sendable {
     case patch = "PATCH"
   }
 
+  enum DeletionHTTPMethod: String, Codable, CaseIterable, Sendable {
+    case delete = "DELETE"
+    case get = "GET"
+    case post = "POST"
+  }
+
   /// Ordered name/value pair used for headers, query parameters and form fields.
   struct KeyValue: Codable, Equatable, Hashable, Sendable {
     var key: String
@@ -125,6 +131,7 @@ nonisolated struct CustomUploader: Codable, Equatable, Identifiable, Sendable {
   var responseURL: ResponseExtractor
   var thumbnailURL: ResponseExtractor?
   var deletionURL: ResponseExtractor?
+  var deletionMethod: DeletionHTTPMethod
   var errorMessage: ResponseExtractor?
   var timeout: TimeInterval
 
@@ -139,6 +146,7 @@ nonisolated struct CustomUploader: Codable, Equatable, Identifiable, Sendable {
     responseURL: ResponseExtractor = .plainText,
     thumbnailURL: ResponseExtractor? = nil,
     deletionURL: ResponseExtractor? = nil,
+    deletionMethod: DeletionHTTPMethod = .delete,
     errorMessage: ResponseExtractor? = nil,
     timeout: TimeInterval = CustomUploader.defaultTimeout
   ) {
@@ -152,6 +160,7 @@ nonisolated struct CustomUploader: Codable, Equatable, Identifiable, Sendable {
     self.responseURL = responseURL
     self.thumbnailURL = thumbnailURL
     self.deletionURL = deletionURL
+    self.deletionMethod = deletionMethod
     self.errorMessage = errorMessage
     self.timeout = timeout
   }
@@ -168,7 +177,7 @@ nonisolated struct CustomUploader: Codable, Equatable, Identifiable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case id, name, method, url, headers, query, body
-    case responseURL, thumbnailURL, deletionURL, errorMessage, timeout
+    case responseURL, thumbnailURL, deletionURL, deletionMethod, errorMessage, timeout
   }
 
   init(from decoder: Decoder) throws {
@@ -185,6 +194,8 @@ nonisolated struct CustomUploader: Codable, Equatable, Identifiable, Sendable {
     responseURL = (try? container.decodeIfPresent(ResponseExtractor.self, forKey: .responseURL)) ?? .plainText
     thumbnailURL = (try? container.decodeIfPresent(ResponseExtractor.self, forKey: .thumbnailURL)) ?? nil
     deletionURL = (try? container.decodeIfPresent(ResponseExtractor.self, forKey: .deletionURL)) ?? nil
+    let deletionMethodRaw = (try? container.decodeIfPresent(String.self, forKey: .deletionMethod)) ?? nil
+    deletionMethod = deletionMethodRaw.flatMap { DeletionHTTPMethod(rawValue: $0.uppercased()) } ?? .delete
     errorMessage = (try? container.decodeIfPresent(ResponseExtractor.self, forKey: .errorMessage)) ?? nil
     let decodedTimeout = (try? container.decodeIfPresent(Double.self, forKey: .timeout)) ?? nil
     timeout = decodedTimeout.flatMap { $0 > 0 ? $0 : nil } ?? Self.defaultTimeout
@@ -202,6 +213,7 @@ nonisolated struct CustomUploader: Codable, Equatable, Identifiable, Sendable {
     try container.encode(responseURL, forKey: .responseURL)
     try container.encodeIfPresent(thumbnailURL, forKey: .thumbnailURL)
     try container.encodeIfPresent(deletionURL, forKey: .deletionURL)
+    try container.encode(deletionMethod.rawValue, forKey: .deletionMethod)
     try container.encodeIfPresent(errorMessage, forKey: .errorMessage)
     try container.encode(timeout, forKey: .timeout)
   }

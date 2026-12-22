@@ -39,14 +39,16 @@ final class SmartElementQueryService {
 
   // MARK: - State
 
-  private let inputSubject = PassthroughSubject<(CGPoint, Int32?, UInt64), Never>()
+  private let inputSubject = PassthroughSubject<(point: CGPoint, pid: Int32?, cancelGeneration: UInt64, requestGeneration: UInt64), Never>()
   private let detectedSubject = PassthroughSubject<CGRect?, Never>()
   private let queryQueue = DispatchQueue(
     label: "ai.qiaomu.rockshot.smart-element-query",
     qos: .userInteractive
   )
   private let generationLock = NSLock()
-  private var queryGeneration: UInt64 = 0
+  private var cancelGeneration: UInt64 = 0
+  private var requestGeneration: UInt64 = 0
+  private var lastEmittedRequestGeneration: UInt64 = 0
   private var cancellables = Set<AnyCancellable>()
   private var lastEmittedRect: CGRect?
   private var hasEmittedAtLeastOnce = false
@@ -69,25 +71,37 @@ final class SmartElementQueryService {
     bindPipeline()
   }
 
-  private func nextGeneration() -> UInt64 {
+  private func nextRequestGenerations() -> (cancelGeneration: UInt64, requestGeneration: UInt64) {
     generationLock.lock()
     defer { generationLock.unlock() }
-    queryGeneration &+= 1
-    return queryGeneration
+    requestGeneration &+= 1
+    return (cancelGeneration, requestGeneration)
   }
 
-  private func isCurrentGeneration(_ generation: UInt64) -> Bool {
+  private func bumpCancelGeneration() -> UInt64 {
     generationLock.lock()
     defer { generationLock.unlock() }
-    return queryGeneration == generation
+    cancelGeneration &+= 1
+    return cancelGeneration
+  }
+
+  private func isCurrentCancelGeneration(_ generation: UInt64) -> Bool {
+    generationLock.lock()
+    defer { generationLock.unlock() }
+    return cancelGeneration == generation
   }
 
   private func bindPipeline() {
     inputSubject
       .throttle(for: .milliseconds(debounceMilliseconds), scheduler: DispatchQueue.main, latest: true)
       .receive(on: queryQueue)
-      .sink { [weak self] point, pid, generation in
-        self?.queryElement(at: point, pid: pid, expectedGeneration: generation)
+      .sink { [weak self] input in
+        self?.queryElement(
+          at: input.point,
+          pid: input.pid,
+          expectedGeneration: input.cancelGeneration,
+          expectedRequestGeneration: input.requestGeneration
+        )
       }
       .store(in: &cancellables)
   }
@@ -106,8 +120,8 @@ final class SmartElementQueryService {
   /// `updateLocation(_:pid:)` instead.
   func updateMouseLocation(pid: Int32? = nil) {
     guard let location = CGEvent(source: nil)?.location else { return }
-    let generation = nextGeneration()
-    inputSubject.send((location, pid, generation))
+    let generations = nextRequestGenerations()
+    inputSubject.send((point: location, pid: pid, cancelGeneration: generations.cancelGeneration, requestGeneration: generations.requestGeneration))
   }
 
   /// Push an explicit screen point (Quartz global coordinates, top-left origin — the same
@@ -115,24 +129,34 @@ final class SmartElementQueryService {
   /// already have a live, correct cursor position and can't rely on `updateMouseLocation`'s
   /// internal re-read — see its doc comment for why that can go stale.
   func updateLocation(_ point: CGPoint, pid: Int32? = nil) {
-    let generation = nextGeneration()
-    inputSubject.send((point, pid, generation))
+    let generations = nextRequestGenerations()
+    inputSubject.send((point: point, pid: pid, cancelGeneration: generations.cancelGeneration, requestGeneration: generations.requestGeneration))
   }
 
   /// Push an explicit point through the debounced input pipeline.
   /// Internal so tests can exercise the debounce/dedup without depending on
   /// the real cursor position. Not part of the production call surface.
   internal func pushInputForTesting(point: CGPoint, pid: Int32?) {
-    let generation = nextGeneration()
-    inputSubject.send((point, pid, generation))
+    let generations = nextRequestGenerations()
+    inputSubject.send((point: point, pid: pid, cancelGeneration: generations.cancelGeneration, requestGeneration: generations.requestGeneration))
+  }
+
+  /// Drop in-flight queries and reset dedup when focus crosses into another window,
+  /// without emitting `nil` through `elementDetectedPublisher`.
+  func resetForWindowChange() {
+    _ = bumpCancelGeneration()
+    lastEmittedRect = nil
+    hasEmittedAtLeastOnce = false
+    lastEmittedRequestGeneration = 0
   }
 
   /// Clear the current highlight and forget the last emission so the next query
   /// will always emit (even if it matches the previous rect).
   func cancelPendingQueries() {
-    _ = nextGeneration()
+    _ = bumpCancelGeneration()
     lastEmittedRect = nil
     hasEmittedAtLeastOnce = false
+    lastEmittedRequestGeneration = 0
     detectedSubject.send(nil)
   }
 
@@ -162,13 +186,18 @@ final class SmartElementQueryService {
   /// Direct query entry point. Public to the test target via `@testable import`;
   /// production callers go through `updateMouseLocation(pid:)` so the input is
   /// debounced. Tests may call this directly to bypass timing.
-  internal func queryElement(at point: CGPoint, pid: Int32?, expectedGeneration: UInt64? = nil) {
-    if let expectedGeneration, !isCurrentGeneration(expectedGeneration) {
+  internal func queryElement(
+    at point: CGPoint,
+    pid: Int32?,
+    expectedGeneration: UInt64? = nil,
+    expectedRequestGeneration: UInt64? = nil
+  ) {
+    if let expectedGeneration, !isCurrentCancelGeneration(expectedGeneration) {
       return
     }
     guard permissionChecker() else {
       logPermissionDeniedOnce()
-      emit(nil, expectedGeneration: expectedGeneration)
+      emit(nil, expectedGeneration: expectedGeneration, expectedRequestGeneration: expectedRequestGeneration)
       return
     }
 
@@ -176,11 +205,11 @@ final class SmartElementQueryService {
 
     guard let raw = snapshotProvider.snapshot(at: point, pid: pid) else {
       DiagnosticLogger.shared.log(.debug, .capture, "snapshotProvider.snapshot returned nil")
-      emit(nil, expectedGeneration: expectedGeneration)
+      emit(nil, expectedGeneration: expectedGeneration, expectedRequestGeneration: expectedRequestGeneration)
       return
     }
 
-    if let expectedGeneration, !isCurrentGeneration(expectedGeneration) {
+    if let expectedGeneration, !isCurrentCancelGeneration(expectedGeneration) {
       return
     }
 
@@ -193,7 +222,7 @@ final class SmartElementQueryService {
         "Smart element capture: no meaningful element after walk",
         context: ["rawRole": raw.role ?? "nil", "rawSize": "\(raw.size)"]
       )
-      emit(nil, expectedGeneration: expectedGeneration)
+      emit(nil, expectedGeneration: expectedGeneration, expectedRequestGeneration: expectedRequestGeneration)
       return
     }
 
@@ -204,7 +233,7 @@ final class SmartElementQueryService {
         "Smart element capture: no screen contains AX rect",
         context: ["axRect": "\(meaningful.rect)"]
       )
-      emit(nil, expectedGeneration: expectedGeneration)
+      emit(nil, expectedGeneration: expectedGeneration, expectedRequestGeneration: expectedRequestGeneration)
       return
     }
 
@@ -218,13 +247,21 @@ final class SmartElementQueryService {
         "flippedRect": "\(flippedRect)",
       ]
     )
-    emit(flippedRect, expectedGeneration: expectedGeneration)
+    emit(flippedRect, expectedGeneration: expectedGeneration, expectedRequestGeneration: expectedRequestGeneration)
   }
 
-  private func emit(_ rect: CGRect?, expectedGeneration: UInt64? = nil) {
+  private func emit(
+    _ rect: CGRect?,
+    expectedGeneration: UInt64? = nil,
+    expectedRequestGeneration: UInt64? = nil
+  ) {
     let block = { [weak self] in
       guard let self = self else { return }
-      if let expectedGeneration, !self.isCurrentGeneration(expectedGeneration) { return }
+      if let expectedGeneration, !self.isCurrentCancelGeneration(expectedGeneration) { return }
+      if let reqGen = expectedRequestGeneration {
+        if reqGen < self.lastEmittedRequestGeneration { return }
+        self.lastEmittedRequestGeneration = reqGen
+      }
       if self.hasEmittedAtLeastOnce && rect == self.lastEmittedRect { return }
       self.hasEmittedAtLeastOnce = true
       self.lastEmittedRect = rect

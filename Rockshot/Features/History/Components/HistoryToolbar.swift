@@ -10,9 +10,13 @@ import SwiftUI
 struct HistoryToolbar: View {
   @Binding var searchText: String
   let selectedCount: Int
+  let selectedImageCount: Int
   let canSelectAll: Bool
   let onSelectAll: () -> Void
   let onClearSelection: () -> Void
+  let onCompareSelection: () -> Void
+  let onBatchOCRSelection: () -> Void
+  let onExportPDFSelection: () -> Void
   let onDeleteSelection: () -> Void
 
   @AppStorage(PreferencesKeys.historyBackgroundStyle) private var backgroundStyle: HistoryBackgroundStyle =
@@ -69,6 +73,30 @@ struct HistoryToolbar: View {
       )
       .font(.system(size: 11, weight: .semibold))
       .foregroundColor(.primary.opacity(0.84))
+
+      if selectedImageCount == 2 {
+        selectionButton(
+          title: AreaSelectionStyleOption.prefersChinese ? "对比两图" : "Compare",
+          systemName: "square.split.2x1",
+          action: onCompareSelection
+        )
+      }
+
+      if selectedImageCount >= 2 {
+        selectionButton(
+          title: AreaSelectionStyleOption.prefersChinese ? "合并识字" : "Combined OCR",
+          systemName: "doc.text.viewfinder",
+          action: onBatchOCRSelection
+        )
+      }
+
+      if selectedImageCount >= 1 {
+        selectionButton(
+          title: AreaSelectionStyleOption.prefersChinese ? "导出 PDF" : "Export PDF",
+          systemName: "doc.richtext",
+          action: onExportPDFSelection
+        )
+      }
 
       if canSelectAll {
         selectionButton(

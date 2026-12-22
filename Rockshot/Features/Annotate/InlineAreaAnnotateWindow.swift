@@ -131,6 +131,7 @@ final class InlineAreaAnnotateCoordinator {
     outputFormat: ImageFormat,
     context: CaptureContext = .empty,
     prefetchedContentTask: ShareableContentPrefetchTask? = nil,
+    initialWindowSnapshot: WindowSelectionSnapshot? = nil,
     excludeOwnApplication: Bool = false,
     onStartScrollingCapture: ((CGRect) -> Void)? = nil,
     onStartRecording: ((CGRect, RecordingOutputMode, Bool) -> Void)? = nil,
@@ -220,6 +221,7 @@ final class InlineAreaAnnotateCoordinator {
       outputFormat: outputFormat,
       context: context,
       prefetchedContentTask: prefetchedContentTask,
+      initialWindowSnapshot: initialWindowSnapshot,
       excludeOwnApplication: excludeOwnApplication,
       onStartScrollingCapture: wrappedOnStartScrollingCapture,
       onStartRecording: wrappedOnStartRecording,
@@ -356,7 +358,7 @@ final class InlineAreaAnnotatePanel: NSPanel {
       display: display
     )
     .preferredColorScheme(ThemeManager.shared.systemAppearance)
-    containerView.updateRootView(rootView)
+    containerView.updateRootView(rootView, session: session)
   }
 
   override var canBecomeKey: Bool {
@@ -498,16 +500,23 @@ private final class InlineAreaBackdropContainerView: NSView {
     CATransaction.commit()
   }
 
-  func updateRootView<Content: View>(_ rootView: Content) {
+  func updateRootView<Content: View>(_ rootView: Content, session: InlineAreaAnnotateSession) {
+    hostingView.session = session
+    hostingView.resetForwardedMouseTarget()
     hostingView.rootView = AnyView(rootView)
   }
 
   func clearRootView() {
+    hostingView.session = nil
+    hostingView.resetForwardedMouseTarget()
     hostingView.rootView = AnyView(EmptyView())
   }
 }
 
-private final class InlineAreaHostingView: NSHostingView<AnyView> {
+final class InlineAreaHostingView: NSHostingView<AnyView> {
+  weak var session: InlineAreaAnnotateSession?
+  private weak var forwardedMouseTarget: NSView?
+
   convenience init<Content: View>(rootView: Content) {
     self.init(rootView: AnyView(rootView))
   }
@@ -521,8 +530,47 @@ private final class InlineAreaHostingView: NSHostingView<AnyView> {
     fatalError("init(coder:) has not been implemented")
   }
 
+  func resetForwardedMouseTarget() {
+    forwardedMouseTarget = nil
+  }
+
   override func acceptsFirstMouse(for _: NSEvent?) -> Bool {
     true
+  }
+
+  override func mouseDown(with event: NSEvent) {
+    forwardedMouseTarget = nil
+    // When click #1 transitions from `.selecting` to `.annotating`, AppKit caches this
+    // hosting view as the multi-click recipient (`_lastLeftHit`) and sends the immediately
+    // following double/triple click here instead of hit-testing the newly mounted annotating
+    // subviews. Re-hit-test and forward directly so immediate double-click confirm works.
+    if session?.phase == .annotating, event.clickCount >= 2 {
+      layoutSubtreeIfNeeded()
+      let pointInSuperview = superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
+      if let target = hitTest(pointInSuperview), target !== self {
+        forwardedMouseTarget = target
+        target.mouseDown(with: event)
+        return
+      }
+    }
+    super.mouseDown(with: event)
+  }
+
+  override func mouseDragged(with event: NSEvent) {
+    if let target = forwardedMouseTarget {
+      target.mouseDragged(with: event)
+      return
+    }
+    super.mouseDragged(with: event)
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    if let target = forwardedMouseTarget {
+      forwardedMouseTarget = nil
+      target.mouseUp(with: event)
+      return
+    }
+    super.mouseUp(with: event)
   }
 }
 

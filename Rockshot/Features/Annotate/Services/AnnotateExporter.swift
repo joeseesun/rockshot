@@ -24,15 +24,91 @@ final class AnnotateExporter {
     DiagnosticLogger.shared.log(.info, .annotate, "Save As dialog opened")
     guard state.hasImage else { return }
     let panel = NSSavePanel()
-    panel.allowedContentTypes = ImageFormatOption.savePanelContentTypes
+    panel.allowedContentTypes = ImageFormatOption.savePanelContentTypes + [.pdf]
     panel.nameFieldStringValue = generateFileName(from: state.sourceURL, isCombine: state.isCombineMode)
     panel.canCreateDirectories = true
 
     if panel.runModal() == .OK, let url = panel.url {
+      if url.pathExtension.lowercased() == "pdf" {
+        exportAsSearchablePDF(state: state, to: url, closeWindow: closeWindow)
+        return
+      }
       guard confirmTransparencyLossIfNeeded(state: state, targetURL: url) else { return }
       let didSave = save(state: state, to: url)
       if didSave && closeWindow {
         NSApp.keyWindow?.close()
+      }
+    }
+  }
+
+  /// Exports the annotated image as a PDF while stripping any OCR text overlapping `.blur` items.
+  private static func exportAsSearchablePDF(state: AnnotateState, to url: URL, closeWindow: Bool) {
+    guard let image = renderFinalImage(state: state),
+          let cgImage = bestCGImage(from: image),
+          let sourceImage = state.sourceImage else {
+      return
+    }
+
+    let sourceSize = sourceImage.size
+    let renderedWidth = CGFloat(cgImage.width)
+    let renderedHeight = CGFloat(cgImage.height)
+    let scaleX = sourceSize.width > 0 ? renderedWidth / sourceSize.width : 1.0
+    let scaleY = sourceSize.height > 0 ? renderedHeight / sourceSize.height : 1.0
+
+    // Convert bottom-left annotation bounds into top-left pixel rects.
+    let redactedPixelRects: [CGRect] = state.annotations.compactMap { item in
+      guard case .blur = item.type else { return nil }
+      let b = item.bounds.standardized
+      guard b.width > 0, b.height > 0 else { return nil }
+      return CGRect(
+        x: b.minX * scaleX,
+        y: (sourceSize.height - b.maxY) * scaleY,
+        width: b.width * scaleX,
+        height: b.height * scaleY
+      )
+    }
+
+    Task { @MainActor in
+      var lines: [SearchablePDFTextLine] = []
+      let req = OCRRequest(
+        image: cgImage,
+        preferredLanguageIdentifier: AppLanguageManager.shared.activeOCRLanguageIdentifier,
+        contentType: .denseDocument
+      )
+      if let result = try? await OCRService.shared.recognizeLayout(req) {
+        lines = SearchablePDFExporter.textLines(
+          from: result,
+          imageWidth: cgImage.width,
+          imageHeight: cgImage.height
+        )
+      }
+      let page = SearchablePDFPageInput(
+        image: cgImage,
+        textLines: lines,
+        redactedPixelRects: redactedPixelRects
+      )
+      do {
+        try await Task.detached(priority: .userInitiated) {
+          try SearchablePDFExporter.export(
+            pages: [page],
+            to: url,
+            pageSize: .picture,
+            searchableText: true
+          )
+        }.value
+        SoundManager.playSave()
+        AppToastManager.shared.show(
+          message: AreaSelectionStyleOption.prefersChinese ? "已导出安全可搜索 PDF" : "Exported searchable PDF",
+          style: .success,
+          duration: 1.8,
+          variant: .compact
+        )
+        if closeWindow {
+          NSApp.keyWindow?.close()
+        }
+      } catch {
+        SoundManager.play("Basso")
+        DiagnosticLogger.shared.logError(.annotate, error, "Searchable PDF export failed")
       }
     }
   }

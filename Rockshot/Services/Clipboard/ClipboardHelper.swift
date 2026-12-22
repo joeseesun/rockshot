@@ -279,6 +279,27 @@ enum ClipboardHelper {
 
   // MARK: - Render-based copy
 
+  /// Copies an image with concealed/transient pasteboard markers so neither Rockshot's
+  /// clipboard history nor third-party clipboard managers record it.
+  static func copyImageConcealed(_ image: NSImage, format: ImageFormatOption? = nil) {
+    let resolvedFormat = format ?? currentFormat()
+    let ext = resolvedFormat.format.fileExtension
+    let pasteboard = NSPasteboard.general
+    pasteboard.clearContents()
+
+    let item = NSPasteboardItem()
+    if let data = AnnotateExporter.imageData(from: image, for: ext),
+       let type = pasteboardImageType(for: ext) {
+      item.setData(data, forType: type)
+    } else if let tiff = image.tiffRepresentation {
+      item.setData(tiff, forType: .tiff)
+    }
+    item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
+    item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+    pasteboard.writeObjects([item])
+    RockshotPasteboardWrites.record(pasteboard, skipClipboardLibrary: true)
+  }
+
   /// Copy an in-memory NSImage to clipboard by saving to a temp file first,
   /// then writing the file URL. This ensures the pasted result uses the correct format.
   ///

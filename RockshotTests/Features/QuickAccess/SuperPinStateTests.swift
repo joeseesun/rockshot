@@ -467,6 +467,82 @@ final class SuperPinStateTests: XCTestCase {
   }
 
   // ==========================================================================
+  // MARK: - 钉图原地标注外挂工具条布局与非破坏性状态
+  // ==========================================================================
+
+  func testAnnotateToolbarLayoutPrefersBelowAndFlipsAboveNearBottom() {
+    let visible = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let toolbar = CGSize(width: 480, height: 48)
+
+    // 居中钉图：工具条优先放在正下方并水平居中。
+    let centerPin = CGRect(x: 520, y: 360, width: 320, height: 220)
+    let below = QuickAccessPinAnnotateToolbarLayout.frame(forPinFrame: centerPin, toolbarSize: toolbar, visibleFrame: visible)
+    XCTAssertEqual(below.placement, .below)
+    XCTAssertEqual(below.frame.minY, 360 - 8 - 48, accuracy: 0.5)
+    XCTAssertEqual(below.frame.midX, centerPin.midX, accuracy: 0.5)
+
+    // 贴底钉图：下方空间不足时自动翻到正上方。
+    let bottomPin = CGRect(x: 520, y: 20, width: 320, height: 200)
+    let above = QuickAccessPinAnnotateToolbarLayout.frame(forPinFrame: bottomPin, toolbarSize: toolbar, visibleFrame: visible)
+    XCTAssertEqual(above.placement, .above)
+    XCTAssertEqual(above.frame.minY, 220 + 8, accuracy: 0.5)
+
+    // 贴左 / 贴右且钉图比工具条窄：水平方向夹紧在屏幕可见区内。
+    let leftPin = CGRect(x: 10, y: 400, width: 120, height: 120)
+    let leftResult = QuickAccessPinAnnotateToolbarLayout.frame(forPinFrame: leftPin, toolbarSize: toolbar, visibleFrame: visible)
+    XCTAssertEqual(leftResult.frame.minX, 8, accuracy: 0.5)
+
+    let rightPin = CGRect(x: 1310, y: 400, width: 120, height: 120)
+    let rightResult = QuickAccessPinAnnotateToolbarLayout.frame(forPinFrame: rightPin, toolbarSize: toolbar, visibleFrame: visible)
+    XCTAssertEqual(rightResult.frame.maxX, 1432, accuracy: 0.5)
+  }
+
+  func testPinAnnotateStateIsNonDestructiveAndSupportsRollback() {
+    let image = makeRenderedTextImage(text: "PIN")
+    let annotateState = AnnotateState(
+      image: image,
+      url: URL(fileURLWithPath: "/tmp/super-pin-annotate-test.png"),
+      appliesDefaultCanvasPresetOnNewImages: false
+    )
+    annotateState.backgroundStyle = .none
+    annotateState.padding = 0
+
+    let textItem = AnnotationItem(
+      type: .text("Hello 钉图"),
+      bounds: CGRect(x: 40, y: 40, width: 140, height: 34),
+      properties: AnnotationProperties()
+    )
+    let arrowItem = AnnotationItem(
+      type: .arrow(ArrowGeometry(start: CGPoint(x: 20, y: 20), end: CGPoint(x: 120, y: 80), style: .straight)),
+      bounds: CGRect(x: 20, y: 20, width: 100, height: 60),
+      properties: AnnotationProperties()
+    )
+    let blurItem = AnnotationItem(
+      type: .blur(.pixelated),
+      bounds: CGRect(x: 180, y: 30, width: 100, height: 40),
+      properties: AnnotationProperties()
+    )
+    annotateState.annotations = [textItem, arrowItem, blurItem]
+
+    let snapshot = annotateState.annotations
+    let rendered = AnnotateExporter.renderFinalImage(state: annotateState)
+    XCTAssertNotNil(rendered)
+    XCTAssertEqual(annotateState.annotations.count, 3)
+
+    // 模拟再次进入编辑后新增并取消回滚。
+    annotateState.annotations.append(
+      AnnotationItem(
+        type: .rectangle,
+        bounds: CGRect(x: 10, y: 10, width: 80, height: 40),
+        properties: AnnotationProperties()
+      )
+    )
+    XCTAssertEqual(annotateState.annotations.count, 4)
+    annotateState.annotations = snapshot
+    XCTAssertEqual(annotateState.annotations.count, 3)
+  }
+
+  // ==========================================================================
   // MARK: - Helpers
   // ==========================================================================
 

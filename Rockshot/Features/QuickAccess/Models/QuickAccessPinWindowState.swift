@@ -36,6 +36,8 @@ final class QuickAccessPinWindowState: ObservableObject {
   @Published var isCommandHeldForLiveText = false
   /// 钉图表面原地快速标注模式。
   @Published var isQuickAnnotating = false
+  /// 复用主标注编辑器的非破坏性状态源（首次进入标注时懒创建，随钉图生命周期保留）。
+  @Published var annotateState: AnnotateState?
   /// 是否开启边框美化（记住上次选择，默认关闭）。
   @Published var isBeautifyEnabled = false
   /// 当前显示的玻璃 HUD 胶囊。
@@ -54,9 +56,9 @@ final class QuickAccessPinWindowState: ObservableObject {
 
   private(set) var baseSize: CGSize
   var onWindowResize: ((CGSize, CGPoint) -> Void)?
-  var onQuickAnnotatedImageApplied: ((NSImage) -> Void)?
-  let quickAnnotateUndoRequested = PassthroughSubject<Void, Never>()
-  let quickAnnotateCommitRequested = PassthroughSubject<Void, Never>()
+  var onQuickAnnotateCommit: (() -> Void)?
+  var onQuickAnnotateCancel: (() -> Void)?
+  var onQuickAnnotateCopy: (() -> Void)?
 
   static let minimumZoomFactor: CGFloat = 0.05
   static let maximumZoomFactor: CGFloat = 4
@@ -171,19 +173,6 @@ final class QuickAccessPinWindowState: ObservableObject {
     self.image = image
     self.thumbnail = thumbnail
     return updateSizing(baseSize: baseSize)
-  }
-
-  /// 就地快速标注提交后，直接更新当前钉图画面与缩略图、按原格式写回磁盘，并通知控制器同步源图缓存。
-  func applyQuickAnnotatedImage(_ updatedImage: NSImage) {
-    image = updatedImage
-    thumbnail = QuickAccessPinBeautifyResolver.makeThumbnail(from: updatedImage)
-    isQuickAnnotating = false
-    let ext = url.pathExtension.isEmpty ? "png" : url.pathExtension
-    if let data = AnnotateExporter.imageData(from: updatedImage, for: ext) {
-      try? data.write(to: url, options: .atomic)
-    }
-    onQuickAnnotatedImageApplied?(updatedImage)
-    flashHUD(.annotated)
   }
 
   func updateSizing(baseSize: CGSize) -> CGSize {

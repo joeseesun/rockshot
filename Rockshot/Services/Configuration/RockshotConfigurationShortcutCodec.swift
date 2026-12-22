@@ -10,7 +10,10 @@ import Foundation
 
 enum RockshotConfigurationShortcutCodec {
   static func exportKey(_ config: ShortcutConfig) -> String {
-    ShortcutConfig.keyCodeToString(config.keyCode)
+    if config.isModifierDoubleTap {
+      return "DOUBLE_TAP"
+    }
+    return ShortcutConfig.keyCodeToString(config.keyCode)
   }
 
   static func exportModifiers(_ config: ShortcutConfig) -> [String] {
@@ -123,6 +126,7 @@ enum RockshotConfigurationShortcutCodec {
     case "→", "RIGHT": return UInt32(kVK_RightArrow)
     case "↑", "UP": return UInt32(kVK_UpArrow)
     case "↓", "DOWN": return UInt32(kVK_DownArrow)
+    case "DOUBLE_TAP": return ShortcutConfig.modifierDoubleTapKeyCode
     default: return nil
     }
   }

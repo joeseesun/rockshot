@@ -1758,6 +1758,14 @@ final class QuickAccessManager: ObservableObject {
     )
   }
 
+  /// Mark every Quick Access item pointing at `fileURL` as cloud-stale after an edit.
+  func markCloudStale(forFileURL fileURL: URL) {
+    let targetPath = fileURL.standardizedFileURL.path
+    for item in items where item.url.standardizedFileURL.path == targetPath && item.cloudURL != nil && !item.isCloudStale {
+      markCloudStale(id: item.id)
+    }
+  }
+
   /// Mark an item's cloud state as stale (local differs from cloud)
   func markCloudStale(id: UUID) {
     guard let index = items.firstIndex(where: { $0.id == id }) else {

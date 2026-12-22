@@ -19,6 +19,8 @@ final class QuickAccessSuperPinController {
   private weak var state: QuickAccessPinWindowState?
   private let onBeforeGeometryChange: () -> Void
   private let onToggleBeautify: () -> Void
+  private let onToggleQuickAnnotate: () -> Void
+  private let onBeforeCollapse: () -> Void
   private let cleanImageProvider: () -> NSImage
   private let onShelfCloseRequested: () -> Void
 
@@ -32,6 +34,8 @@ final class QuickAccessSuperPinController {
     state: QuickAccessPinWindowState,
     onBeforeGeometryChange: @escaping () -> Void,
     onToggleBeautify: @escaping () -> Void = {},
+    onToggleQuickAnnotate: @escaping () -> Void = {},
+    onBeforeCollapse: @escaping () -> Void = {},
     cleanImageProvider: @escaping () -> NSImage,
     onShelfCloseRequested: @escaping () -> Void = {}
   ) {
@@ -39,6 +43,8 @@ final class QuickAccessSuperPinController {
     self.state = state
     self.onBeforeGeometryChange = onBeforeGeometryChange
     self.onToggleBeautify = onToggleBeautify
+    self.onToggleQuickAnnotate = onToggleQuickAnnotate
+    self.onBeforeCollapse = onBeforeCollapse
     self.cleanImageProvider = cleanImageProvider
     self.onShelfCloseRequested = onShelfCloseRequested
   }
@@ -85,9 +91,7 @@ final class QuickAccessSuperPinController {
       }
       return true
     case .toggleQuickAnnotate:
-      state.isLiveTextActive = false
-      state.isQuickAnnotating.toggle()
-      window.isMovableByWindowBackground = !state.isLiveTextInteractive && !state.isQuickAnnotating
+      onToggleQuickAnnotate()
       return true
     }
   }
@@ -145,6 +149,7 @@ final class QuickAccessSuperPinController {
 
   func tuckToRightShelf(on preferredScreen: NSScreen? = nil) {
     guard let window, let state, !state.isCollapsed else { return }
+    onBeforeCollapse()
     onBeforeGeometryChange()
     stopDragWatch()
 

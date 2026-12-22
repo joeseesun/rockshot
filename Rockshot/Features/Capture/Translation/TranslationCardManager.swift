@@ -11,6 +11,7 @@
 
 import AppKit
 import Carbon.HIToolbox
+import Combine
 import SwiftUI
 
 @MainActor
@@ -40,6 +41,8 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   private var previousApp: NSRunningApplication?
   private var outsideClickMonitors: [Any] = []
   private var resnipSavedPin: Bool?
+  private var streamTranslationSyncCancellable: AnyCancellable?
+  private var batchTranslationTasks: [UUID: Task<Void, Never>] = [:]
 
   override private init() {
     super.init()
@@ -54,10 +57,32 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     anchorRect: CGRect,
     sourceAppName: String? = nil,
     initialPinned: Bool? = nil,
-    preferredTopLeft: CGPoint? = nil
+    preferredTopLeft: CGPoint? = nil,
+    captureRect: CGRect? = nil,
+    recordToSession: Bool = true
   ) {
     let keepPinned = initialPinned ?? resnipSavedPin ?? isPinned
     resnipSavedPin = nil
+
+    if recordToSession {
+      TextCaptureContinuousSession.translate.record(
+        sourceText: sourceText,
+        captureRect: captureRect,
+        sourceAppName: sourceAppName,
+        isPinned: keepPinned
+      )
+    }
+
+    if keepPinned, isVisible, let existingModel = model {
+      self.anchorRect = anchorRect
+      if TextCaptureContinuousSession.translate.isStreamExpanded {
+        ensurePendingStreamEntriesTranslated(existingModel: existingModel)
+        return
+      }
+      existingModel.updateSourceText(sourceText)
+      observeActiveTranslationSync(for: existingModel)
+      return
+    }
 
     let newModel = TranslationCardModel(
       sourceText: sourceText,
@@ -66,6 +91,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     )
     newModel.start()
     show(model: newModel, anchorRect: anchorRect, preferredTopLeft: preferredTopLeft)
+    observeActiveTranslationSync(for: newModel)
   }
 
   /// Unified dual-pane screenshot comparison window: left collapsible image pane
@@ -83,6 +109,12 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     AnnotateTextFont.registerBundledFonts()
     let keepPinned = initialPinned ?? resnipSavedPin ?? isPinned
     resnipSavedPin = nil
+
+    if keepPinned, isVisible, let existingModel = model, sourceText == nil {
+      self.anchorRect = anchorRect
+      return existingModel
+    }
+
     closeWithoutRestoringFocus()
 
     self.anchorRect = anchorRect
@@ -135,6 +167,7 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     if sourceText != nil {
       textModel.start()
     }
+    observeActiveTranslationSync(for: textModel)
     if startsWithOverlayImage {
       overlaySession.start()
     }
@@ -175,7 +208,13 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
         if recognized.isEmpty {
           textModel.failSourceRecognition(message: L10n.OCR.noTextFound)
         } else {
-          textModel.finishSourceRecognition(text: recognized)
+          TextCaptureContinuousSession.translate.record(
+            sourceText: recognized,
+            captureRect: anchorRect,
+            sourceAppName: sourceAppName,
+            isPinned: textModel.isPinned
+          )
+          self.completeRecognition(for: textModel, text: recognized)
         }
       } catch {
         guard self.model === textModel else { return }
@@ -219,7 +258,173 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
 
   func completeRecognition(for targetModel: TranslationCardModel, text: String) {
     guard model === targetModel else { return }
+    if TextCaptureContinuousSession.translate.isStreamExpanded {
+      ensurePendingStreamEntriesTranslated(existingModel: targetModel)
+      return
+    }
     targetModel.finishSourceRecognition(text: text)
+    observeActiveTranslationSync(for: targetModel)
+  }
+
+  private func ensurePendingStreamEntriesTranslated(existingModel: TranslationCardModel?) {
+    let session = TextCaptureContinuousSession.translate
+    if let existingModel,
+       let ready = existingModel.translatedText?.trimmingCharacters(in: .whitespacesAndNewlines),
+       !ready.isEmpty {
+      for entry in session.entries where entry.sourceText == existingModel.sourceText {
+        let existing = (entry.translatedText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if existing.isEmpty {
+          session.updateEntry(id: entry.id, translatedText: ready)
+        }
+      }
+    }
+    for entry in session.entries {
+      let existing = (entry.translatedText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      if existing.isEmpty, batchTranslationTasks[entry.id] == nil {
+        translateStreamEntryInBackground(entry)
+      }
+    }
+  }
+
+  func presentBatchStream(
+    entries: [TextCaptureStreamEntry],
+    anchorRect: CGRect,
+    sourceAppName: String? = nil
+  ) {
+    guard !entries.isEmpty else { return }
+    TextCaptureContinuousSession.translate.recordBatch(entries)
+    let keepPinned = resnipSavedPin ?? isPinned
+    resnipSavedPin = nil
+    let lastText = entries.last?.sourceText ?? ""
+    if let existingModel = model, isVisible {
+      self.anchorRect = anchorRect
+      existingModel.updateSourceText(lastText)
+      observeActiveTranslationSync(for: existingModel)
+    } else {
+      let newModel = TranslationCardModel(
+        sourceText: lastText,
+        sourceAppName: sourceAppName,
+        isPinned: keepPinned
+      )
+      show(model: newModel, anchorRect: anchorRect)
+      observeActiveTranslationSync(for: newModel)
+    }
+    for entry in entries {
+      translateStreamEntryInBackground(entry)
+    }
+  }
+
+  func navigateHistory(delta: Int) {
+    let session = TextCaptureContinuousSession.translate
+    let target = delta < 0 ? session.navigatePrevious() : session.navigateNext()
+    guard let target, let model else { return }
+    model.updateSourceText(target.sourceText)
+    observeActiveTranslationSync(for: model)
+  }
+
+  func toggleMergedStream() {
+    let session = TextCaptureContinuousSession.translate
+    if session.isStreamExpanded {
+      session.collapseStream()
+    } else {
+      session.expandMergedStream()
+      ensurePendingStreamEntriesTranslated(existingModel: model)
+    }
+  }
+
+  func copyAllStreamTranslations() {
+    let session = TextCaptureContinuousSession.translate
+    let combined = session.combinedTranslatedText()
+    let payload = combined.isEmpty ? session.combinedSourceText() : combined
+    guard !payload.isEmpty else { return }
+    TranslationCardPasteboard.copy(payload)
+    QuickAccessSound.complete.play()
+  }
+
+  func refreshLastRegion() {
+    AppStatusBarController.shared.triggerRefreshLastTranslateRegion()
+  }
+
+  func clearStream() {
+    cancelBatchTranslationTasks()
+    TextCaptureContinuousSession.translate.clear()
+    dismiss()
+  }
+
+  func removeStreamEntry(id: UUID) {
+    batchTranslationTasks[id]?.cancel()
+    batchTranslationTasks.removeValue(forKey: id)
+    let remaining = TextCaptureContinuousSession.translate.removeEntry(id: id)
+    guard let remaining else {
+      dismiss()
+      return
+    }
+    model?.updateSourceText(remaining.sourceText)
+    if let model {
+      observeActiveTranslationSync(for: model)
+    }
+  }
+
+  private func observeActiveTranslationSync(for targetModel: TranslationCardModel) {
+    streamTranslationSyncCancellable?.cancel()
+    streamTranslationSyncCancellable = targetModel.$engineStates
+      .sink { [weak targetModel] _ in
+        guard let targetModel,
+              let translated = targetModel.translatedText?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !translated.isEmpty else {
+          return
+        }
+        let session = TextCaptureContinuousSession.translate
+        guard let active = session.activeEntry,
+              active.sourceText == targetModel.sourceText else {
+          return
+        }
+        if active.translatedText != translated {
+          session.updateEntry(id: active.id, translatedText: translated)
+        }
+      }
+  }
+
+  private func translateStreamEntryInBackground(_ entry: TextCaptureStreamEntry) {
+    batchTranslationTasks[entry.id]?.cancel()
+    let resolver = TranslationEngineResolver()
+    let selectedRemoteEngine: RemoteTranslationEngine = resolver.enabledSelections().lazy.compactMap { selection in
+      if case .remote(let engine) = resolver.resolve(selection) {
+        return engine
+      }
+      return nil
+    }.first ?? .freeGoogle
+    let targetLanguage = TranslationLanguage.resolveEffectiveTarget(
+      for: entry.sourceText,
+      sourceOverride: nil
+    )
+
+    batchTranslationTasks[entry.id] = Task { [weak self] in
+      defer {
+        Task { @MainActor [weak self] in
+          self?.batchTranslationTasks.removeValue(forKey: entry.id)
+        }
+      }
+      do {
+        let translated = try await RemoteTranslationProvider(engine: selectedRemoteEngine).translate(
+          entry.sourceText,
+          to: targetLanguage,
+          sourceAppName: entry.sourceAppName
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !Task.isCancelled, !translated.isEmpty else { return }
+        TextCaptureContinuousSession.translate.updateEntry(id: entry.id, translatedText: translated)
+      } catch {
+        guard !Task.isCancelled else { return }
+        DiagnosticLogger.shared.logError(.ocr, error, "Stream batch translation failed")
+      }
+    }
+  }
+
+  private func cancelBatchTranslationTasks() {
+    for task in batchTranslationTasks.values {
+      task.cancel()
+    }
+    batchTranslationTasks.removeAll()
   }
 
   func failRecognition(for targetModel: TranslationCardModel, message: String) {
@@ -243,6 +448,14 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   }
 
   private func copyResult() -> Bool {
+    let session = TextCaptureContinuousSession.translate
+    if session.isStreamExpanded && session.entries.count >= 2 {
+      let combined = session.combinedTranslatedText()
+      let payload = combined.isEmpty ? session.combinedSourceText() : combined
+      guard !payload.isEmpty else { return false }
+      TranslationCardPasteboard.copy(payload)
+      return true
+    }
     if comparisonShowsOverlayImage, let image = screenshot?.translated, model?.translatedText == nil {
       ClipboardHelper.copyImage(image, format: .png)
       return true
@@ -433,6 +646,12 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
     newWindow.onResnip = { [weak self] in
       self?.triggerResnip()
     }
+    newWindow.onRefreshLastRegion = { [weak self] in
+      self?.refreshLastRegion()
+    }
+    newWindow.onNavigateHistory = { [weak self] delta in
+      self?.navigateHistory(delta: delta)
+    }
     newWindow.onMergeLineBreaks = { [weak self] in
       _ = self?.model?.mergeLineBreaksAndRetranslate()
     }
@@ -521,6 +740,12 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
       onClose: { [weak self] in self?.dismiss() },
       onTogglePin: { [weak self] in self?.togglePin() },
       onResnip: { [weak self] in self?.triggerResnip() },
+      onRefreshLastRegion: { [weak self] in self?.refreshLastRegion() },
+      onNavigateHistory: { [weak self] delta in self?.navigateHistory(delta: delta) },
+      onToggleMergedStream: { [weak self] in self?.toggleMergedStream() },
+      onCopyAllStream: { [weak self] in self?.copyAllStreamTranslations() },
+      onClearStream: { [weak self] in self?.clearStream() },
+      onRemoveStreamEntry: { [weak self] id in self?.removeStreamEntry(id: id) },
       onCopyAndClose: { [weak self] in self?.copyTranslationAndClose() },
       onCopyTranslatedImage: { [weak self] in self?.copyTranslatedOverlayImage() },
       onOpenSettings: { [weak self] in self?.openSettings() },
@@ -537,6 +762,12 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
       onClose: { [weak self] in self?.dismiss() },
       onTogglePin: { [weak self] in self?.togglePin() },
       onResnip: { [weak self] in self?.triggerResnip() },
+      onRefreshLastRegion: { [weak self] in self?.refreshLastRegion() },
+      onNavigateHistory: { [weak self] delta in self?.navigateHistory(delta: delta) },
+      onToggleMergedStream: { [weak self] in self?.toggleMergedStream() },
+      onCopyAllStream: { [weak self] in self?.copyAllStreamTranslations() },
+      onClearStream: { [weak self] in self?.clearStream() },
+      onRemoveStreamEntry: { [weak self] id in self?.removeStreamEntry(id: id) },
       onImageMode: { [weak self] in self?.switchToImageMode() },
       onCopyAndClose: { [weak self] in self?.copyTranslationAndClose() },
       onOpenSettings: { [weak self] in self?.openSettings() },
@@ -549,6 +780,9 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
 
   private func closeWithoutRestoringFocus() {
     removeOutsideClickMonitors()
+    streamTranslationSyncCancellable?.cancel()
+    streamTranslationSyncCancellable = nil
+    cancelBatchTranslationTasks()
     sourceImageForTextCard = nil
     guard let window else { return }
     CaptureChromeWindowRegistry.shared.unregister(window)
@@ -776,6 +1010,9 @@ final class TranslationCardManager: NSObject, NSWindowDelegate {
   func windowWillClose(_ notification: Notification) {
     guard let closing = notification.object as? NSWindow, closing === window else { return }
     removeOutsideClickMonitors()
+    streamTranslationSyncCancellable?.cancel()
+    streamTranslationSyncCancellable = nil
+    cancelBatchTranslationTasks()
     let wasPinned = isPinned
     model?.cancel()
     model = nil
@@ -844,6 +1081,8 @@ final class TranslationCardWindow: NSPanel {
   var onCopy: (() -> Bool)?
   var onTogglePin: (() -> Void)?
   var onResnip: (() -> Void)?
+  var onRefreshLastRegion: (() -> Void)?
+  var onNavigateHistory: ((Int) -> Void)?
   var onMergeLineBreaks: (() -> Void)?
 
   override var canBecomeKey: Bool { true }
@@ -862,6 +1101,11 @@ final class TranslationCardWindow: NSPanel {
       return true
     }
 
+    if flags == [.command, .shift], char == "r" {
+      onRefreshLastRegion?()
+      return true
+    }
+
     guard flags == .command else { return super.performKeyEquivalent(with: event) }
 
     switch event.keyCode {
@@ -869,6 +1113,12 @@ final class TranslationCardWindow: NSPanel {
       if onCopyAndClose?() == true { return true }
     default:
       switch char {
+      case "[":
+        onNavigateHistory?(-1)
+        return true
+      case "]":
+        onNavigateHistory?(1)
+        return true
       case "c":
         if !hasTextSelection, onCopy?() == true { return true }
       case "w", "q":

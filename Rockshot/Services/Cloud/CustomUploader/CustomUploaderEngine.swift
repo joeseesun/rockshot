@@ -47,6 +47,52 @@ final class CustomUploaderEngine {
     return try Self.result(from: response, uploader: uploader, fileName: fileURL.lastPathComponent, fileSize: fileSize)
   }
 
+  /// Sends a remote delete request to `deletionURL` using the uploader's configured
+  /// deletion HTTP method (`DELETE`, `GET`, or `POST`) and resolved auth headers.
+  func delete(
+    at deletionURL: URL,
+    using uploader: CustomUploader,
+    secrets: CustomUploaderSecretResolving?
+  ) async throws {
+    guard CustomUploaderURLValidator.validatedWebURL(deletionURL.absoluteString) != nil else {
+      throw CustomUploaderError.invalidRequestURL
+    }
+
+    var request = URLRequest(url: deletionURL)
+    request.httpMethod = uploader.deletionMethod.rawValue
+    request.timeoutInterval = uploader.timeout
+
+    for header in uploader.headers {
+      let name = header.key.trimmingCharacters(in: .whitespaces)
+      let lowered = name.lowercased()
+      guard lowered != "content-type", lowered != "content-length",
+            CustomUploaderRequestBuilder.isValidHeaderName(name) else {
+        continue
+      }
+      let resolvedValue = try CustomUploaderRequestBuilder.renderRequestTemplate(
+        header.value,
+        fileName: deletionURL.lastPathComponent,
+        secrets: secrets
+      )
+      let cleanValue = resolvedValue.replacingOccurrences(of: "\r", with: "").replacingOccurrences(of: "\n", with: "")
+      request.setValue(cleanValue, forHTTPHeaderField: name)
+    }
+
+    let session = URLSession(configuration: sessionConfiguration)
+    defer { session.invalidateAndCancel() }
+    let (data, response) = try await session.data(for: request)
+    guard let http = response as? HTTPURLResponse else {
+      throw CloudError.invalidResponse
+    }
+    guard (200..<300).contains(http.statusCode) else {
+      let bodyText = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      throw CloudError.uploadFailed(
+        statusCode: http.statusCode,
+        message: bodyText.isEmpty ? HTTPURLResponse.localizedString(forStatusCode: http.statusCode) : bodyText
+      )
+    }
+  }
+
   /// Sends the request and returns the raw response without judging the status code.
   /// Used by `upload` and by the settings Test button.
   func send(

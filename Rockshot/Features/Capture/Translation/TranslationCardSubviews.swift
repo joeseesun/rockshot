@@ -91,8 +91,12 @@ struct TranslationSpeakCapsuleButton: View {
 
 struct TranslationCardTopBar: View {
   @ObservedObject var model: TranslationCardModel
+  @ObservedObject private var streamSession = TextCaptureContinuousSession.translate
   let onTogglePin: () -> Void
   let onResnip: () -> Void
+  var onRefreshLastRegion: (() -> Void)?
+  var onNavigateHistory: ((Int) -> Void)?
+  var onToggleMergedStream: (() -> Void)?
   var onImageMode: (() -> Void)?
   var showsImagePaneToggle: Bool = false
   var isImagePaneExpanded: Bool = true
@@ -130,6 +134,15 @@ struct TranslationCardTopBar: View {
 
       Spacer(minLength: 4)
       HStack(spacing: 7) {
+        if let onRefreshLastRegion, let onNavigateHistory, let onToggleMergedStream {
+          TextCaptureStreamTopBarControls(
+            session: streamSession,
+            onNavigatePrevious: { onNavigateHistory(-1) },
+            onNavigateNext: { onNavigateHistory(1) },
+            onToggleMerged: onToggleMergedStream,
+            onRefreshLastRegion: onRefreshLastRegion
+          )
+        }
         if showsImagePaneToggle, let onToggleImagePane {
           TranslationIconPillButton(
             systemName: "sidebar.left",

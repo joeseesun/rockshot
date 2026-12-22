@@ -249,16 +249,44 @@ final class QuickAccessPinWindow: NSPanel {
     let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
 
     if pinState.isQuickAnnotating {
-      // ⌘Z — Undo stroke during quick annotation
-      if event.keyCode == 6 && flags == .command {
-        pinState.quickAnnotateUndoRequested.send()
+      if isEditingPinAnnotationText {
+        return super.performKeyEquivalent(with: event)
+      }
+      if let annotateState = pinState.annotateState {
+        // ⌘Z — Undo
+        if event.keyCode == 6 && flags == .command {
+          annotateState.undo()
+          return true
+        }
+        // ⇧⌘Z — Redo
+        if event.keyCode == 6 && flags == [.command, .shift] {
+          annotateState.redo()
+          return true
+        }
+      }
+      // ⌘C — Commit & Copy
+      if event.keyCode == 8 && flags == .command {
+        pinState.onQuickAnnotateCopy?()
         return true
       }
-      // Return / Enter — Commit quick annotations
+      // ⌘E — Commit & Open in Full Annotate Editor
+      if event.keyCode == 14 && flags == .command {
+        onOpenInAnnotate?()
+        return true
+      }
+      // Return / Enter — Commit annotations
       if (event.keyCode == 36 || event.keyCode == 76) && flags.isEmpty {
-        pinState.quickAnnotateCommitRequested.send()
+        pinState.onQuickAnnotateCommit?()
         return true
       }
+      // Delete / ForwardDelete — Delete selected annotation
+      if (event.keyCode == 51 || event.keyCode == 117) && flags.isEmpty {
+        if let annotateState = pinState.annotateState, !annotateState.selectedAnnotationIds.isEmpty {
+          annotateState.deleteSelectedAnnotation()
+          return true
+        }
+      }
+      return super.performKeyEquivalent(with: event)
     }
 
     // ⌘C — Copy pin image (defer to Live Text when text is selected)
@@ -462,12 +490,14 @@ final class QuickAccessPinWindow: NSPanel {
       return
     }
 
-    let isInside = frame.contains(mouseLocation)
-    pinState.isMouseInside = isInside
+    let isInsidePin = frame.contains(mouseLocation)
+    let isInsideChildPanel = childWindows?.contains(where: { $0.isVisible && $0.frame.contains(mouseLocation) }) ?? false
+    let isInside = isInsidePin || isInsideChildPanel
+    pinState.isMouseInside = isInsidePin
 
     // 按住 ⌘ 临时进入划词取字（Live Text）模式，松开立即恢复背景拖拽。
     let flags = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
-    let commandLiveText = isInside && !pinState.isLocked && !pinState.isQuickAnnotating && flags == .command
+    let commandLiveText = isInsidePin && !pinState.isLocked && !pinState.isQuickAnnotating && flags == .command
     if pinState.isCommandHeldForLiveText != commandLiveText {
       pinState.isCommandHeldForLiveText = commandLiveText
     }
@@ -475,6 +505,10 @@ final class QuickAccessPinWindow: NSPanel {
 
     guard pinState.isLocked else {
       ignoresMouseEvents = false
+      if pinState.isQuickAnnotating {
+        clearResizeHoverCursorIfNeeded()
+        return
+      }
       // 实时拖拽窗口或拖拽边缘缩放期间跳过每帧的子视图树 hitTest 与焦点切换，消除卡顿。
       guard !isBackgroundDragInProgress, !isManualResizeInProgress else { return }
       updateResizeHoverCursor(at: mouseLocation)
@@ -958,15 +992,25 @@ final class QuickAccessPinWindow: NSPanel {
     return false
   }
 
+  private var isEditingPinAnnotationText: Bool {
+    (firstResponder is NSTextView) || (pinState?.annotateState?.editingTextAnnotationId != nil)
+  }
+
   private func handleEscapeIfNeeded(_ event: NSEvent) -> Bool {
     guard event.keyCode == 53 else { return false }
     guard let pinState, !pinState.isLocked, !pinState.isCollapsed else { return false }
     guard isKeyWindow || frame.contains(NSEvent.mouseLocation) else { return false }
 
-    // 阶梯 Esc：快速标注 → 清除当前划词选区 → 关闭钉图。
+    // 阶梯 Esc：文字编辑交回 NSTextView → 清除选中标注 → 退出标注 → 清除划词选区 → 关闭钉图。
     if pinState.isQuickAnnotating {
-      pinState.isQuickAnnotating = false
-      isMovableByWindowBackground = !pinState.isLiveTextInteractive
+      if isEditingPinAnnotationText {
+        return false
+      }
+      if let annotateState = pinState.annotateState, !annotateState.selectedAnnotationIds.isEmpty {
+        annotateState.deselectAnnotation()
+        return true
+      }
+      pinState.onQuickAnnotateCancel?()
       return true
     }
     if let docView = findPinImageDocumentView(), docView.hasActiveLiveTextSelection {
@@ -981,13 +1025,36 @@ final class QuickAccessPinWindow: NSPanel {
     guard isKeyWindow, let pinState, pinState.isQuickAnnotating, !pinState.isLocked, !pinState.isCollapsed, !isInFlight else {
       return false
     }
+    if isEditingPinAnnotationText {
+      return false
+    }
     let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-    if event.keyCode == 6 && flags == .command {
-      pinState.quickAnnotateUndoRequested.send()
-      return true
+    if let annotateState = pinState.annotateState {
+      if event.keyCode == 6 && flags == .command {
+        annotateState.undo()
+        return true
+      }
+      if event.keyCode == 6 && flags == [.command, .shift] {
+        annotateState.redo()
+        return true
+      }
+      if (event.keyCode == 51 || event.keyCode == 117) && flags.isEmpty,
+         !annotateState.selectedAnnotationIds.isEmpty {
+        annotateState.deleteSelectedAnnotation()
+        return true
+      }
+      if flags.isEmpty,
+         let chars = event.charactersIgnoringModifiers?.lowercased(),
+         chars.count == 1,
+         let ch = chars.first,
+         let tool = AnnotateShortcutManager.shared.tool(for: ch),
+         QuickAccessPinAnnotateTools.supportedTools.contains(tool) {
+        annotateState.activateTool(tool)
+        return true
+      }
     }
     if (event.keyCode == 36 || event.keyCode == 76) && flags.isEmpty {
-      pinState.quickAnnotateCommitRequested.send()
+      pinState.onQuickAnnotateCommit?()
       return true
     }
     return false

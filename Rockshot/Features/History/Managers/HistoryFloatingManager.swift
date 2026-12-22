@@ -310,6 +310,16 @@ final class HistoryFloatingManager: ObservableObject {
     cloudUploadStates[record.id]
   }
 
+  /// Detaches cached upload badges after a screenshot has been edited on disk so
+  /// re-sharing uploads the updated version instead of reusing an old link state.
+  func invalidateCloudUploadStates(for recordIDs: [UUID]) {
+    for id in recordIDs {
+      cloudUploadClearTasks[id]?.cancel()
+      cloudUploadClearTasks[id] = nil
+      cloudUploadStates[id] = nil
+    }
+  }
+
   func uploadToCloud(_ record: CaptureHistoryRecord) {
     guard cloudUploadStates[record.id] != .uploading else {
       DiagnosticLogger.shared.log(

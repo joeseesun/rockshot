@@ -69,6 +69,7 @@ struct AXAccessibilitySnapshotProvider: AXSnapshotProviding {
   }
 
   fileprivate static func snapshot(of element: AXUIElement) -> AXElementSnapshot? {
+    AXUIElementSetMessagingTimeout(element, 0.15)
     let role = stringAttribute(of: element, attribute: kAXRoleAttribute)
     guard
       let position = pointValue(of: element, attribute: kAXPositionAttribute),
@@ -109,6 +110,7 @@ struct AXAccessibilitySnapshotProvider: AXSnapshotProviding {
       CFGetTypeID(windowRef) == AXUIElementGetTypeID()
     else { return nil }
     let windowElement = windowRef as! AXUIElement
+    AXUIElementSetMessagingTimeout(windowElement, 0.15)
     return sizeValue(of: windowElement, attribute: kAXSizeAttribute)
   }
 

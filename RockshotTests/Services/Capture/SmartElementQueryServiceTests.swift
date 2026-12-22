@@ -155,4 +155,100 @@ final class SmartElementQueryServiceTests: XCTestCase {
     XCTAssertEqual(received.count, 1, "Only the nil emission from cancelPendingQueries should arrive.")
     XCTAssertNil(received[0])
   }
+
+  func testRapidUpdatesDoNotStarveInFlightQuery() throws {
+    guard NSScreen.screens.first != nil else {
+      throw XCTSkip("Needs at least one NSScreen.")
+    }
+    let button = AXElementSnapshot(
+      role: "AXButton",
+      position: CGPoint(x: 50, y: 50),
+      size: CGSize(width: 40, height: 20)
+    )
+    let enteredSnapshot = expectation(description: "Entered AX snapshot")
+    let allowSnapshotFinish = DispatchSemaphore(value: 0)
+    let receivedRect = expectation(description: "In-flight query still emits rect")
+    let provider = BlockingAXSnapshotProvider(
+      snapshot: button,
+      onEnter: { enteredSnapshot.fulfill() },
+      gate: allowSnapshotFinish
+    )
+    let service = SmartElementQueryService(
+      snapshotProvider: provider,
+      permissionChecker: { true },
+      debounceMilliseconds: 10
+    )
+
+    var received: [CGRect?] = []
+    service.elementDetectedPublisher
+      .sink { rect in
+        received.append(rect)
+        if rect != nil {
+          receivedRect.fulfill()
+        }
+      }
+      .store(in: &cancellables)
+
+    let queue = DispatchQueue(label: "test.smart-element.inflight")
+    queue.async {
+      service.queryElement(at: CGPoint(x: 60, y: 60), pid: 1, expectedGeneration: 0, expectedRequestGeneration: 1)
+    }
+    wait(for: [enteredSnapshot], timeout: 1.0)
+
+    // Move cursor (bumps requestGeneration, not cancelGeneration) while the first query is in flight.
+    service.pushInputForTesting(point: CGPoint(x: 65, y: 65), pid: 1)
+    allowSnapshotFinish.signal()
+
+    wait(for: [receivedRect], timeout: 1.0)
+    XCTAssertNotNil(received.first ?? nil)
+  }
+
+  func testResetForWindowChangeDropsStaleResultWithoutEmittingNil() throws {
+    guard NSScreen.screens.first != nil else {
+      throw XCTSkip("Needs at least one NSScreen.")
+    }
+    let button = AXElementSnapshot(
+      role: "AXButton",
+      position: CGPoint(x: 50, y: 50),
+      size: CGSize(width: 40, height: 20)
+    )
+    let service = SmartElementQueryService(
+      snapshotProvider: FakeAXSnapshotProvider(snapshotForCall: [button]),
+      permissionChecker: { true }
+    )
+    var received: [CGRect?] = []
+    service.elementDetectedPublisher.sink { received.append($0) }.store(in: &cancellables)
+
+    // resetForWindowChange bumps cancelGeneration from 0 -> 1 without emitting nil.
+    service.resetForWindowChange()
+    service.queryElement(at: .zero, pid: 1, expectedGeneration: 0)
+
+    XCTAssertTrue(received.isEmpty, "resetForWindowChange must drop stale query results without emitting nil.")
+  }
+}
+
+private final class BlockingAXSnapshotProvider: AXSnapshotProviding {
+  private let snapshot: AXElementSnapshot?
+  private let onEnter: () -> Void
+  private let gate: DispatchSemaphore
+  private let lock = NSLock()
+  private var didBlock = false
+
+  init(snapshot: AXElementSnapshot?, onEnter: @escaping () -> Void, gate: DispatchSemaphore) {
+    self.snapshot = snapshot
+    self.onEnter = onEnter
+    self.gate = gate
+  }
+
+  func snapshot(at _: CGPoint, pid _: Int32?) -> AXElementSnapshot? {
+    lock.lock()
+    let shouldBlock = !didBlock
+    didBlock = true
+    lock.unlock()
+    if shouldBlock {
+      onEnter()
+      gate.wait()
+    }
+    return snapshot
+  }
 }

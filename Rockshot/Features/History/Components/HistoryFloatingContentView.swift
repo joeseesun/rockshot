@@ -446,6 +446,30 @@ struct HistoryFloatingContentView: View {
       .font(.system(size: 11, weight: .semibold))
       .foregroundColor(.primary.opacity(0.84))
 
+      if expandedSelectedImageRecords.count == 2 {
+        selectionControlButton(
+          title: AreaSelectionStyleOption.prefersChinese ? "对比两图" : "Compare",
+          systemName: "square.split.2x1",
+          action: compareSelectedExpandedImages
+        )
+      }
+
+      if expandedSelectedImageRecords.count >= 2 {
+        selectionControlButton(
+          title: AreaSelectionStyleOption.prefersChinese ? "合并识字" : "Combined OCR",
+          systemName: "doc.text.viewfinder",
+          action: batchOCRSelectedExpandedImages
+        )
+      }
+
+      if expandedSelectedImageRecords.count >= 1 {
+        selectionControlButton(
+          title: AreaSelectionStyleOption.prefersChinese ? "导出 PDF" : "Export PDF",
+          systemName: "doc.richtext",
+          action: exportSelectedExpandedImagesAsPDF
+        )
+      }
+
       if expandedSelectedRecords.count < expandedRecords.count {
         selectionControlButton(
           title: L10n.PreferencesHistory.selectAll,
@@ -924,6 +948,44 @@ struct HistoryFloatingContentView: View {
     else { return }
 
     HistoryWindowController.shared.openItem(record)
+  }
+
+  private var expandedSelectedImageRecords: [CaptureHistoryRecord] {
+    expandedSelectedRecords.filter { $0.captureType == .screenshot && $0.fileExists }
+  }
+
+  private func compareSelectedExpandedImages() {
+    guard expandedSelectedImageRecords.count == 2 else { return }
+    let first = expandedSelectedImageRecords[0]
+    let second = expandedSelectedImageRecords[1]
+    manager.hide()
+    ScreenshotComparisonWindowController.shared.open(
+      first: ComparisonImageItem(url: first.fileURL, title: first.fileName),
+      second: ComparisonImageItem(url: second.fileURL, title: second.fileName)
+    )
+  }
+
+  private func batchOCRSelectedExpandedImages() {
+    let images = expandedSelectedImageRecords
+    guard images.count >= 2 else { return }
+    let items = images.enumerated().map { idx, record in
+      BatchOCRPageItem(index: idx, url: record.fileURL, title: record.fileName)
+    }
+    manager.hide()
+    BatchOCRWindowController.shared.open(items: items)
+  }
+
+  private func exportSelectedExpandedImagesAsPDF() {
+    let images = expandedSelectedImageRecords
+    guard !images.isEmpty else { return }
+    let inputs = images.map {
+      SearchablePDFExportSourceItem(url: $0.fileURL, title: $0.fileName, redactedPixelRects: [])
+    }
+    let defaultName = images.count == 1
+      ? (images[0].fileName as NSString).deletingPathExtension
+      : "Rockshot_Export"
+    manager.hide()
+    SearchablePDFExportSheetController.shared.present(items: inputs, defaultFileName: defaultName)
   }
 
   private func deleteSelectedRecords() {

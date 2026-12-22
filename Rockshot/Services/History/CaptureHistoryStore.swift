@@ -492,6 +492,8 @@ final class CaptureHistoryStore: ObservableObject {
       for id in updatedIds {
         HistoryThumbnailGenerator.shared.deleteThumbnail(for: id)
       }
+      HistoryFloatingManager.shared.invalidateCloudUploadStates(for: updatedIds)
+      QuickAccessManager.shared.markCloudStale(forFileURL: url)
 
       NotificationCenter.default.post(
         name: .captureHistoryFileDidChange,

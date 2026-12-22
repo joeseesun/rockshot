@@ -339,3 +339,59 @@ nonisolated enum QuickAccessPinHUD: Equatable {
     }
   }
 }
+
+// ============================================================================
+// MARK: - 钉图原地标注外挂工具条布局
+// ============================================================================
+
+/// 外挂标注悬浮条的纯几何定位规则（AppKit 坐标系，Y 轴向上）：
+/// 优先停靠在钉图正下方；贴近屏幕底边会被裁切时自动翻到正上方，并夹紧在屏幕可见区内。
+nonisolated enum QuickAccessPinAnnotateToolbarLayout {
+  enum Placement: Equatable {
+    case below
+    case above
+  }
+
+  static func frame(
+    forPinFrame pinFrame: CGRect,
+    toolbarSize: CGSize,
+    visibleFrame: CGRect,
+    gap: CGFloat = 8,
+    margin: CGFloat = 8
+  ) -> (frame: CGRect, placement: Placement) {
+    let minX = visibleFrame.minX + margin
+    let maxX = max(minX, visibleFrame.maxX - margin - toolbarSize.width)
+    let idealX = pinFrame.midX - toolbarSize.width / 2
+    let x = min(max(idealX, minX), maxX)
+
+    let minY = visibleFrame.minY + margin
+    let maxY = max(minY, visibleFrame.maxY - margin - toolbarSize.height)
+
+    let belowY = pinFrame.minY - gap - toolbarSize.height
+    let placement: Placement
+    let idealY: CGFloat
+    if belowY >= minY {
+      placement = .below
+      idealY = belowY
+    } else {
+      let aboveY = pinFrame.maxY + gap
+      if aboveY + toolbarSize.height <= visibleFrame.maxY - margin {
+        placement = .above
+        idealY = aboveY
+      } else {
+        let spaceBelow = pinFrame.minY - visibleFrame.minY
+        let spaceAbove = visibleFrame.maxY - pinFrame.maxY
+        if spaceAbove > spaceBelow {
+          placement = .above
+          idealY = aboveY
+        } else {
+          placement = .below
+          idealY = belowY
+        }
+      }
+    }
+
+    let y = min(max(idealY, minY), maxY)
+    return (CGRect(origin: CGPoint(x: x, y: y), size: toolbarSize), placement)
+  }
+}

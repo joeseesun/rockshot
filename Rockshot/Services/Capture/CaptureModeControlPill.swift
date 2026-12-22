@@ -17,6 +17,8 @@ nonisolated enum CaptureModePillAction: Hashable, Sendable {
   case region
   case window
   case toggleFreeze
+  case toggleMultiSelect
+  case finishMultiSelect
 }
 
 enum CaptureModePillL10n {
@@ -34,6 +36,18 @@ enum CaptureModePillL10n {
 
   nonisolated static var liveLabel: String {
     CaptureShortcutTipsL10n.localized(zhHans: "实时", zhHant: "即時", en: "Live")
+  }
+
+  nonisolated static var multiSelectLabel: String {
+    CaptureShortcutTipsL10n.localized(zhHans: "连选", zhHant: "連選", en: "Multi-select")
+  }
+
+  nonisolated static func finishMultiSelectLabel(count: Int) -> String {
+    CaptureShortcutTipsL10n.localized(
+      zhHans: "完成 (\(count))",
+      zhHant: "完成 (\(count))",
+      en: "Done (\(count))"
+    )
   }
 }
 
@@ -70,13 +84,16 @@ final class CaptureModePillState: ObservableObject {
   @Published var windowShortcutBadge: String = "A"
   @Published var showsFreezeToggle: Bool = false
   @Published var isFrozen: Bool = true
+  @Published var allowsMultiSelect: Bool = false
+  @Published var isMultiSelectActive: Bool = false
+  @Published var multiSelectCount: Int = 0
   @Published var hoveredAction: CaptureModePillAction?
   @Published var pressedAction: CaptureModePillAction?
 
   var segmentFrames: [CaptureModePillAction: CGRect] = [:]
 
   var hasVisibleControls: Bool {
-    allowsWindowMode || showsFreezeToggle
+    allowsWindowMode || showsFreezeToggle || allowsMultiSelect
   }
 
   var visibleActions: [CaptureModePillAction] {
@@ -87,6 +104,12 @@ final class CaptureModePillState: ObservableObject {
     }
     if showsFreezeToggle {
       actions.append(.toggleFreeze)
+    }
+    if allowsMultiSelect {
+      actions.append(.toggleMultiSelect)
+      if multiSelectCount > 0 {
+        actions.append(.finishMultiSelect)
+      }
     }
     return actions
   }
@@ -163,6 +186,34 @@ struct CaptureModeControlPillView: View {
           isActive: state.isFrozen,
           activeTint: Color(red: 0.36, green: 0.72, blue: 1.0).opacity(0.24)
         )
+      }
+
+      if (state.allowsWindowMode || state.showsFreezeToggle) && state.allowsMultiSelect {
+        Rectangle()
+          .fill(Color.white.opacity(0.18))
+          .frame(width: 0.5, height: 14)
+          .padding(.horizontal, 2)
+      }
+
+      if state.allowsMultiSelect {
+        segmentButton(
+          action: .toggleMultiSelect,
+          systemImage: "square.stack",
+          label: CaptureModePillL10n.multiSelectLabel,
+          keycap: "⇧",
+          isActive: state.isMultiSelectActive,
+          activeTint: Color(red: 0.30, green: 0.65, blue: 1.0).opacity(0.28)
+        )
+        if state.multiSelectCount > 0 {
+          segmentButton(
+            action: .finishMultiSelect,
+            systemImage: "checkmark",
+            label: CaptureModePillL10n.finishMultiSelectLabel(count: state.multiSelectCount),
+            keycap: "↩",
+            isActive: true,
+            activeTint: Color(red: 0.22, green: 0.60, blue: 1.0).opacity(0.86)
+          )
+        }
       }
     }
     .padding(.horizontal, 5)

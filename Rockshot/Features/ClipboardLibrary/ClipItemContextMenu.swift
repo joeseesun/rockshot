@@ -112,10 +112,21 @@ struct ClipItemContextMenu: View {
           viewModel.openInSlicer(item)
         }
       }
+      if viewModel.canCompareSelectedImages {
+        addItem("找茬对比两张图片", symbol: "square.split.2x1") {
+          viewModel.compareSelectedImages()
+        }
+      }
       if viewModel.canOpenSelectionInBento {
+        addItem("合并提取图中文字", symbol: "doc.text.viewfinder") {
+          viewModel.batchOCRSelectedImages()
+        }
         addItem("送入拼图对比工作室 (Bento)") {
           viewModel.openSelectionInBento()
         }
+      }
+      addItem("导出为 PDF…", symbol: "doc.richtext") {
+        viewModel.exportSelectedImagesAsPDF(fallbackItem: item)
       }
     } else if viewModel.canTranslateClipItem(item) {
       addItem(L10n.Translate.quickAccessActionTitle, symbol: "translate") {
@@ -275,10 +286,27 @@ struct ClipItemContextMenu: View {
           viewModel.openInSlicer(item)
         }
       }
+      if viewModel.canCompareSelectedImages {
+        Button {
+          viewModel.compareSelectedImages()
+        } label: {
+          Label("找茬对比两张图片", systemImage: "square.split.2x1")
+        }
+      }
       if viewModel.canOpenSelectionInBento {
+        Button {
+          viewModel.batchOCRSelectedImages()
+        } label: {
+          Label("合并提取图中文字", systemImage: "doc.text.viewfinder")
+        }
         Button("送入拼图对比工作室 (Bento)") {
           viewModel.openSelectionInBento()
         }
+      }
+      Button {
+        viewModel.exportSelectedImagesAsPDF(fallbackItem: item)
+      } label: {
+        Label("导出为 PDF…", systemImage: "doc.richtext")
       }
     } else if viewModel.canTranslateClipItem(item) {
       Button {

@@ -316,6 +316,7 @@ struct ClipInspectorPaneView: View {
       if meta.isImage {
         HStack(spacing: 6) {
           smartActionButton(icon: "text.viewfinder", title: "提取文字", tint: .cyan) { viewModel.extractAndCopyImageText(item) }
+          smartActionButton(icon: "doc.richtext", title: "导出 PDF", tint: .indigo) { _ = viewModel.exportSelectedImagesAsPDF(fallbackItem: item) }
           if insight.isTallSlicableImage {
             smartActionButton(icon: "scissors", title: "长图切片", tint: .pink) { _ = viewModel.openInSlicer(item) }
           }

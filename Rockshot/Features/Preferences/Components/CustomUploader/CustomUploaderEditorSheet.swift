@@ -27,6 +27,7 @@ struct CustomUploaderEditorSheet: View {
   @State private var formFields: [CustomUploaderEditableRow]
   @State private var responseURL: CustomUploaderExtractorDraft
   @State private var deletionURL: CustomUploaderExtractorDraft
+  @State private var deletionMethod: CustomUploader.DeletionHTTPMethod
   @State private var errorMessage: CustomUploaderExtractorDraft
   @State private var timeout: Double
 
@@ -64,6 +65,7 @@ struct CustomUploaderEditorSheet: View {
     }
     _responseURL = State(initialValue: CustomUploaderExtractorDraft(uploader.responseURL))
     _deletionURL = State(initialValue: CustomUploaderExtractorDraft(uploader.deletionURL))
+    _deletionMethod = State(initialValue: uploader.deletionMethod)
     _errorMessage = State(initialValue: CustomUploaderExtractorDraft(uploader.errorMessage))
     _timeout = State(initialValue: uploader.timeout)
   }
@@ -169,6 +171,17 @@ struct CustomUploaderEditorSheet: View {
     Section {
       extractorRow(L10n.CustomUploader.responseURL, draft: $responseURL, isOptional: false)
       extractorRow(L10n.CustomUploader.deletionURL, draft: $deletionURL, isOptional: true)
+      if deletionURL.kind != .none {
+        Picker(
+          AreaSelectionStyleOption.prefersChinese ? "删除请求方式" : "Deletion Method",
+          selection: $deletionMethod
+        ) {
+          ForEach(CustomUploader.DeletionHTTPMethod.allCases, id: \.self) { item in
+            Text(item.rawValue).tag(item)
+          }
+        }
+        .pickerStyle(.segmented)
+      }
       extractorRow(L10n.CustomUploader.errorMessage, draft: $errorMessage, isOptional: true)
     } header: {
       Text(L10n.CustomUploader.responseSection)
@@ -303,6 +316,7 @@ struct CustomUploaderEditorSheet: View {
       responseURL: responseURL.extractor ?? .plainText,
       thumbnailURL: original.thumbnailURL,
       deletionURL: deletionURL.extractor,
+      deletionMethod: deletionMethod,
       errorMessage: errorMessage.extractor,
       timeout: timeout
     )

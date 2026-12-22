@@ -1308,6 +1308,10 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           ]
         )
         let hiddenWindowSession = hideVisibleNormalWindowsIfNeeded(excludeOwnApplication)
+        let autoDetectWindow = UserDefaults.standard.object(forKey: PreferencesKeys.screenshotAutoDetectWindowUnderCursor) as? Bool ?? true
+        let initialWindowSnapshot = autoDetectWindow
+          ? WindowSelectionQueryService.prepareImmediateSnapshot(excludeOwnApplication: excludeOwnApplication)
+          : nil
         let actualSaveDirectory = tempCaptureManager.resolveSaveDirectory(
           for: .screenshot,
           exportDirectory: resolvedSaveDirectory
@@ -1321,6 +1325,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           outputFormat: resolvedFormat,
           context: captureContext,
           prefetchedContentTask: nil,
+          initialWindowSnapshot: initialWindowSnapshot,
           excludeOwnApplication: excludeOwnApplication,
           onStartScrollingCapture: { [weak self] selectedRect in
             guard let self else {
@@ -1446,6 +1451,10 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           return
         }
 
+        let autoDetectWindow = UserDefaults.standard.object(forKey: PreferencesKeys.screenshotAutoDetectWindowUnderCursor) as? Bool ?? true
+        let initialWindowSnapshot = autoDetectWindow
+          ? WindowSelectionQueryService.prepareImmediateSnapshot(excludeOwnApplication: excludeOwnApplication)
+          : nil
         let actualSaveDirectory = self.tempCaptureManager.resolveSaveDirectory(
           for: .screenshot,
           exportDirectory: resolvedSaveDirectory
@@ -1459,6 +1468,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           outputFormat: self.resolvedFormat,
           context: captureContext,
           prefetchedContentTask: prefetchedContentTask,
+          initialWindowSnapshot: initialWindowSnapshot,
           excludeOwnApplication: excludeOwnApplication,
           onStartScrollingCapture: { [weak self] selectedRect in
             guard let self else {
@@ -3369,6 +3379,136 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     }
   }
 
+  func refreshLastOCRRegion() {
+    refreshLastTextRegion(purpose: .copyText)
+  }
+
+  func refreshLastTranslateRegion() {
+    refreshLastTextRegion(purpose: .translate)
+  }
+
+  /// Refreshes the last captured OCR or translation screen region in place without dimming the screen.
+  private func refreshLastTextRegion(purpose: TextCapturePurpose) {
+    let session: TextCaptureContinuousSession = purpose == .translate ? .translate : .ocr
+    guard let rect = session.lastCaptureRect, rect.width >= 4, rect.height >= 4 else {
+      runTextCapture(purpose: purpose, forceOCRWindow: purpose == .copyText)
+      return
+    }
+    guard !isOCRProcessing, !isAreaSelectionActive else {
+      CursorBubbleController.shared.show(L10n.OCR.alreadyRunning)
+      return
+    }
+    isOCRProcessing = true
+    AppStatusBarController.shared.setProcessing(true)
+    CaptureRegionFlashOverlay.flash(screenRect: rect)
+
+    let center = CGPoint(x: rect.midX, y: rect.midY)
+    let matchedScreen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main
+    let displayID = matchedScreen?.displayID ?? ScreenUtility.activeDisplayID()
+    let screenFrame = matchedScreen?.frame ?? rect
+    let backingScale = matchedScreen?.backingScaleFactor ?? 2.0
+    let colorSpaceName = matchedScreen?.colorSpace?.cgColorSpace?.name
+    let excludedIDs = CaptureChromeWindowRegistry.shared.screenshotExcludedWindowIDs()
+    let captureManager = self.captureManager
+    let capturedFrontmostAppName: String? = {
+      guard let app = NSWorkspace.shared.frontmostApplication,
+            app.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
+        return nil
+      }
+      return app.localizedName
+    }()
+
+    Task { @MainActor in
+      defer {
+        self.isOCRProcessing = false
+        AppStatusBarController.shared.setProcessing(false)
+      }
+      let snapshot = await Task.detached(priority: .userInitiated) {
+        captureManager.captureFastDisplaySnapshotOffMain(
+          displayID: displayID,
+          screenFrame: screenFrame,
+          backingScaleFactor: backingScale,
+          colorSpaceName: colorSpaceName,
+          excludedWindowIDs: excludedIDs
+        )
+      }.value
+      guard let snapshot else {
+        AppToastManager.shared.show(message: L10n.ScreenCapture.unableToCaptureSelectedArea, style: .error)
+        QuickAccessSound.failed.play()
+        return
+      }
+      let selection = AreaSelectionResult(
+        target: .rect(rect),
+        displayID: displayID,
+        mode: .screenshot,
+        displayIDs: [displayID]
+      )
+      guard let cropped = try? await Task.detached(priority: .userInitiated, operation: {
+        try FrozenAreaCaptureSession.cropImage(
+          snapshots: [displayID: snapshot],
+          for: selection,
+          minimumOutputScaleFactor: 1
+        ).image
+      }).value else {
+        AppToastManager.shared.show(message: L10n.ScreenCapture.unableToCaptureSelectedArea, style: .error)
+        QuickAccessSound.failed.play()
+        return
+      }
+
+      let (outcome, lines) = await self.recognizeOCRText(in: cropped, preservingLayout: purpose == .copyText)
+      guard let text = outcome.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !text.isEmpty else {
+        AppToastManager.shared.show(message: L10n.OCR.noTextFound, style: .warning)
+        QuickAccessSound.failed.play()
+        return
+      }
+
+      if purpose == .translate {
+        TranslationCardManager.shared.present(
+          sourceText: text,
+          anchorRect: rect,
+          sourceAppName: capturedFrontmostAppName,
+          captureRect: rect
+        )
+      } else {
+        let isPinned = OCRResultCardManager.shared.model?.isPinned == true
+        TextCaptureContinuousSession.ocr.record(
+          sourceText: text,
+          captureRect: rect,
+          sourceAppName: capturedFrontmostAppName,
+          isPinned: isPinned
+        )
+        if OCRResultCardManager.shared.isVisible {
+          if let model = OCRResultCardManager.shared.model {
+            OCRResultCardManager.shared.completeRecognition(
+              for: model,
+              text: text,
+              autoCopied: false,
+              structuredContent: OCRStructuredCache.shared.content(forClipboardText: text),
+              entities: Self.detectActionableEntities(in: text, qrPayloads: []),
+              lines: lines
+            )
+          }
+        } else {
+          let model = OCRResultCardManager.shared.presentRecognizing(
+            anchorRect: rect,
+            sourceAppName: capturedFrontmostAppName
+          )
+          OCRResultCardManager.shared.attachImage(cropped, to: model)
+          OCRResultCardManager.shared.completeRecognition(
+            for: model,
+            text: text,
+            autoCopied: false,
+            structuredContent: OCRStructuredCache.shared.content(forClipboardText: text),
+            entities: Self.detectActionableEntities(in: text, qrPayloads: []),
+            lines: lines
+          )
+        }
+      }
+      QuickAccessSound.complete.play()
+    }
+  }
+
   private func captureTextSelectionImage(
     selection: AreaSelectionResult,
     frozenSession: FrozenAreaCaptureSession?,
@@ -3462,6 +3602,11 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
     let sessionID = UUID()
     activeAreaSelectionSessionID = sessionID
     let sessionState = AreaCaptureSessionState(frozenSession: initialFrozenSession)
+    let continuousSession: TextCaptureContinuousSession = purpose == .translate ? .translate : .ocr
+    let effectiveForceOCRWindow = forceOCRWindow
+      || (purpose == .copyText && OCRResultCardManager.shared.isVisible && OCRResultCardManager.shared.model?.isPinned == true)
+    let ghostHintRect = continuousSession.lastCaptureRect
+    var queuedRecognitionTasks: [Task<TextCaptureStreamEntry?, Never>] = []
 
     // Keep `dismissesAfterSelection: false` so live sessions (or sessions unfrozen via `F`)
     // secure synchronous mouse-up snapshots before dismissing.
@@ -3510,6 +3655,125 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           excludeDesktopWidgets: excludeDesktopWidgets,
           excludeOwnApplication: excludeOwnApplication
         )
+      },
+      ghostHintRect: ghostHintRect,
+      allowsMultiSelect: true,
+      onQueuedSelectionAdded: { [weak self] queuedSelection, _ in
+        guard let self else { return }
+        let queuedRect = queuedSelection.rect
+        let frozenSnapshotCopy = sessionState.frozenSession?.allSnapshots() ?? [:]
+        let mouseUpSnapshots: [FrozenDisplaySnapshot] = frozenSnapshotCopy.isEmpty
+          ? self.captureLiveMouseUpSnapshots(
+            selection: queuedSelection,
+            showCursor: false,
+            excludeDesktopIcons: excludeDesktopIcons,
+            excludeDesktopWidgets: excludeDesktopWidgets
+          )
+          : []
+        let activeRetainedPopovers = AreaSelectionController.shared.retainedMenuBarPopoverCapturesForSession
+        let effectivePopovers = activeRetainedPopovers.isEmpty
+          ? immediateMenuBarPopoverCaptures
+          : activeRetainedPopovers
+
+        let task = Task { @MainActor [weak self] () -> TextCaptureStreamEntry? in
+          guard let self else { return nil }
+          let croppedImage: CGImage?
+          if !frozenSnapshotCopy.isEmpty {
+            croppedImage = try? await Task.detached(priority: .userInitiated) {
+              if queuedSelection.spansMultipleDisplays {
+                return try FrozenAreaCaptureSession.cropCompositeImage(
+                  snapshots: frozenSnapshotCopy,
+                  for: queuedSelection,
+                  minimumOutputScaleFactor: 1
+                ).image
+              }
+              return try FrozenAreaCaptureSession.cropImage(
+                snapshots: frozenSnapshotCopy,
+                for: queuedSelection,
+                minimumOutputScaleFactor: 1
+              ).image
+            }.value
+          } else {
+            croppedImage = try? await self.captureTextSelectionImage(
+              selection: queuedSelection,
+              frozenSession: nil,
+              mouseUpSnapshots: mouseUpSnapshots,
+              immediateMenuBarPopoverCaptures: effectivePopovers,
+              excludeDesktopIcons: excludeDesktopIcons,
+              excludeDesktopWidgets: excludeDesktopWidgets,
+              excludeOwnApplication: excludeOwnApplication,
+              prefetchedContentTask: prefetchedContentTask
+            )?.image
+          }
+          guard let croppedImage else { return nil }
+          let (outcome, _) = await self.recognizeOCRText(in: croppedImage, preservingLayout: false)
+          guard let text = outcome.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+                !text.isEmpty else {
+            return nil
+          }
+          return TextCaptureStreamEntry(
+            captureRect: queuedRect,
+            sourceText: text,
+            sourceAppName: capturedFrontmostAppName
+          )
+        }
+        queuedRecognitionTasks.append(task)
+      },
+      onMultiSelectCompleted: { [weak self] results in
+        guard let self else {
+          sessionState.frozenSession?.invalidate()
+          hiddenWindowSession.restore()
+          return
+        }
+        let pendingTasks = queuedRecognitionTasks
+        queuedRecognitionTasks.removeAll()
+        if sessionState.frozenSession != nil {
+          self.cancelLazyAreaSnapshotTasks(clearFailures: false)
+        }
+        self.isAreaSelectionActive = false
+        self.isOCRProcessing = true
+        AppStatusBarController.shared.setProcessing(true)
+        let lastAnchor = results.last?.rect ?? .zero
+
+        Task { @MainActor in
+          defer {
+            sessionState.frozenSession?.invalidate()
+            self.lazyAreaSnapshotFailedDisplayIDs.removeAll()
+            self.isOCRProcessing = false
+            AppStatusBarController.shared.setProcessing(false)
+            hiddenWindowSession.restore()
+          }
+          var entries: [TextCaptureStreamEntry] = []
+          for task in pendingTasks {
+            if let entry = await task.value {
+              entries.append(entry)
+            }
+          }
+          guard !entries.isEmpty else {
+            if purpose == .translate {
+              TranslationCardManager.shared.cancelResnipIfNeeded()
+            } else {
+              OCRResultCardManager.shared.cancelResnipIfNeeded()
+            }
+            AppToastManager.shared.show(message: L10n.OCR.noTextFound, style: .warning)
+            QuickAccessSound.failed.play()
+            return
+          }
+          if purpose == .translate {
+            TranslationCardManager.shared.presentBatchStream(
+              entries: entries,
+              anchorRect: lastAnchor,
+              sourceAppName: capturedFrontmostAppName
+            )
+          } else {
+            OCRResultCardManager.shared.presentBatchStream(
+              entries: entries,
+              anchorRect: lastAnchor,
+              sourceAppName: capturedFrontmostAppName
+            )
+          }
+          QuickAccessSound.complete.play()
+        }
       }
     ) { [weak self] selection in
       guard let self else {
@@ -3520,6 +3784,8 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
       }
 
       guard let selection else {
+        queuedRecognitionTasks.forEach { $0.cancel() }
+        queuedRecognitionTasks.removeAll()
         self.cancelLazyAreaSnapshotTasks()
         sessionState.frozenSession?.invalidate()
         sessionState.frozenSession = nil
@@ -3545,7 +3811,7 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
           afterAction: OCRAfterAction.current(),
           windowAutoCopy: OCRAfterAction.windowAutoCopy(),
           optionModifierHeld: optionModifierHeld,
-          forceWindow: forceOCRWindow
+          forceWindow: effectiveForceOCRWindow
         )
         : OCRDeliveryPlan(openWindow: false, autoCopy: false)
       let frozenSession = sessionState.frozenSession
@@ -3792,12 +4058,19 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                 context["chars"] = "\(recognizedText.count)"
                 DiagnosticLogger.shared.log(.info, .ocr, "Translate capture recognized text", context: context)
                 if let cardModel = recognizingTranslateCardModel {
+                  TextCaptureContinuousSession.translate.record(
+                    sourceText: recognizedText,
+                    captureRect: selectedRect,
+                    sourceAppName: capturedFrontmostAppName,
+                    isPinned: cardModel.isPinned
+                  )
                   TranslationCardManager.shared.completeRecognition(for: cardModel, text: recognizedText)
                 } else {
                   TranslationCardManager.shared.present(
                     sourceText: recognizedText,
                     anchorRect: selectedRect,
-                    sourceAppName: capturedFrontmostAppName
+                    sourceAppName: capturedFrontmostAppName,
+                    captureRect: selectedRect
                   )
                 }
                 return
@@ -3853,6 +4126,12 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                   ClipboardHelper.copyText(clipboardText)
                   QuickAccessSound.complete.play()
                 }
+                TextCaptureContinuousSession.ocr.record(
+                  sourceText: clipboardText,
+                  captureRect: selectedRect,
+                  sourceAppName: capturedFrontmostAppName,
+                  isPinned: ocrCardModel.isPinned
+                )
                 OCRResultCardManager.shared.completeRecognition(
                   for: ocrCardModel,
                   text: clipboardText,
@@ -3939,6 +4218,12 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                 )
                 OCRPendingResultPrompt.shared.showCopy(text: clipboardText) {
                   ClipboardHelper.copyText(clipboardText)
+                  TextCaptureContinuousSession.ocr.record(
+                    sourceText: clipboardText,
+                    captureRect: selectedRect,
+                    sourceAppName: capturedFrontmostAppName,
+                    isPinned: false
+                  )
                   AppToastManager.shared.show(
                     message: L10n.Common.copiedToClipboard,
                     style: .success,
@@ -3955,6 +4240,12 @@ final class ScreenCaptureViewModel: ObservableObject, KeyboardShortcutDelegate {
                 return
               }
               ClipboardHelper.copyText(clipboardText)
+              TextCaptureContinuousSession.ocr.record(
+                sourceText: clipboardText,
+                captureRect: selectedRect,
+                sourceAppName: capturedFrontmostAppName,
+                isPinned: false
+              )
 
               var successContext = performanceContext
               successContext["chars"] = "\(clipboardText.count)"

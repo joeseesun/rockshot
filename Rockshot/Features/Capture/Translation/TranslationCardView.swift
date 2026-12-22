@@ -14,11 +14,18 @@ import Translation
 
 struct TranslationCardView: View {
   @ObservedObject var model: TranslationCardModel
+  @ObservedObject private var streamSession = TextCaptureContinuousSession.translate
   var showsTopBar: Bool = true
   var embedsInSplitPane: Bool = false
   let onClose: () -> Void
   let onTogglePin: () -> Void
   let onResnip: () -> Void
+  var onRefreshLastRegion: (() -> Void)?
+  var onNavigateHistory: ((Int) -> Void)?
+  var onToggleMergedStream: (() -> Void)?
+  var onCopyAllStream: (() -> Void)?
+  var onClearStream: (() -> Void)?
+  var onRemoveStreamEntry: ((UUID) -> Void)?
   var onImageMode: (() -> Void)?
   let onCopyAndClose: () -> Void
   let onOpenSettings: () -> Void
@@ -42,13 +49,34 @@ struct TranslationCardView: View {
             model: model,
             onTogglePin: onTogglePin,
             onResnip: onResnip,
+            onRefreshLastRegion: onRefreshLastRegion,
+            onNavigateHistory: onNavigateHistory,
+            onToggleMergedStream: onToggleMergedStream,
             onImageMode: onImageMode,
             onOpenSettings: onOpenSettings,
             onClose: onClose
           )
         }
 
-        if model.isRecognizingSource {
+        if streamSession.isStreamExpanded && streamSession.entries.count >= 2 {
+          let listView = TextCaptureStreamListView(
+            session: streamSession,
+            showsTranslation: true,
+            onCopyEntry: { entry in
+              let text = entry.translatedText?.trimmingCharacters(in: .whitespacesAndNewlines)
+              ClipboardHelper.copyText((text?.isEmpty == false) ? text! : entry.sourceText)
+              QuickAccessSound.complete.play()
+            },
+            onRemoveEntry: { id in onRemoveStreamEntry?(id) }
+          )
+          if embedsInSplitPane {
+            listView
+              .frame(maxHeight: .infinity)
+          } else {
+            listView
+              .frame(height: min(Self.maxResultsScrollHeight, max(230, CGFloat(max(0, streamSession.entries.count - 1)) * 42 + 170)))
+          }
+        } else if model.isRecognizingSource {
           recognizingSkeletonSection
         } else if let failureMessage = model.sourceRecognitionFailureMessage {
           recognitionFailureSection(message: failureMessage)
@@ -117,6 +145,12 @@ struct TranslationCardView: View {
       reportEmbeddedDesiredHeightIfNeeded()
     }
     .onChange(of: model.sourceRecognitionFailureMessage) { _ in
+      reportEmbeddedDesiredHeightIfNeeded()
+    }
+    .onChange(of: streamSession.isStreamExpanded) { _ in
+      reportEmbeddedDesiredHeightIfNeeded()
+    }
+    .onChange(of: streamSession.entries.count) { _ in
       reportEmbeddedDesiredHeightIfNeeded()
     }
     .onChange(of: model.sourceText) { updated in
@@ -365,7 +399,9 @@ struct TranslationCardView: View {
   private func reportEmbeddedDesiredHeightIfNeeded() {
     guard embedsInSplitPane else { return }
     let desiredHeight: CGFloat
-    if model.isRecognizingSource {
+    if streamSession.isStreamExpanded && streamSession.entries.count >= 2 {
+      desiredHeight = min(560, max(320, CGFloat(max(0, streamSession.entries.count - 1)) * 42 + 250))
+    } else if model.isRecognizingSource {
       desiredHeight = 190
     } else if model.sourceRecognitionFailureMessage != nil {
       desiredHeight = 175
@@ -393,7 +429,15 @@ struct TranslationCardView: View {
 
       Spacer(minLength: 4)
 
-      if let primaryText = model.translatedText, !primaryText.isEmpty {
+      if streamSession.isStreamExpanded && streamSession.entries.count >= 2,
+         let onClearStream, let onCopyAllStream {
+        TextCaptureStreamFooterActions(
+          count: streamSession.entries.count,
+          onClear: onClearStream,
+          onCopyAll: onCopyAllStream
+        )
+        .layoutPriority(1)
+      } else if let primaryText = model.translatedText, !primaryText.isEmpty {
         LiquidGlassActionButton(
           title: L10n.Translate.copyTranslation,
           trailingKey: "⌘↩",

@@ -39,6 +39,12 @@ typealias AreaSelectionTransitionRecaptureHandler = @MainActor () -> Void
 /// to toggle between a frozen frame and the live screen during screenshot selection.
 typealias AreaSelectionFreezeToggleHandler = @MainActor (_ wantsFrozen: Bool) -> Void
 
+/// Callback invoked when the user queues an additional region in multi-select mode (`连选` or `Shift` release).
+typealias AreaSelectionQueuedSelectionHandler = @MainActor (_ result: AreaSelectionResult, _ index: Int) -> Void
+
+/// Callback invoked when a multi-select session completes with one or more queued regions in order.
+typealias AreaSelectionMultiSelectCompletion = @MainActor (_ results: [AreaSelectionResult]) -> Void
+
 /// Where a manual-selection drag or release actually happened.
 ///
 /// `NSEvent` monitors must not read `NSEvent.mouseLocation`: inside the callback it can still
@@ -266,6 +272,13 @@ final class AreaSelectionController: NSObject {
   /// (which share `.screenshot` mode) are unaffected.
   private var allowsRepeatAreaCompletion = false
   private var pinToScreenRequestedForSession = false
+  private var ghostHintRect: CGRect?
+  private var allowsMultiSelect = false
+  private var isMultiSelectMode = false
+  private var queuedMultiSelections: [AreaSelectionResult] = []
+  private var onQueuedSelectionAdded: AreaSelectionQueuedSelectionHandler?
+  private var onMultiSelectCompleted: AreaSelectionMultiSelectCompletion?
+  private var lastMouseUpModifierFlags: NSEvent.ModifierFlags?
 
   /// Consumes and resets whether the user pressed `⌘T` / `T` during the most recent screenshot area selection.
   func consumePinToScreenRequest() -> Bool {
@@ -547,8 +560,13 @@ final class AreaSelectionController: NSObject {
     window.overlayView.configureModeControlPill(
       showsPill: shouldShowModePill(on: displayID),
       showsFreezeToggle: allowsFreezeToggle,
-      isFrozen: isSessionFrozen
+      isFrozen: isSessionFrozen,
+      allowsMultiSelect: allowsMultiSelect,
+      isMultiSelectActive: isMultiSelectMode,
+      multiSelectCount: queuedMultiSelections.count
     )
+    window.overlayView.setGhostHintRect(queuedMultiSelections.isEmpty ? ghostHintRect : nil)
+    window.overlayView.setQueuedSelectionRects(queuedMultiSelections.map(\.rect))
     if interactionMode == .manualRegion {
       window.overlayView.refreshAutoWindowHoverAtCurrentPointer()
     }
@@ -568,8 +586,13 @@ final class AreaSelectionController: NSObject {
       window.overlayView.configureModeControlPill(
         showsPill: false,
         showsFreezeToggle: false,
-        isFrozen: false
+        isFrozen: false,
+        allowsMultiSelect: false,
+        isMultiSelectActive: false,
+        multiSelectCount: 0
       )
+      window.overlayView.setGhostHintRect(nil)
+      window.overlayView.setQueuedSelectionRects([])
       window.overlayView.onModePillAction = nil
       window.overlayView.resetSelection()
       window.overlayView.clearBackdrop()
@@ -636,6 +659,10 @@ final class AreaSelectionController: NSObject {
     isFrozen: Bool = false,
     onFreezeToggleRequested: AreaSelectionFreezeToggleHandler? = nil,
     allowsRepeatAreaCompletion: Bool = false,
+    ghostHintRect: CGRect? = nil,
+    allowsMultiSelect: Bool = false,
+    onQueuedSelectionAdded: AreaSelectionQueuedSelectionHandler? = nil,
+    onMultiSelectCompleted: AreaSelectionMultiSelectCompletion? = nil,
     completion: @escaping AreaSelectionResultCompletion
   ) {
     startSelectionSession(
@@ -649,7 +676,11 @@ final class AreaSelectionController: NSObject {
       onTransitionRecapture: onTransitionRecapture,
       isFrozen: isFrozen,
       onFreezeToggleRequested: onFreezeToggleRequested,
-      allowsRepeatAreaCompletion: allowsRepeatAreaCompletion
+      allowsRepeatAreaCompletion: allowsRepeatAreaCompletion,
+      ghostHintRect: ghostHintRect,
+      allowsMultiSelect: allowsMultiSelect,
+      onQueuedSelectionAdded: onQueuedSelectionAdded,
+      onMultiSelectCompleted: onMultiSelectCompleted
     )
   }
 
@@ -666,7 +697,11 @@ final class AreaSelectionController: NSObject {
     onTransitionRecapture: AreaSelectionTransitionRecaptureHandler? = nil,
     isFrozen: Bool = false,
     onFreezeToggleRequested: AreaSelectionFreezeToggleHandler? = nil,
-    allowsRepeatAreaCompletion: Bool = false
+    allowsRepeatAreaCompletion: Bool = false,
+    ghostHintRect: CGRect? = nil,
+    allowsMultiSelect: Bool = false,
+    onQueuedSelectionAdded: AreaSelectionQueuedSelectionHandler? = nil,
+    onMultiSelectCompleted: AreaSelectionMultiSelectCompletion? = nil
   ) {
     // Atomic replacement: a presenting session must be torn down through the normal cancel
     // path — never silently dropped. This runs BEFORE the new completion is stored (below), so
@@ -721,6 +756,13 @@ final class AreaSelectionController: NSObject {
     isSessionFrozen = isFrozen || !backdrops.isEmpty
     retainedMenuBarPopoverCapturesForSession = applicationConfiguration?.immediateMenuBarPopoverCaptures ?? []
     self.allowsRepeatAreaCompletion = allowsRepeatAreaCompletion
+    self.ghostHintRect = ghostHintRect
+    self.allowsMultiSelect = allowsMultiSelect
+    self.isMultiSelectMode = false
+    self.queuedMultiSelections.removeAll()
+    self.onQueuedSelectionAdded = onQueuedSelectionAdded
+    self.onMultiSelectCompleted = onMultiSelectCompleted
+    self.lastMouseUpModifierFlags = nil
     requestedDisplayActivationIDs.removeAll()
     deferredBackdropDisplayIDs.removeAll()
     // Per-session recovery memory for the presentation watchdog (kept across mid-session
@@ -1273,11 +1315,13 @@ final class AreaSelectionController: NSObject {
     return event.modifierFlags.intersection([.command, .option, .control]).isEmpty
   }
 
-  /// Return key repeats the last area-screenshot selection instantly, reusing the
-  /// normal completion pipeline. Gated on the per-session opt-in so OCR/cutout
-  /// selections (same `.screenshot` mode) keep their default Return behavior.
+  /// Return key repeats the last area-screenshot selection instantly, finishes queued
+  /// multi-select regions, or refreshes the displayed ghost outline region.
   private func isRepeatAreaEvent(_ event: NSEvent) -> Bool {
-    event.keyCode == 36 && allowsRepeatAreaCompletion // Return key
+    guard event.keyCode == 36 || event.keyCode == 76 else { return false }
+    if !queuedMultiSelections.isEmpty { return true }
+    if ghostHintRect != nil, !isManualDragActive { return true }
+    return event.keyCode == 36 && allowsRepeatAreaCompletion // Return key
   }
 
   /// `⌘T` or plain `T` during screenshot selection marks the capture to pin directly onto the desktop.
@@ -1289,13 +1333,19 @@ final class AreaSelectionController: NSObject {
 
   private func completeWithLastAreaSelection() -> Bool {
     guard manualSelectionStartPoint == nil,
-          !windowPool.values.contains(where: \.overlayView.isManualSelectionInProgress),
-          let rect = ScreenshotLastAreaStore.load() else {
+          !windowPool.values.contains(where: \.overlayView.isManualSelectionInProgress) else {
+      return false
+    }
+    if !queuedMultiSelections.isEmpty {
+      finishMultiSelectionBatch()
+      return true
+    }
+    guard let rect = ghostHintRect ?? (allowsRepeatAreaCompletion ? ScreenshotLastAreaStore.load() : nil) else {
       return false
     }
     let center = CGPoint(x: rect.midX, y: rect.midY)
     guard let sourceWindow = window(containing: center) ?? activeWindow else { return false }
-    completeSelection(target: .rect(rect), from: sourceWindow)
+    completeSelection(target: .rect(rect), from: sourceWindow, bypassMultiSelectQueue: true)
     return true
   }
 
@@ -1376,6 +1426,13 @@ final class AreaSelectionController: NSObject {
       refreshPooledWindowsForInteractionModeChange()
     case .toggleFreeze:
       toggleSessionFreezeMode()
+    case .toggleMultiSelect:
+      guard allowsMultiSelect else { return }
+      isMultiSelectMode.toggle()
+      refreshModeControlPillsAcrossPooledWindows()
+    case .finishMultiSelect:
+      guard allowsMultiSelect, !queuedMultiSelections.isEmpty else { return }
+      finishMultiSelectionBatch()
     }
   }
 
@@ -1440,21 +1497,59 @@ final class AreaSelectionController: NSObject {
 
   private func shouldShowModePill(on displayID: CGDirectDisplayID) -> Bool {
     guard selectionMode == .screenshot,
-          CaptureShortcutTipsStore.isEnabled(),
-          allowsApplicationWindowSelection || allowsFreezeToggle else {
+          allowsApplicationWindowSelection || allowsFreezeToggle || allowsMultiSelect else {
+      return false
+    }
+    if !allowsMultiSelect && !CaptureShortcutTipsStore.isEnabled() {
       return false
     }
     return displayID == (activePillDisplayID ?? keyboardOwnerDisplayID ?? ScreenUtility.activeDisplayID())
   }
 
   private func refreshModeControlPillsAcrossPooledWindows() {
+    let queuedRects = queuedMultiSelections.map(\.rect)
+    let effectiveGhost = queuedRects.isEmpty ? ghostHintRect : nil
     for (displayID, window) in windowPool {
       window.overlayView.configureModeControlPill(
         showsPill: shouldShowModePill(on: displayID),
         showsFreezeToggle: allowsFreezeToggle,
-        isFrozen: isSessionFrozen
+        isFrozen: isSessionFrozen,
+        allowsMultiSelect: allowsMultiSelect,
+        isMultiSelectActive: isMultiSelectMode,
+        multiSelectCount: queuedMultiSelections.count
       )
+      window.overlayView.setGhostHintRect(effectiveGhost)
+      window.overlayView.setQueuedSelectionRects(queuedRects)
     }
+  }
+
+  private func finishMultiSelectionBatch() {
+    let results = queuedMultiSelections
+    guard !results.isEmpty else { return }
+    QuickAccessManager.shared.resumeAfterCapture()
+    stopLivePassthroughInput()
+    removeManualSelectionMonitor()
+    removeEscapeMonitors()
+    cancelWindowSelectionTask()
+    resetPooledWindows()
+    // Queued multi-select regions already captured their snapshots inside `onQueuedSelectionAdded`,
+    // so always hide the overlay windows even when the session started with `dismissesAfterSelection: false`.
+    hidePooledWindows()
+    let multiCompletion = onMultiSelectCompleted
+    let singleFallback = completionWithResult
+    onMultiSelectCompleted = nil
+    onQueuedSelectionAdded = nil
+    completion = nil
+    completionWithMode = nil
+    completionWithResult = nil
+    if let multiCompletion {
+      multiCompletion(results)
+    } else if let first = results.first {
+      singleFallback?(first)
+    }
+    resetCallbacks()
+    dismissesAfterSelection = true
+    forceCursorReset()
   }
 
   private func switchInteractionMode(with key: RecordingDisplaySelectionLogic.ModeKey) {
@@ -1738,8 +1833,11 @@ final class AreaSelectionController: NSObject {
     }
   }
 
-  private func completeSelection(target: AreaSelectionTarget, from window: AreaSelectionWindow) {
-    QuickAccessManager.shared.resumeAfterCapture()
+  private func completeSelection(
+    target: AreaSelectionTarget,
+    from window: AreaSelectionWindow,
+    bypassMultiSelectQueue: Bool = false
+  ) {
     let rect = target.rect
     let intersectingDisplayIDs = displayIDsIntersecting(rect)
     // A display target names its display outright. Resolving it by overlap could pick a
@@ -1752,6 +1850,38 @@ final class AreaSelectionController: NSObject {
     case .rect:
       primaryDisplayID(for: rect, fallback: window.displayID)
     }
+
+    let releaseFlags = lastMouseUpModifierFlags ?? NSEvent.modifierFlags
+    lastMouseUpModifierFlags = nil
+    let shiftHeld = releaseFlags.contains(.shift)
+
+    if !bypassMultiSelectQueue,
+       allowsMultiSelect,
+       case .rect = target,
+       let displayID {
+      let result = AreaSelectionResult(
+        target: target,
+        displayID: displayID,
+        mode: selectionMode,
+        displayIDs: intersectingDisplayIDs.isEmpty ? [displayID] : intersectingDisplayIDs
+      )
+      if isMultiSelectMode || shiftHeld {
+        queuedMultiSelections.append(result)
+        let queueIndex = queuedMultiSelections.count
+        clearManualSelectionTracking(render: true)
+        refreshModeControlPillsAcrossPooledWindows()
+        onQueuedSelectionAdded?(result, queueIndex)
+        return
+      } else if !queuedMultiSelections.isEmpty {
+        queuedMultiSelections.append(result)
+        let queueIndex = queuedMultiSelections.count
+        onQueuedSelectionAdded?(result, queueIndex)
+        finishMultiSelectionBatch()
+        return
+      }
+    }
+
+    QuickAccessManager.shared.resumeAfterCapture()
     let targetKind = switch target {
     case .rect: "region"
     case .window: "window"
@@ -2438,6 +2568,13 @@ final class AreaSelectionController: NSObject {
     isSessionFrozen = false
     allowsFreezeToggle = false
     activePillDisplayID = nil
+    ghostHintRect = nil
+    allowsMultiSelect = false
+    isMultiSelectMode = false
+    queuedMultiSelections.removeAll()
+    onQueuedSelectionAdded = nil
+    onMultiSelectCompleted = nil
+    lastMouseUpModifierFlags = nil
     retainedMenuBarPopoverCapturesForSession = []
     allowsApplicationWindowSelection = false
     interactionMode = .manualRegion
@@ -2644,6 +2781,7 @@ final class AreaSelectionController: NSObject {
     case .leftMouseDragged:
       updateManualSelection(to: screenPoint)
     case .leftMouseUp:
+      lastMouseUpModifierFlags = event.modifierFlags
       endManualSelection(at: screenPoint, eventTimestamp: event.timestamp, source: source)
     default:
       break
@@ -3240,10 +3378,21 @@ final class AreaSelectionOverlayView: NSView {
       if isSelecting {
         shortcutTipsHostingView?.isHidden = true
         modePillHostingView?.isHidden = true
+        ghostHintLayer?.isHidden = true
+        ghostHintBadgeBackgroundLayer?.isHidden = true
+        ghostHintBadgeTextLayer?.isHidden = true
         clearModePillHover()
+      } else {
+        updateGhostHintLayers()
       }
     }
   }
+  private var ghostHintScreenRect: CGRect?
+  private var queuedSelectionScreenRects: [CGRect] = []
+  private var ghostHintLayer: CAShapeLayer!
+  private var ghostHintBadgeBackgroundLayer: CALayer!
+  private var ghostHintBadgeTextLayer: CATextLayer!
+  private var queuedSelectionsContainerLayer: CALayer!
   private var shortcutTipsHostingView: NonInteractiveShortcutTipsHostingView?
   private let modePillState = CaptureModePillState()
   private var modePillHostingView: CaptureModeControlPillHostingView?
@@ -3478,6 +3627,40 @@ final class AreaSelectionOverlayView: NSView {
     selectionBorderLayer.isHidden = true
     selectionBorderLayer.actions = disabledActions
     rootLayer.addSublayer(selectionBorderLayer)
+
+    queuedSelectionsContainerLayer = CALayer()
+    queuedSelectionsContainerLayer.actions = disabledActions
+    queuedSelectionsContainerLayer.zPosition = 12
+    rootLayer.addSublayer(queuedSelectionsContainerLayer)
+
+    ghostHintLayer = CAShapeLayer()
+    ghostHintLayer.strokeColor = NSColor(calibratedRed: 0.35, green: 0.72, blue: 1.0, alpha: 0.70).cgColor
+    ghostHintLayer.fillColor = NSColor(calibratedRed: 0.25, green: 0.62, blue: 1.0, alpha: 0.06).cgColor
+    ghostHintLayer.lineWidth = 1.5
+    ghostHintLayer.lineDashPattern = [6, 4]
+    ghostHintLayer.isHidden = true
+    ghostHintLayer.zPosition = 11
+    ghostHintLayer.actions = disabledActions
+    rootLayer.addSublayer(ghostHintLayer)
+
+    ghostHintBadgeBackgroundLayer = CALayer()
+    ghostHintBadgeBackgroundLayer.backgroundColor = NSColor.black.withAlphaComponent(0.72).cgColor
+    ghostHintBadgeBackgroundLayer.cornerRadius = 6
+    ghostHintBadgeBackgroundLayer.isHidden = true
+    ghostHintBadgeBackgroundLayer.zPosition = 12
+    ghostHintBadgeBackgroundLayer.actions = disabledActions
+    rootLayer.addSublayer(ghostHintBadgeBackgroundLayer)
+
+    ghostHintBadgeTextLayer = CATextLayer()
+    configureOverlayTextLayer(ghostHintBadgeTextLayer)
+    let ghostFont = NSFont.systemFont(ofSize: 11, weight: .medium)
+    ghostHintBadgeTextLayer.font = ghostFont as CTFont
+    ghostHintBadgeTextLayer.fontSize = ghostFont.pointSize
+    ghostHintBadgeTextLayer.foregroundColor = NSColor.white.withAlphaComponent(0.92).cgColor
+    ghostHintBadgeTextLayer.isHidden = true
+    ghostHintBadgeTextLayer.zPosition = 13
+    ghostHintBadgeTextLayer.actions = disabledActions
+    rootLayer.addSublayer(ghostHintBadgeTextLayer)
 
     // Crosshair indicator at mouse position (like CleanShot X)
     crosshairIndicatorLayer = CAShapeLayer()
@@ -4770,12 +4953,133 @@ final class AreaSelectionOverlayView: NSView {
   func configureModeControlPill(
     showsPill: Bool,
     showsFreezeToggle: Bool,
-    isFrozen: Bool
+    isFrozen: Bool,
+    allowsMultiSelect: Bool = false,
+    isMultiSelectActive: Bool = false,
+    multiSelectCount: Int = 0
   ) {
     showsModeControlPill = showsPill
     modePillState.showsFreezeToggle = showsFreezeToggle
     modePillState.isFrozen = isFrozen
+    modePillState.allowsMultiSelect = allowsMultiSelect
+    modePillState.isMultiSelectActive = isMultiSelectActive
+    modePillState.multiSelectCount = multiSelectCount
     updateModeControlPill()
+  }
+
+  func setGhostHintRect(_ screenRect: CGRect?) {
+    ghostHintScreenRect = screenRect
+    updateGhostHintLayers()
+  }
+
+  func setQueuedSelectionRects(_ screenRects: [CGRect]) {
+    queuedSelectionScreenRects = screenRects
+    updateQueuedSelectionLayers()
+    updateGhostHintLayers()
+  }
+
+  private func updateGhostHintLayers() {
+    guard let ghostHintLayer,
+          let ghostHintBadgeBackgroundLayer,
+          let ghostHintBadgeTextLayer else { return }
+    guard selectionEnabled,
+          !isSelecting,
+          queuedSelectionScreenRects.isEmpty,
+          let screenRect = ghostHintScreenRect,
+          let window else {
+      ghostHintLayer.isHidden = true
+      ghostHintBadgeBackgroundLayer.isHidden = true
+      ghostHintBadgeTextLayer.isHidden = true
+      return
+    }
+    let localRect = window.convertFromScreen(screenRect)
+    guard localRect.intersects(bounds), localRect.width >= 12, localRect.height >= 12 else {
+      ghostHintLayer.isHidden = true
+      ghostHintBadgeBackgroundLayer.isHidden = true
+      ghostHintBadgeTextLayer.isHidden = true
+      return
+    }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    let path = CGPath(roundedRect: localRect, cornerWidth: 6, cornerHeight: 6, transform: nil)
+    ghostHintLayer.path = path
+    ghostHintLayer.isHidden = false
+
+    let hintText = CaptureShortcutTipsL10n.localized(
+      zhHans: "上次选区 · 敲 ↩ 刷原区，或拖拽新框",
+      zhHant: "上次選區 · 按 ↩ 刷原區，或拖曳新框",
+      en: "Last region · Press ↩ to refresh, or drag a new area"
+    )
+    let ghostFont = NSFont.systemFont(ofSize: 11, weight: .medium)
+    let textSize = (hintText as NSString).size(withAttributes: [.font: ghostFont])
+    let padX: CGFloat = 8
+    let padY: CGFloat = 4
+    let badgeWidth = ceil(textSize.width) + padX * 2
+    let badgeHeight = ceil(textSize.height) + padY * 2
+    let clampedX = min(max(localRect.minX, bounds.minX + 8), max(bounds.minX + 8, bounds.maxX - badgeWidth - 8))
+    let preferredY = localRect.maxY + 6
+    let badgeY = preferredY + badgeHeight <= bounds.maxY - 8
+      ? preferredY
+      : max(bounds.minY + 8, localRect.minY - badgeHeight - 6)
+    ghostHintBadgeBackgroundLayer.frame = CGRect(x: clampedX, y: badgeY, width: badgeWidth, height: badgeHeight)
+    ghostHintBadgeBackgroundLayer.isHidden = false
+    ghostHintBadgeTextLayer.string = hintText
+    ghostHintBadgeTextLayer.frame = CGRect(
+      x: clampedX + padX,
+      y: badgeY + padY - 1,
+      width: ceil(textSize.width) + 2,
+      height: ceil(textSize.height) + 2
+    )
+    ghostHintBadgeTextLayer.isHidden = false
+    CATransaction.commit()
+  }
+
+  private func updateQueuedSelectionLayers() {
+    guard let container = queuedSelectionsContainerLayer else { return }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    container.sublayers?.forEach { $0.removeFromSuperlayer() }
+    guard let window, !queuedSelectionScreenRects.isEmpty else {
+      CATransaction.commit()
+      return
+    }
+    let badgeFont = NSFont.systemFont(ofSize: 12, weight: .bold)
+    for (idx, screenRect) in queuedSelectionScreenRects.enumerated() {
+      let localRect = window.convertFromScreen(screenRect)
+      guard localRect.intersects(bounds) else { continue }
+
+      let borderLayer = CAShapeLayer()
+      borderLayer.actions = disabledActions
+      borderLayer.path = CGPath(roundedRect: localRect, cornerWidth: 4, cornerHeight: 4, transform: nil)
+      borderLayer.fillColor = NSColor(calibratedRed: 0.20, green: 0.56, blue: 1.0, alpha: 0.14).cgColor
+      borderLayer.strokeColor = NSColor(calibratedRed: 0.35, green: 0.72, blue: 1.0, alpha: 0.95).cgColor
+      borderLayer.lineWidth = 2.0
+      container.addSublayer(borderLayer)
+
+      let badgeSize: CGFloat = 22
+      let badgeX = max(bounds.minX + 4, localRect.minX - 6)
+      let badgeY = min(bounds.maxY - badgeSize - 4, localRect.maxY - badgeSize + 6)
+      let badgeBg = CALayer()
+      badgeBg.actions = disabledActions
+      badgeBg.frame = CGRect(x: badgeX, y: badgeY, width: badgeSize, height: badgeSize)
+      badgeBg.cornerRadius = badgeSize / 2
+      badgeBg.backgroundColor = NSColor(calibratedRed: 0.18, green: 0.52, blue: 0.96, alpha: 0.98).cgColor
+      badgeBg.borderWidth = 1.5
+      badgeBg.borderColor = NSColor.white.withAlphaComponent(0.92).cgColor
+      container.addSublayer(badgeBg)
+
+      let badgeText = CATextLayer()
+      configureOverlayTextLayer(badgeText)
+      badgeText.actions = disabledActions
+      badgeText.font = badgeFont as CTFont
+      badgeText.fontSize = badgeFont.pointSize
+      badgeText.alignmentMode = .center
+      badgeText.foregroundColor = NSColor.white.cgColor
+      badgeText.string = "\(idx + 1)"
+      badgeText.frame = CGRect(x: 0, y: 3, width: badgeSize, height: 16)
+      badgeBg.addSublayer(badgeText)
+    }
+    CATransaction.commit()
   }
 
   func clearModePillHover() {
@@ -5213,7 +5517,7 @@ final class AreaSelectionOverlayView: NSView {
     #else
       let screenPoint = window.convertPoint(toScreen: convert(point, to: nil))
     #endif
-    let previousOwnerPID = hoveredWindowCandidate?.target.ownerPID
+    let previousWindowID = hoveredWindowCandidate?.target.windowID
     hoveredWindowCandidate = windowSelectionSnapshot?.hitTest(at: screenPoint)
     // Auto-detection also layers in element-level detection (a button, a popup, an element
     // inside a browser page) on top of the whole-window highlight above — kick off the
@@ -5221,10 +5525,12 @@ final class AreaSelectionOverlayView: NSView {
     // `smartElementCancellable` and re-renders once it does. Scoped to auto-detection only:
     // the explicit "A" toggle mode is for selecting a whole window on purpose.
     if isAutoElementDetectionActive, interactionMode == .manualRegion {
+      let currentWindowID = hoveredWindowCandidate?.target.windowID
+      if currentWindowID != previousWindowID {
+        hoveredSmartElementRect = nil
+        SmartElementQueryService.shared.resetForWindowChange()
+      }
       if let ownerPID = hoveredWindowCandidate?.target.ownerPID {
-        if ownerPID != previousOwnerPID {
-          hoveredSmartElementRect = nil
-        }
         // `updateLocation(_:pid:)`, not `updateMouseLocation(pid:)`: the latter internally
         // re-reads `CGEvent(source: nil)?.location`, which goes stale under live-passthrough
         // capture (see its doc comment) — `screenPoint` above is already the correct, live

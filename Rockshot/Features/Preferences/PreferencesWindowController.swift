@@ -174,6 +174,7 @@ final class PreferencesWindowController: NSObject, NSWindowDelegate {
       self.themeObserver = nil
       self.titleObserver = nil
       self.window = nil
+      MemoryPressureCoordinator.shared.reclaimIdleMemory()
     }
   }
 }

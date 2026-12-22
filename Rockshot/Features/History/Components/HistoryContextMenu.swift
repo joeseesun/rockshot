@@ -24,6 +24,15 @@ struct HistoryContextMenu: View {
       HistoryWindowController.shared.openItem(record)
     }
 
+    if record.captureType == .screenshot && record.fileExists {
+      Button(AreaSelectionStyleOption.prefersChinese ? "导出为 PDF…" : "Export as PDF…") {
+        let item = SearchablePDFExportSourceItem(url: record.fileURL, title: record.fileName, redactedPixelRects: [])
+        let defaultName = (record.fileName as NSString).deletingPathExtension
+        manager.hide()
+        SearchablePDFExportSheetController.shared.present(items: [item], defaultFileName: defaultName)
+      }
+    }
+
     if CloudManager.shared.isConfigured {
       Button {
         manager.uploadToCloud(record)

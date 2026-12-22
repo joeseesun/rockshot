@@ -19,6 +19,7 @@ nonisolated enum InlineAnnotateAction: String, CaseIterable, Hashable, Identifia
   case translate
   case pin
   case beautify
+  case copyWithoutHistory = "copy_without_history"
 
   var id: String { rawValue }
 
@@ -39,6 +40,7 @@ nonisolated enum InlineAnnotateAction: String, CaseIterable, Hashable, Identifia
     case .pin: return "lucide.pin"
     // 与编辑器「背景」、悬浮卡片「美化」同一枚相框：外框是背景，里面是图。
     case .beautify: return "lucide.image-framed"
+    case .copyWithoutHistory: return "eye.slash"
     }
   }
 
@@ -52,6 +54,7 @@ nonisolated enum InlineAnnotateAction: String, CaseIterable, Hashable, Identifia
     case .translate: return L10n.Translate.bobWindowTitle
     case .pin: return L10n.PreferencesQuickAccess.pinToScreenAction
     case .beautify: return zh ? "美化：加背景与边框" : "Beautify: Background & Frame"
+    case .copyWithoutHistory: return zh ? "无痕复制（不入历史）" : "Copy Without History"
     }
   }
 }

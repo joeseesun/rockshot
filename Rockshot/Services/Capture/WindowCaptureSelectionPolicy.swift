@@ -46,22 +46,45 @@ nonisolated enum WindowCaptureSelectionPolicy {
   static func isSystemOwned(bundleIdentifier: String?, ownerName: String) -> Bool {
     let bundleIdentifier = bundleIdentifier?.lowercased() ?? ""
     let ownerName = ownerName.lowercased()
+    if bundleIdentifier.hasPrefix("com.apple.wallpaper.") {
+      return true
+    }
     let excludedBundleIdentifiers = [
       "com.apple.dock",
       "com.apple.controlcenter",
       "com.apple.notificationcenterui",
       "com.apple.windowmanager",
-      "com.apple.wallpaper.agent",
-      "com.apple.wallpaper.image",
-      "com.apple.wallpaper.video",
+      "com.apple.systemuiserver",
+      "com.apple.loginwindow",
+      "com.apple.spotlight",
+      "com.apple.universalcontrol",
+      "com.apple.screencaptureui",
+      "com.apple.exposelauncher",
+      "com.apple.accessibility.universalaccessauthwarn",
     ]
     let excludedOwnerNames = [
       "dock",
       "control center",
       "notification center",
       "windowmanager",
+      "window manager",
       "window server",
       "wallpaper",
+      "systemuiserver",
+      "spotlight",
+      "loginwindow",
+      "universalcontrol",
+      "程序坞",
+      "程式塢",
+      "控制中心",
+      "通知中心",
+      "墙纸",
+      "壁纸",
+      "背景圖片",
+      "桌面图片",
+      "窗口服务器",
+      "視窗伺服器",
+      "聚焦",
     ]
 
     return excludedBundleIdentifiers.contains(bundleIdentifier)

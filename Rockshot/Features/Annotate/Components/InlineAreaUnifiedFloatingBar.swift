@@ -34,7 +34,7 @@ extension InlineAreaAnnotateSession {
     switch action {
     case .recordVideo, .recordGIF: return canStartRecording
     case .scrollingCapture: return canStartScrollingCapture
-    case .recognizeText, .translate, .pin, .beautify: return !isIntelligenceBusy
+    case .recognizeText, .translate, .pin, .beautify, .copyWithoutHistory: return !isIntelligenceBusy
     }
   }
 
@@ -47,6 +47,8 @@ extension InlineAreaAnnotateSession {
       return state.annotations.isEmpty ? action.title : L10n.AnnotateUI.scrollingCaptureDisabledAfterAnnotating
     case .pin:
       return L10n.Common.withShortcut(action.title, "⌘T")
+    case .copyWithoutHistory:
+      return L10n.Common.withShortcut(action.title, "⌥⇧⌘C")
     case .recognizeText, .translate, .beautify:
       return action.title
     }
@@ -62,6 +64,7 @@ extension InlineAreaAnnotateSession {
     case .translate: recognizeTextAndTranslate()
     case .pin: Task { await finishAndPin() }
     case .beautify: Task { await openInStudioEditor() }
+    case .copyWithoutHistory: copyCurrentImageWithoutHistory()
     }
   }
 }

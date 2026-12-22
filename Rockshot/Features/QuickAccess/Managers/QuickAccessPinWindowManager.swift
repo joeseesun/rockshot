@@ -127,7 +127,12 @@ private final class QuickAccessPinWindowController {
   private let window: QuickAccessPinWindow
   private var superPin: QuickAccessSuperPinController?
   private var resolvedImages: QuickAccessPinBeautifyResolver.ResolvedImages
+  private var originalCleanImage: NSImage
   private var cachedBeautifiedImage: NSImage?
+  private var preAnnotateAnnotationsSnapshot: [AnnotationItem] = []
+  private var preAnnotateEmbeddedAssetsSnapshot: [UUID: Data] = [:]
+  private var annotateToolbarController: QuickAccessPinAnnotateToolbarController?
+  private var savedFixedViewportState: (zoom: CGFloat, pan: CGPoint)?
   /// Fills the window, so the frame change AppKit performs on every `setFrame` lands here instead of
   /// on the view that holds the laid-out content.
   private let contentHost = NSView(frame: .zero)
@@ -155,6 +160,7 @@ private final class QuickAccessPinWindowController {
 
     let resolved = QuickAccessPinBeautifyResolver.resolveImages(item: item)
     resolvedImages = resolved
+    originalCleanImage = resolved.cleanImage
     let beautifyEnabled = QuickAccessPinBeautifyStore.shared.isEnabled
     let image = QuickAccessPinBeautifyResolver.render(from: resolved, beautifyEnabled: beautifyEnabled)
     if beautifyEnabled { cachedBeautifiedImage = image }
@@ -189,14 +195,26 @@ private final class QuickAccessPinWindowController {
     state.onWindowResize = { [weak self] size, anchorFraction in
       self?.resize(to: size, preservingAnchorFraction: anchorFraction, animated: false)
     }
-    state.onQuickAnnotatedImageApplied = { [weak self] updatedImage in
-      self?.handleQuickAnnotatedImage(updatedImage)
+    state.onQuickAnnotateCommit = { [weak self] in
+      self?.commitQuickAnnotate(copyToClipboard: false)
+    }
+    state.onQuickAnnotateCancel = { [weak self] in
+      self?.cancelQuickAnnotate()
+    }
+    state.onQuickAnnotateCopy = { [weak self] in
+      self?.commitQuickAnnotate(copyToClipboard: true)
     }
     let superPin = QuickAccessSuperPinController(
       window: window,
       state: state,
       onBeforeGeometryChange: { [weak self] in self?.completeFlight() },
       onToggleBeautify: { [weak self] in self?.toggleBeautify() },
+      onToggleQuickAnnotate: { [weak self] in self?.toggleQuickAnnotate() },
+      onBeforeCollapse: { [weak self] in
+        if self?.state.isQuickAnnotating == true {
+          self?.commitQuickAnnotate(copyToClipboard: false)
+        }
+      },
       cleanImageProvider: { [weak self] in self?.resolvedImages.cleanImage ?? image },
       onShelfCloseRequested: { [weak self] in self?.handleUserClose() }
     )
@@ -389,8 +407,13 @@ private final class QuickAccessPinWindowController {
   }
 
   func update(item: QuickAccessItem, imageOverride: NSImage? = nil) {
+    if state.isQuickAnnotating {
+      cancelQuickAnnotate()
+    }
     let resolved = QuickAccessPinBeautifyResolver.resolveImages(item: item, imageOverride: imageOverride)
     resolvedImages = resolved
+    originalCleanImage = resolved.cleanImage
+    state.annotateState = nil
     cachedBeautifiedImage = nil
     let image = displayImage(forBeautifyEnabled: state.isBeautifyEnabled)
     let thumbnail = QuickAccessPinBeautifyResolver.makeThumbnail(from: image)
@@ -407,6 +430,7 @@ private final class QuickAccessPinWindowController {
   }
 
   func toggleBeautify() {
+    guard !state.isQuickAnnotating else { return }
     setBeautifyEnabled(!state.isBeautifyEnabled, forceReRender: false)
   }
 
@@ -437,34 +461,213 @@ private final class QuickAccessPinWindowController {
     setBeautifyEnabled(true, forceReRender: true)
   }
 
-  /// 快速标注提交后更新源图缓存并清空美化缓存，确保切换美化或收纳进右侧栈不会抹掉标注。
-  private func handleQuickAnnotatedImage(_ updatedImage: NSImage) {
-    let wasBeautified = state.isBeautifyEnabled
-    resolvedImages = QuickAccessPinBeautifyResolver.ResolvedImages(
-      cleanImage: updatedImage,
-      loadedImage: updatedImage,
-      canApplyBeautify: !wasBeautified
+  func toggleQuickAnnotate() {
+    if state.isQuickAnnotating {
+      commitQuickAnnotate(copyToClipboard: false)
+    } else {
+      beginQuickAnnotate()
+    }
+  }
+
+  private func makeOrReuseAnnotateState() -> AnnotateState {
+    if let existing = state.annotateState {
+      return existing
+    }
+    let existingSession = AnnotateManager.shared.getSessionData(for: id)
+      ?? AnnotationSessionStore.shared.load(for: state.url)
+    let baseImage: NSImage
+    if let existingSession,
+       existingSession.canvasEffects.backgroundStyle == .none,
+       existingSession.cropRect == nil,
+       let decoded = existingSession.predecodedSourceImage ?? NSImage(data: existingSession.originalImageData) {
+      if let logicalSize = existingSession.sourceLogicalSize {
+        decoded.size = logicalSize
+      }
+      baseImage = decoded
+      originalCleanImage = decoded
+    } else {
+      baseImage = originalCleanImage
+    }
+
+    let annotateState = AnnotateState(
+      image: baseImage,
+      url: state.url,
+      quickAccessItemId: id,
+      appliesDefaultCanvasPresetOnNewImages: false
     )
-    cachedBeautifiedImage = nil
+    if let existingSession,
+       existingSession.canvasEffects.backgroundStyle == .none,
+       existingSession.cropRect == nil {
+      annotateState.restoreEmbeddedImageAssets(from: existingSession.embeddedImageAssetsData)
+      annotateState.annotations = existingSession.annotations
+      annotateState.restoreCropBaselineFootprints(existingSession.cropBaselineFootprints)
+      annotateState.imageAdjustments = existingSession.imageAdjustments
+    }
+    annotateState.backgroundStyle = .none
+    annotateState.padding = 0
+    annotateState.selectedTool = QuickAccessPinAnnotateTools.sanitizedInitialTool(annotateState.selectedTool)
+    state.annotateState = annotateState
+    return annotateState
+  }
+
+  private func beginQuickAnnotate() {
+    guard !state.isLocked, !state.isCollapsed, !state.isQuickAnnotating else { return }
+    completeFlight()
+    state.isLiveTextActive = false
+    state.isCommandHeldForLiveText = false
+
+    let annotateState = makeOrReuseAnnotateState()
+    preAnnotateAnnotationsSnapshot = annotateState.annotations
+    preAnnotateEmbeddedAssetsSnapshot = annotateState.embeddedImageAssetsSnapshotData()
+
+    // 编辑期暂时切回未套边框美化的干净原图，确保画布与原图像素 1:1 对齐且不会把美化边距烤死进底图。
+    let cleanSize = QuickAccessPinWindowSizing.size(
+      for: originalCleanImage.size,
+      visibleSize: (window.screen ?? ScreenUtility.activeScreen()).visibleFrame.size,
+      mode: state.zoomMode
+    )
+    if state.zoomMode == .fixedViewport {
+      savedFixedViewportState = (zoom: state.zoomFactor, pan: state.panOffset)
+      state.resetZoom()
+    } else {
+      savedFixedViewportState = nil
+    }
     if state.isBeautifyEnabled {
-      let rendered = displayImage(forBeautifyEnabled: true)
-      let thumbnail = QuickAccessPinBeautifyResolver.makeThumbnail(from: rendered)
-      let screen = window.screen ?? ScreenUtility.activeScreen()
-      let baseSize = QuickAccessPinWindowSizing.size(
-        for: rendered.size,
-        visibleSize: screen.visibleFrame.size,
-        mode: state.zoomMode
-      )
-      let newSize = state.update(
-        url: state.url,
-        image: rendered,
-        thumbnail: thumbnail,
-        baseSize: baseSize
-      )
+      let thumb = QuickAccessPinBeautifyResolver.makeThumbnail(from: originalCleanImage)
+      let newSize = state.update(url: state.url, image: originalCleanImage, thumbnail: thumb, baseSize: cleanSize)
       resize(to: newSize, animated: false)
     }
+
+    state.isQuickAnnotating = true
+    window.isMovableByWindowBackground = false
+    window.makeKeyAndOrderFront(nil)
+
+    annotateToolbarController?.close()
+    annotateToolbarController = QuickAccessPinAnnotateToolbarController(
+      pinWindow: window,
+      annotateState: annotateState,
+      onOpenFullEditor: { [weak self] in
+        self?.openInAnnotate()
+      },
+      onCopy: { [weak self] in
+        self?.commitQuickAnnotate(copyToClipboard: true)
+      },
+      onCancel: { [weak self] in
+        self?.cancelQuickAnnotate()
+      },
+      onCommit: { [weak self] in
+        self?.commitQuickAnnotate(copyToClipboard: false)
+      }
+    )
+  }
+
+  private func commitQuickAnnotate(copyToClipboard: Bool) {
+    guard state.isQuickAnnotating, let annotateState = state.annotateState else { return }
+    annotateState.flushPendingWheelTransaction()
+    annotateState.commitTextEditing()
+    annotateState.deselectAnnotation()
+
+    let renderedClean = AnnotateExporter.renderFinalImage(state: annotateState) ?? originalCleanImage
+    let sessionData = makeAnnotationSessionData(from: annotateState, baseImage: originalCleanImage)
+
+    detachAnnotateToolbar()
+    state.isQuickAnnotating = false
+    window.isMovableByWindowBackground = !state.isLiveTextInteractive
+
+    resolvedImages = QuickAccessPinBeautifyResolver.ResolvedImages(
+      cleanImage: renderedClean,
+      loadedImage: renderedClean,
+      canApplyBeautify: true
+    )
+    cachedBeautifiedImage = nil
+
+    if let saved = savedFixedViewportState {
+      savedFixedViewportState = nil
+      state.updateViewport(magnification: saved.zoom, panOffset: saved.pan)
+    }
+    let display = displayImage(forBeautifyEnabled: state.isBeautifyEnabled)
+    let thumbnail = QuickAccessPinBeautifyResolver.makeThumbnail(from: display)
+    let screen = window.screen ?? ScreenUtility.activeScreen()
+    let baseSize = QuickAccessPinWindowSizing.size(for: display.size, visibleSize: screen.visibleFrame.size, mode: state.zoomMode)
+    let newSize = state.update(url: state.url, image: display, thumbnail: thumbnail, baseSize: baseSize)
+    resize(to: newSize, animated: false)
+
+    let ext = state.url.pathExtension.isEmpty ? "png" : state.url.pathExtension
+    if let data = AnnotateExporter.imageData(from: display, for: ext) {
+      try? data.write(to: state.url, options: .atomic)
+    }
+    if let sessionData {
+      AnnotateManager.shared.saveSessionData(sessionData, for: id)
+      let targetURL = state.url
+      if AnnotationSessionStore.shared.shouldPersist(for: targetURL) {
+        var persistedCopy = sessionData
+        persistedCopy.predecodedSourceImage = nil
+        Task.detached(priority: .utility) {
+          _ = await AnnotationSessionStore.shared.persistOffMain(persistedCopy, for: targetURL)
+        }
+      }
+    }
+
     superPin?.syncShelfItemIfCollapsed()
-    QuickAccessManager.shared.updateItemThumbnail(id: id, image: state.image)
+    QuickAccessManager.shared.updateItemThumbnail(id: id, image: display)
+    if copyToClipboard {
+      copyImage()
+    } else {
+      state.flashHUD(.annotated)
+    }
+  }
+
+  private func cancelQuickAnnotate() {
+    guard state.isQuickAnnotating else { return }
+    if let annotateState = state.annotateState {
+      annotateState.flushPendingWheelTransaction()
+      annotateState.commitTextEditing()
+      annotateState.deselectAnnotation()
+      annotateState.restoreEmbeddedImageAssets(from: preAnnotateEmbeddedAssetsSnapshot)
+      annotateState.annotations = preAnnotateAnnotationsSnapshot
+    }
+    detachAnnotateToolbar()
+    state.isQuickAnnotating = false
+    window.isMovableByWindowBackground = !state.isLiveTextInteractive
+
+    if let saved = savedFixedViewportState {
+      savedFixedViewportState = nil
+      state.updateViewport(magnification: saved.zoom, panOffset: saved.pan)
+    }
+    if state.isBeautifyEnabled {
+      let display = displayImage(forBeautifyEnabled: true)
+      let thumbnail = QuickAccessPinBeautifyResolver.makeThumbnail(from: display)
+      let screen = window.screen ?? ScreenUtility.activeScreen()
+      let baseSize = QuickAccessPinWindowSizing.size(for: display.size, visibleSize: screen.visibleFrame.size, mode: state.zoomMode)
+      let newSize = state.update(url: state.url, image: display, thumbnail: thumbnail, baseSize: baseSize)
+      resize(to: newSize, animated: false)
+    }
+  }
+
+  private func detachAnnotateToolbar() {
+    annotateToolbarController?.close()
+    annotateToolbarController = nil
+  }
+
+  private func makeAnnotationSessionData(from annotateState: AnnotateState, baseImage: NSImage) -> AnnotationSessionData? {
+    guard let originalImageData = AnnotateExporter.imageData(from: baseImage, for: "png") else {
+      return nil
+    }
+    return AnnotationSessionData(
+      originalImageData: originalImageData,
+      annotations: annotateState.annotations,
+      canvasEffects: annotateState.canvasEffectsSnapshot,
+      selectedCanvasPresetId: annotateState.selectedCanvasPresetId,
+      isSelectedCanvasPresetDirty: annotateState.isSelectedCanvasPresetDirty,
+      cropRect: annotateState.cropRect,
+      isCutoutApplied: annotateState.isCutoutApplied,
+      embeddedImageAssetsData: annotateState.embeddedImageAssetsSnapshotData(),
+      sourceLogicalSize: baseImage.size,
+      excludesTranslationsFromExport: !annotateState.includesTranslationsInExport,
+      cropBaselineFootprints: annotateState.cropBaselineFootprints,
+      imageAdjustments: annotateState.imageAdjustments,
+      predecodedSourceImage: baseImage
+    )
   }
 
   func copyImage() {
@@ -492,6 +695,19 @@ private final class QuickAccessPinWindowController {
   }
 
   func openInAnnotate() {
+    if state.isQuickAnnotating {
+      commitQuickAnnotate(copyToClipboard: false)
+    }
+    if let annotateState = state.annotateState,
+       !annotateState.annotations.isEmpty,
+       var sessionData = makeAnnotationSessionData(from: annotateState, baseImage: originalCleanImage) {
+      if state.isBeautifyEnabled {
+        let payload = AnnotateBeautifyStyle.payload(for: originalCleanImage.size)
+        sessionData.canvasEffects = payload.canvasEffects
+      }
+      AnnotateManager.shared.openAnnotation(url: state.url, sessionData: sessionData)
+      return
+    }
     let targetURL: URL
     if state.isBeautifyEnabled || !FileManager.default.fileExists(atPath: state.url.path) {
       let dir = TempCaptureManager.shared.tempCaptureDirectory
@@ -547,6 +763,7 @@ private final class QuickAccessPinWindowController {
     // A second close while a pin is already on its way out would land it and send it off again, which
     // is exactly the flicker a mashed Esc or a double click on the close button would show.
     guard !isLeaving else { return }
+    detachAnnotateToolbar()
     let wasCollapsed = state.isCollapsed
     superPin?.teardown()
     if wasCollapsed {

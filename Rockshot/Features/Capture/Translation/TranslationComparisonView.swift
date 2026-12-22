@@ -16,6 +16,7 @@ import Translation
 struct TranslationComparisonView: View {
   @ObservedObject var textModel: TranslationCardModel
   @ObservedObject var overlayModel: ScreenshotTranslationModel
+  @ObservedObject private var streamSession = TextCaptureContinuousSession.translate
   let showsImagePane: Bool
   let initialShowsOverlayImage: Bool
 
@@ -24,6 +25,12 @@ struct TranslationComparisonView: View {
   let onClose: () -> Void
   let onTogglePin: () -> Void
   let onResnip: () -> Void
+  var onRefreshLastRegion: (() -> Void)? = nil
+  var onNavigateHistory: ((Int) -> Void)? = nil
+  var onToggleMergedStream: (() -> Void)? = nil
+  var onCopyAllStream: (() -> Void)? = nil
+  var onClearStream: (() -> Void)? = nil
+  var onRemoveStreamEntry: ((UUID) -> Void)? = nil
   let onCopyAndClose: () -> Void
   let onCopyTranslatedImage: () -> Void
   let onOpenSettings: () -> Void
@@ -44,6 +51,12 @@ struct TranslationComparisonView: View {
     onClose: @escaping () -> Void,
     onTogglePin: @escaping () -> Void,
     onResnip: @escaping () -> Void,
+    onRefreshLastRegion: (() -> Void)? = nil,
+    onNavigateHistory: ((Int) -> Void)? = nil,
+    onToggleMergedStream: (() -> Void)? = nil,
+    onCopyAllStream: (() -> Void)? = nil,
+    onClearStream: (() -> Void)? = nil,
+    onRemoveStreamEntry: ((UUID) -> Void)? = nil,
     onCopyAndClose: @escaping () -> Void,
     onCopyTranslatedImage: @escaping () -> Void,
     onOpenSettings: @escaping () -> Void,
@@ -58,6 +71,12 @@ struct TranslationComparisonView: View {
     self.onClose = onClose
     self.onTogglePin = onTogglePin
     self.onResnip = onResnip
+    self.onRefreshLastRegion = onRefreshLastRegion
+    self.onNavigateHistory = onNavigateHistory
+    self.onToggleMergedStream = onToggleMergedStream
+    self.onCopyAllStream = onCopyAllStream
+    self.onClearStream = onClearStream
+    self.onRemoveStreamEntry = onRemoveStreamEntry
     self.onCopyAndClose = onCopyAndClose
     self.onCopyTranslatedImage = onCopyTranslatedImage
     self.onOpenSettings = onOpenSettings
@@ -74,7 +93,7 @@ struct TranslationComparisonView: View {
         .frame(height: 48)
       Divider()
 
-      if showsImagePane {
+      if showsImagePane && !(streamSession.isStreamExpanded && streamSession.entries.count >= 2) {
         GeometryReader { proxy in
           let rightWidth = min(proxy.size.width * 0.54, max(390, proxy.size.width * 0.44))
           HStack(spacing: 0) {
@@ -137,6 +156,9 @@ struct TranslationComparisonView: View {
       model: textModel,
       onTogglePin: onTogglePin,
       onResnip: onResnip,
+      onRefreshLastRegion: onRefreshLastRegion,
+      onNavigateHistory: onNavigateHistory,
+      onToggleMergedStream: onToggleMergedStream,
       showsImagePaneToggle: true,
       isImagePaneExpanded: showsImagePane,
       onToggleImagePane: onToggleImagePane,
@@ -320,6 +342,12 @@ struct TranslationComparisonView: View {
       onClose: onClose,
       onTogglePin: onTogglePin,
       onResnip: onResnip,
+      onRefreshLastRegion: onRefreshLastRegion,
+      onNavigateHistory: onNavigateHistory,
+      onToggleMergedStream: onToggleMergedStream,
+      onCopyAllStream: onCopyAllStream,
+      onClearStream: onClearStream,
+      onRemoveStreamEntry: onRemoveStreamEntry,
       onCopyAndClose: onCopyAndClose,
       onOpenSettings: onOpenSettings,
       onHeightChange: { paneHeight in

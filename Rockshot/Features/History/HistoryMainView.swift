@@ -31,9 +31,13 @@ struct HistoryMainView: View {
         HistoryToolbar(
           searchText: $viewModel.searchText,
           selectedCount: selectedRecords.count,
+          selectedImageCount: selectedImageRecords.count,
           canSelectAll: selectedRecords.count < filteredRecords.count,
           onSelectAll: selectAllFilteredRecords,
           onClearSelection: { selectedIds.removeAll() },
+          onCompareSelection: compareSelectedImages,
+          onBatchOCRSelection: runBatchOCRForSelectedImages,
+          onExportPDFSelection: exportSelectedImagesAsPDF,
           onDeleteSelection: deleteSelectedRecords
         )
 
@@ -87,6 +91,36 @@ struct HistoryMainView: View {
 
   private var selectedRecords: [CaptureHistoryRecord] {
     filteredRecords.filter { selectedIds.contains($0.id) }
+  }
+
+  private var selectedImageRecords: [CaptureHistoryRecord] {
+    selectedRecords.filter { $0.captureType == .screenshot && $0.fileExists }
+  }
+
+  private func compareSelectedImages() {
+    guard selectedImageRecords.count == 2 else { return }
+    let first = selectedImageRecords[0]
+    let second = selectedImageRecords[1]
+    ScreenshotComparisonWindowController.shared.open(
+      first: ComparisonImageItem(url: first.fileURL, title: first.fileName),
+      second: ComparisonImageItem(url: second.fileURL, title: second.fileName)
+    )
+  }
+
+  private func runBatchOCRForSelectedImages() {
+    let images = selectedImageRecords
+    guard images.count >= 2 else { return }
+    let items = images.enumerated().map { idx, record in
+      BatchOCRPageItem(index: idx, url: record.fileURL, title: record.fileName)
+    }
+    BatchOCRWindowController.shared.open(items: items)
+  }
+
+  private func exportSelectedImagesAsPDF() {
+    let images = selectedImageRecords
+    guard !images.isEmpty else { return }
+    let inputs = images.map { SearchablePDFExportSourceItem(url: $0.fileURL, title: $0.fileName, redactedPixelRects: []) }
+    SearchablePDFExportSheetController.shared.present(items: inputs, defaultFileName: images.count == 1 ? (images[0].fileName as NSString).deletingPathExtension : "Rockshot_Export")
   }
 
   private func copySelectedRecords() {

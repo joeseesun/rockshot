@@ -72,6 +72,12 @@ final class MemoryPressureCoordinator {
     }
   }
 
+  /// Returns freed heap pages to the OS after a heavy window closes without evicting
+  /// warm screenshot pools needed for the next capture.
+  func reclaimIdleMemory() {
+    reclaimMemory(aggressive: false, fromSystemPressure: false)
+  }
+
   func reclaimMemory(aggressive: Bool, fromSystemPressure: Bool = true) {
     // Only evict the warm area-selection window pool & wallpaper blur/backdrop caches on
     // real kernel memory pressure (or AreaSelectionController's own 5-minute idle timer),

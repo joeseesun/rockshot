@@ -39,18 +39,10 @@ struct QuickAccessPinWindowView: View {
 
   var body: some View {
     ZStack {
-      screenshotImage
-      if state.isQuickAnnotating {
-        QuickAccessPinAnnotateOverlay(
-          state: state,
-          onCommit: { updatedImage in
-            state.applyQuickAnnotatedImage(updatedImage)
-          },
-          onCancel: {
-            state.isQuickAnnotating = false
-          }
-        )
-        .frame(width: state.displaySize.width, height: state.displaySize.height)
+      if state.isQuickAnnotating, let annotateState = state.annotateState {
+        pinAnnotateSurface(annotateState: annotateState)
+      } else {
+        screenshotImage
       }
       chromeLayer
     }
@@ -192,6 +184,44 @@ struct QuickAccessPinWindowView: View {
       .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: state.opacity)
   }
 
+  private func pinAnnotateSurface(annotateState: AnnotateState) -> some View {
+    let imageSize = annotateState.sourceImage?.size ?? state.displaySize
+    let displayScale = max(state.displaySize.width / max(imageSize.width, 1), 0.0001)
+
+    return ZStack {
+      if let baseImage = annotateState.effectiveSourceImage {
+        Image(nsImage: baseImage)
+          .resizable()
+          .interpolation(.high)
+          .frame(width: state.displaySize.width, height: state.displaySize.height)
+          .allowsHitTesting(false)
+      }
+
+      CanvasDrawingView(
+        state: annotateState,
+        displayScale: displayScale,
+        canvasBounds: CGRect(origin: .zero, size: imageSize),
+        acceptsFirstMouse: true
+      )
+      .frame(width: state.displaySize.width, height: state.displaySize.height)
+
+      if annotateState.editingTextAnnotationId != nil {
+        TextEditOverlay(
+          state: annotateState,
+          scale: displayScale,
+          canvasBounds: CGRect(origin: .zero, size: imageSize)
+        )
+        .frame(width: state.displaySize.width, height: state.displaySize.height)
+        .clipped()
+      }
+    }
+    .frame(width: state.displaySize.width, height: state.displaySize.height)
+    .overlay(alignment: .top) {
+      AnnotateWheelHudView(hud: annotateState.wheelHud)
+        .padding(.top, 10)
+    }
+  }
+
   private var chromeDensity: QuickAccessPinChromeDensity {
     state.chromeDensity
   }
@@ -218,7 +248,7 @@ struct QuickAccessPinWindowView: View {
     case .compact: 6
     case .micro: 4
     }
-    let showsStandaloneLock = state.isLocked || density == .full
+    let showsStandaloneLock = !state.isQuickAnnotating && (state.isLocked || density == .full)
 
     return ZStack {
       unlockedControls(density: density)

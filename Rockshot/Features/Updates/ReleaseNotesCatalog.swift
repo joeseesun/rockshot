@@ -59,6 +59,17 @@ enum ReleaseNotesCatalog {
 
   nonisolated static let bundledEntries: [ReleaseNoteEntry] = [
     ReleaseNoteEntry(
+      version: "2.9.18",
+      build: "281",
+      date: "2026-12-22",
+      headline: "统一超级钉图原地标注（三端同步） · 连续 OCR/翻译纸带流 · Wave 1 高频增强",
+      highlights: [
+        "统一超级钉图原地标注（三端同步）：移除旧版独立小画板，所有钉图按 A 统一复用主标注引擎与外挂悬浮工具条/属性条（支持多行中文 IME 文字、选择、形状、箭头、画笔/荧光笔、真实马赛克、聚光灯、序号、撤销重做、⌘E 无损进完整编辑器），标注非破坏性挂载在干净原图上并与边框美化隔离。Windows v0.6.14 与 Linux v0.6.15 同步上线。",
+        "连续 OCR 与翻译体验升级：钉住结果窗后再次识字/翻译自动原地追加为手风琴纸带流，未钉住保留 5 分钟回溯栈（⌘[/⌘] 翻阅），支持 ⇧⌘R 零拖拽原区刷新与 Shift 同屏连选批量。",
+        "Wave 1 高频增强：选区 B 键贴合内容边缘、两图找茬对比（Space 零位移瞬切）、多图批量合并 OCR、安全可搜索 PDF 导出（打码区自动剔除文本流）、⌥⇧⌘C 无痕复制、双击修饰键全局快捷键（⌘⌘/⌥⌥/⌃⌃/⇧⇧）及自定义 HTTP 远端删除。"
+      ]
+    ),
+    ReleaseNoteEntry(
       version: "2.9.17",
       build: "280",
       date: "2026-12-20",

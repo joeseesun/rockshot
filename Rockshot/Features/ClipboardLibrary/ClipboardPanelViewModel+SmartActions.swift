@@ -247,6 +247,63 @@ extension ClipboardPanelViewModel {
     bentoCandidateItems.count >= 2
   }
 
+  var canCompareSelectedImages: Bool {
+    bentoCandidateItems.count == 2
+  }
+
+  @discardableResult
+  func compareSelectedImages() -> Bool {
+    let candidates = bentoCandidateItems
+    guard candidates.count == 2 else { return false }
+    guard let firstURL = materializedImageURL(for: candidates[0]),
+          let secondURL = materializedImageURL(for: candidates[1]) else {
+      return false
+    }
+    closeRequests.send()
+    ScreenshotComparisonWindowController.shared.open(
+      first: ComparisonImageItem(url: firstURL, title: candidates[0].title),
+      second: ComparisonImageItem(url: secondURL, title: candidates[1].title)
+    )
+    return true
+  }
+
+  @discardableResult
+  func batchOCRSelectedImages() -> Bool {
+    let candidates = bentoCandidateItems
+    guard candidates.count >= 2 else { return false }
+    let items = candidates.enumerated().compactMap { index, candidate -> BatchOCRPageItem? in
+      guard let url = materializedImageURL(for: candidate) else { return nil }
+      return BatchOCRPageItem(index: index, url: url, title: candidate.title)
+    }
+    guard items.count >= 2 else { return false }
+    closeRequests.send()
+    BatchOCRWindowController.shared.open(items: items)
+    return true
+  }
+
+  @discardableResult
+  func exportSelectedImagesAsPDF(fallbackItem: ClipFeedItem? = nil) -> Bool {
+    let candidates: [ClipFeedItem]
+    if !bentoCandidateItems.isEmpty {
+      candidates = bentoCandidateItems
+    } else if let fallbackItem, ClipVisualStyle.isImage(fallbackItem) {
+      candidates = [fallbackItem]
+    } else {
+      return false
+    }
+    let items = candidates.compactMap { candidate -> SearchablePDFExportSourceItem? in
+      guard let url = materializedImageURL(for: candidate) else { return nil }
+      return SearchablePDFExportSourceItem(url: url, title: candidate.title, redactedPixelRects: [])
+    }
+    guard !items.isEmpty else { return false }
+    closeRequests.send()
+    SearchablePDFExportSheetController.shared.present(
+      items: items,
+      defaultFileName: items.count == 1 ? items[0].title : "Rockshot_Export"
+    )
+    return true
+  }
+
   @discardableResult
   func openSelectionInBento() -> Bool {
     let urls = Array(bentoCandidateItems.prefix(5).compactMap(materializedImageURL(for:)))

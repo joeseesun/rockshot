@@ -30,7 +30,7 @@ Linux 版基于 `.NET 10 + Avalonia UI 11 + SkiaSharp` 构建，复用与 Window
 | 拼图 | 拼图工作室（拼接、前后对比、Bento、步骤流程、长图切片）+ 剪贴板选图器 | `ComposerRenderer`（SkiaSharp）+ `ComposerWindow` + Core `ComposerLayout`/`SmartSlicer` | 已实现 |
 | 剪贴板 | 剪贴板与截图融合资料库、7 类分类、文件族细分、SHA-256 去重、斜杠智能搜索、准入守卫与配额淘汰、12 种文本变换、复制给 AI / Markdown、暂停 30 分钟/忽略下一次、密码管理器隐私保护、`Ctrl+1..9` 快拷 | `Rockshot.Core` 规则与 SQLite + `LinuxClipboardMonitor` + Avalonia `ClipboardPanel` | 已实现 |
 | 剪贴板 | 连续粘贴栈（FIFO / LIFO） | Core `PasteQueue` + `PasteQueueService` 浮动胶囊 | 已实现 |
-| 快访/钉图 | 角落快速访问浮卡栈、超级钉图（缩放/透明度/边框美化/划词 OCR/≥300% 像素网格/`T` 翻译/`A` 标注/`E` 暂存）、右侧统一堆叠暂存架 | `QuickAccessManager` + `PinWindow` + `PinShelfWindow` + Core `PinRules` | 已实现 |
+| 快访/钉图 | 角落快速访问浮卡栈、超级钉图（缩放/透明度/边框美化/划词 OCR/≥300% 像素网格/`T` 翻译/**`A` 原地标注**/`Ctrl+E` 完整编辑器/`E` 暂存）、右侧统一堆叠暂存架 | `QuickAccessManager` + `PinWindow` + `PinAnnotateToolbarWindow`（复用 `AnnotateDocument` + `AnnotateRenderer` + `AnnotateTextHandles` + 行内 `TextBox`，非破坏性叠于干净原图） + `PinShelfWindow` + Core `PinRules` | 已实现 |
 | 录屏 | MP4 / GIF 录屏、倒计时、麦克风电平试音、5 秒静音防翻车、一键重录/丢弃保护、系统音频+麦克风混音 | `LinuxScreenRecorder`（FFmpeg + PipeWire/PulseAudio + Core `GifEncoder`/`RecordingGuards`）+ `RecordingController` | 已实现 |
 | 云分享 | S3 / Cloudflare R2（SigV4）、WebDAV、Imgbb、Custom HTTP | `CloudShareService`（纯 .NET HttpClient + HMAC-SHA256 SigV4） | 已实现 |
 | 应用外壳 | 系统托盘、7 页卡片式设置、中英双语、开机启动（XDG autostart）、`rockshot://` URI（`.desktop` + `xdg-mime`）、Unix Socket 单实例 + CLI、新手引导、GitHub Releases 更新检查、`--selftest` | Avalonia `TrayIcon` + `SettingsWindow` + `WelcomeWindow` + `LinuxSystemIntegration` + `SingleInstance` + `SelfTest` | 已实现 |

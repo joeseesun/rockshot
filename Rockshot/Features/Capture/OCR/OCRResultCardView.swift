@@ -14,11 +14,18 @@ import SwiftUI
 
 struct OCRResultCardView: View {
   @ObservedObject var model: OCRResultCardModel
+  @ObservedObject private var streamSession = TextCaptureContinuousSession.ocr
   @Binding var showsImagePane: Bool
   let onToggleImagePane: () -> Void
   let onClose: () -> Void
   let onTogglePin: () -> Void
   let onResnip: () -> Void
+  var onRefreshLastRegion: () -> Void = {}
+  var onNavigateHistory: (Int) -> Void = { _ in }
+  var onToggleMergedStream: () -> Void = {}
+  var onCopyAllStream: () -> Void = {}
+  var onClearStream: () -> Void = {}
+  var onRemoveStreamEntry: (UUID) -> Void = { _ in }
   let onCopyPrimary: () -> Void
   let onTranslate: () -> Void
   let onOpenSettings: () -> Void
@@ -40,7 +47,19 @@ struct OCRResultCardView: View {
         .frame(height: 48)
         .layoutPriority(1)
       Divider()
-      if showsImagePane {
+      if streamSession.isStreamExpanded && streamSession.entries.count >= 2 {
+        TextCaptureStreamListView(
+          session: streamSession,
+          showsTranslation: false,
+          onCopyEntry: { entry in
+            ClipboardHelper.copyText(entry.sourceText)
+            QuickAccessSound.complete.play()
+          },
+          onRemoveEntry: onRemoveStreamEntry
+        )
+        .padding(.horizontal, Self.margin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else if showsImagePane {
         GeometryReader { proxy in
           let rightWidth = min(proxy.size.width * 0.54, max(320, proxy.size.width * 0.44))
           HStack(spacing: 0) {
@@ -159,6 +178,13 @@ struct OCRResultCardView: View {
       statusBadge
       Spacer(minLength: 4)
       HStack(spacing: 7) {
+        TextCaptureStreamTopBarControls(
+          session: streamSession,
+          onNavigatePrevious: { onNavigateHistory(-1) },
+          onNavigateNext: { onNavigateHistory(1) },
+          onToggleMerged: onToggleMergedStream,
+          onRefreshLastRegion: onRefreshLastRegion
+        )
         TranslationIconPillButton(
           systemName: "sidebar.left",
           isActive: showsImagePane,
@@ -463,7 +489,14 @@ struct OCRResultCardView: View {
 
       Spacer(minLength: 4)
 
-      if hasCopyableText {
+      if streamSession.isStreamExpanded && streamSession.entries.count >= 2 {
+        TextCaptureStreamFooterActions(
+          count: streamSession.entries.count,
+          onClear: onClearStream,
+          onCopyAll: onCopyAllStream
+        )
+        .layoutPriority(1)
+      } else if hasCopyableText {
         HStack(spacing: 8) {
           LiquidGlassActionButton(
             title: model.isSelectionActive ? L10n.OCRResult.translateSelectionAction : L10n.OCRResult.translateAction,

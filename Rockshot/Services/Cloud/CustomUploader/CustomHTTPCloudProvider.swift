@@ -59,8 +59,14 @@ final class CustomHTTPCloudProvider: CloudProvider {
     CustomUploaderURLValidator.validatedWebURL(key) ?? URL(string: key) ?? URL(string: "about:blank")!
   }
 
-  /// No delete API: the deletion link, when the uploader returns one, is opened from history instead.
+  /// No delete API: the deletion link, when the uploader returns one, is invoked via `deleteRemote(url:)`.
   func delete(key: String) async throws {}
+
+  /// Executes the uploader's configured deletion HTTP request (`DELETE` / `GET` / `POST`).
+  func deleteRemote(url: URL) async throws {
+    let uploader = try resolveUploader()
+    try await engine.delete(at: url, using: uploader, secrets: secrets())
+  }
 
   func setExpiration(days: Int) async throws {}
 

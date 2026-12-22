@@ -39,6 +39,24 @@ struct WindowSelectionSnapshot: Sendable {
       }
     )
   }
+
+  /// Preserves candidates from `fallback` for any display that is missing from `self`.
+  /// Prevents a later async snapshot from wiping out secondary-display windows that an
+  /// earlier snapshot captured.
+  nonisolated func preservingMissingDisplays(from fallback: WindowSelectionSnapshot?) -> WindowSelectionSnapshot {
+    guard let fallback else { return self }
+    if orderedCandidates.isEmpty {
+      return fallback
+    }
+    let presentDisplayIDs = Set(orderedCandidates.map(\.target.displayID))
+    var seenWindowIDs = Set(orderedCandidates.map(\.target.windowID))
+    let preserved = fallback.orderedCandidates.filter {
+      !presentDisplayIDs.contains($0.target.displayID)
+        && seenWindowIDs.insert($0.target.windowID).inserted
+    }
+    guard !preserved.isEmpty else { return self }
+    return WindowSelectionSnapshot(orderedCandidates: orderedCandidates + preserved)
+  }
 }
 
 @MainActor
@@ -124,7 +142,7 @@ enum WindowSelectionQueryService {
       let frame = appKitGlobalRect(fromQuartzGlobalRect: quartzBounds).integral
       guard frame.width > 32, frame.height > 32 else { continue }
       guard let displayID = displayID(for: frame) else { continue }
-      guard info.alpha > 0 else { continue }
+      guard info.alpha > 0.01 else { continue }
 
       let runningApp: NSRunningApplication?
       if let pid = info.ownerPID {

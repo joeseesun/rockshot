@@ -18,6 +18,45 @@ struct ShortcutConfig: Equatable, Codable {
   /// Carbon does not provide a native Fn constant, so we use an otherwise-unused bit internally.
   static let functionCarbonModifier: UInt32 = 0x2000
 
+  /// Sentinel key code used for double-tapping a single modifier key (`⌘⌘`, `⌥⌥`, `⌃⌃`, `⇧⇧`).
+  static let modifierDoubleTapKeyCode: UInt32 = 0xFFFF
+
+  var isModifierDoubleTap: Bool {
+    keyCode == Self.modifierDoubleTapKeyCode && Self.singleDoubleTapModifier(from: modifiers) != nil
+  }
+
+  static func modifierDoubleTap(_ modifier: UInt32) -> ShortcutConfig {
+    ShortcutConfig(keyCode: modifierDoubleTapKeyCode, modifiers: modifier)
+  }
+
+  static func singleDoubleTapModifier(from modifiers: UInt32) -> NSEvent.ModifierFlags? {
+    guard modifiers & functionCarbonModifier == 0 else { return nil }
+    var matched: NSEvent.ModifierFlags?
+    let candidates: [(UInt32, NSEvent.ModifierFlags)] = [
+      (UInt32(cmdKey), .command),
+      (UInt32(optionKey), .option),
+      (UInt32(controlKey), .control),
+      (UInt32(shiftKey), .shift),
+    ]
+    for (carbon, flag) in candidates {
+      if modifiers & carbon != 0 {
+        if matched != nil { return nil }
+        matched = flag
+      }
+    }
+    return matched
+  }
+
+  private static func modifierSymbol(for flag: NSEvent.ModifierFlags) -> String {
+    switch flag {
+    case .command: return "⌘"
+    case .option: return "⌥"
+    case .control: return "⌃"
+    case .shift: return "⇧"
+    default: return ""
+    }
+  }
+
   /// Memberwise initializer
   init(keyCode: UInt32, modifiers: UInt32) {
     self.keyCode = keyCode
@@ -173,6 +212,11 @@ struct ShortcutConfig: Equatable, Codable {
   var displayString: String {
     var parts: [String] = []
 
+    if isModifierDoubleTap, let mod = Self.singleDoubleTapModifier(from: modifiers) {
+      let symbol = Self.modifierSymbol(for: mod)
+      return "\(symbol)\(symbol)"
+    }
+
     if modifiers & UInt32(cmdKey) != 0 { parts.append("⌘") }
     if modifiers & UInt32(shiftKey) != 0 { parts.append("⇧") }
     if modifiers & UInt32(optionKey) != 0 { parts.append("⌥") }
@@ -187,6 +231,10 @@ struct ShortcutConfig: Equatable, Codable {
 
   /// Individual key parts for keycap-style rendering
   var displayParts: [String] {
+    if isModifierDoubleTap, let mod = Self.singleDoubleTapModifier(from: modifiers) {
+      let symbol = Self.modifierSymbol(for: mod)
+      return [symbol, symbol]
+    }
     var parts: [String] = []
     if modifiers & UInt32(cmdKey) != 0 { parts.append("⌘") }
     if modifiers & UInt32(shiftKey) != 0 { parts.append("⇧") }
@@ -863,6 +911,8 @@ final class KeyboardShortcutManager {
   /// Fn-containing bindings can't be expressed via Carbon `RegisterEventHotKey`;
   /// they are dispatched through key event monitors instead.
   private(set) var fnBindings: [(id: UInt32, config: ShortcutConfig)] = []
+  private(set) var doubleTapBindings: [(id: UInt32, modifier: NSEvent.ModifierFlags, config: ShortcutConfig)] = []
+  private let doubleTapMonitor = ModifierDoubleTapMonitor()
   private var fnGlobalMonitor: Any?
   private var fnLocalMonitor: Any?
 
@@ -1241,6 +1291,7 @@ final class KeyboardShortcutManager {
 
     unregisterAllShortcuts()
     fnBindings.removeAll()
+    doubleTapBindings.removeAll()
 
     if shouldRegisterShortcuts {
       registerShortcuts()
@@ -1248,6 +1299,7 @@ final class KeyboardShortcutManager {
 
     lastAppliedRegistrationSignature = signature
     updateFnMonitors()
+    updateDoubleTapMonitors()
     NotificationCenter.default.post(name: .globalShortcutsDidChange, object: nil)
   }
 
@@ -2512,6 +2564,9 @@ final class KeyboardShortcutManager {
       if !shouldRegisterNow(for: kind) {
         return "\(kind.rawValue)=\(combo)[session-gated]"
       }
+      if config.isModifierDoubleTap {
+        return "\(kind.rawValue)=\(combo)[double-tap]"
+      }
       if config.modifiers & ShortcutConfig.functionCarbonModifier != 0 {
         return "\(kind.rawValue)=\(combo)[fn-monitor]"
       }
@@ -2535,6 +2590,11 @@ final class KeyboardShortcutManager {
       stableAutomationHotkeyIDs[automation.id] = id
       let hotkeyID = EventHotKeyID(signature: Self.automationHotkeySignature, id: id)
       automationIDsByHotkeyID[hotkeyID.id] = automation.id
+
+      if config.isModifierDoubleTap, let mod = ShortcutConfig.singleDoubleTapModifier(from: config.modifiers) {
+        doubleTapBindings.append((id: hotkeyID.id, modifier: mod, config: config))
+        continue
+      }
 
       guard config.modifiers & ShortcutConfig.functionCarbonModifier == 0 else {
         fnBindings.append((id: hotkeyID.id, config: config))
@@ -2582,6 +2642,11 @@ final class KeyboardShortcutManager {
     // session the combo stays free for other apps. Gated before the Fn-diversion
     // so idle session Fn-bindings stay out of fnBindings too.
     guard shouldRegisterNow(for: kind) else { return }
+
+    if config.isModifierDoubleTap, let mod = ShortcutConfig.singleDoubleTapModifier(from: config.modifiers) {
+      doubleTapBindings.append((id: hotkeyID.id, modifier: mod, config: config))
+      return
+    }
 
     // Carbon cannot express the Fn modifier. Fn bindings are dispatched through
     // key event monitors (see updateFnMonitors) instead of RegisterEventHotKey,
@@ -2667,6 +2732,21 @@ final class KeyboardShortcutManager {
   // MARK: - Fn Shortcut Dispatch
 
   /// Installs/removes the key event monitors used to dispatch Fn-containing
+  private func updateDoubleTapMonitors() {
+    guard shouldRegisterShortcuts, !doubleTapBindings.isEmpty else {
+      doubleTapMonitor.updateBindings([])
+      return
+    }
+    let actions: [(modifier: NSEvent.ModifierFlags, action: () -> Void)] = doubleTapBindings.map { binding in
+      let id = binding.id
+      return (modifier: binding.modifier, action: { [weak self] in
+        guard let self else { return }
+        self.handleHotkey(id: id)
+      })
+    }
+    doubleTapMonitor.updateBindings(actions)
+  }
+
   /// shortcuts, based on the current registration state.
   private func updateFnMonitors() {
     guard shouldRegisterShortcuts, !fnBindings.isEmpty else {

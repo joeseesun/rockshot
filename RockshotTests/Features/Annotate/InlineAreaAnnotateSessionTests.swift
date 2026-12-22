@@ -1022,6 +1022,212 @@ final class InlineAreaAnnotateSessionTests: XCTestCase {
   }
 
   @MainActor
+  func testApplyWindowSelectionSnapshotPreservesMissingSecondaryDisplayCandidates() throws {
+    let session = try makeSelectionSession()
+    let display1: CGDirectDisplayID = 1
+    let display2: CGDirectDisplayID = 2
+    let win1Old = WindowSelectionCandidate(
+      target: WindowCaptureTarget(
+        windowID: 101,
+        frame: CGRect(x: 100, y: 100, width: 400, height: 300),
+        displayID: display1,
+        title: "Old Main",
+        bundleIdentifier: "com.example.main",
+        ownerPID: 10
+      ),
+      ownerName: "Main",
+      windowLayer: 0
+    )
+    let win2 = WindowSelectionCandidate(
+      target: WindowCaptureTarget(
+        windowID: 202,
+        frame: CGRect(x: 1600, y: 100, width: 500, height: 400),
+        displayID: display2,
+        title: "Secondary",
+        bundleIdentifier: "com.example.secondary",
+        ownerPID: 20
+      ),
+      ownerName: "Secondary",
+      windowLayer: 0
+    )
+    let win1New = WindowSelectionCandidate(
+      target: WindowCaptureTarget(
+        windowID: 103,
+        frame: CGRect(x: 120, y: 120, width: 400, height: 300),
+        displayID: display1,
+        title: "New Main",
+        bundleIdentifier: "com.example.main",
+        ownerPID: 10
+      ),
+      ownerName: "Main",
+      windowLayer: 0
+    )
+
+    session.applyWindowSelectionSnapshot(
+      WindowSelectionSnapshot(orderedCandidates: [win1Old, win2]),
+      screenPoint: CGPoint(x: 200, y: 200)
+    )
+    session.updateHoveredWindow(atScreenPoint: CGPoint(x: 1700, y: 200))
+    XCTAssertEqual(session.hoveredWindowCandidate?.target.windowID, 202)
+
+    // Pass-2 snapshot only has display 1 — display 2 must be preserved while display 1 updates.
+    session.applyWindowSelectionSnapshot(
+      WindowSelectionSnapshot(orderedCandidates: [win1New]),
+      screenPoint: CGPoint(x: 200, y: 200)
+    )
+    XCTAssertEqual(session.hoveredWindowCandidate?.target.windowID, 103)
+
+    session.updateHoveredWindow(atScreenPoint: CGPoint(x: 1700, y: 200))
+    XCTAssertEqual(session.hoveredWindowCandidate?.target.windowID, 202)
+  }
+
+  @MainActor
+  func testUpdateHoveredWindowClearsSmartElementAcrossDifferentWindowsOfSamePID() throws {
+    let suite = "InlineAreaAnnotateSessionTests.samePID.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(true, forKey: PreferencesKeys.screenshotAutoDetectWindowUnderCursor)
+    defaults.set(true, forKey: PreferencesKeys.screenshotAutoDetectElementUnderCursor)
+
+    let session = try makeSelectionSession(defaults: defaults)
+    let win1 = WindowSelectionCandidate(
+      target: WindowCaptureTarget(
+        windowID: 10,
+        frame: CGRect(x: 100, y: 100, width: 400, height: 300),
+        displayID: 1,
+        title: "Chrome 1",
+        bundleIdentifier: "com.google.Chrome",
+        ownerPID: 749
+      ),
+      ownerName: "Google Chrome",
+      windowLayer: 0
+    )
+    let win2 = WindowSelectionCandidate(
+      target: WindowCaptureTarget(
+        windowID: 20,
+        frame: CGRect(x: 600, y: 100, width: 400, height: 300),
+        displayID: 2,
+        title: "Chrome 2",
+        bundleIdentifier: "com.google.Chrome",
+        ownerPID: 749
+      ),
+      ownerName: "Google Chrome",
+      windowLayer: 0
+    )
+    session.applyWindowSelectionSnapshot(
+      WindowSelectionSnapshot(orderedCandidates: [win1, win2]),
+      screenPoint: CGPoint(x: 200, y: 200)
+    )
+    XCTAssertEqual(session.hoveredWindowCandidate?.target.windowID, 10)
+
+    session.hoveredSmartElementRect = CGRect(x: 150, y: 150, width: 100, height: 40)
+    session.updateHoveredWindow(atScreenPoint: CGPoint(x: 700, y: 200))
+
+    XCTAssertEqual(session.hoveredWindowCandidate?.target.windowID, 20)
+    XCTAssertNil(session.hoveredSmartElementRect)
+  }
+
+  @MainActor
+  func testPanelClickSelectThenImmediateDoubleClickConfirmsWithSelectionTool() throws {
+    try runPanelImmediateDoubleClickTest(tool: .selection, runLoopBetweenClicks: true)
+    try runPanelImmediateDoubleClickTest(tool: .selection, runLoopBetweenClicks: false)
+  }
+
+  @MainActor
+  func testPanelClickSelectThenImmediateDoubleClickConfirmsWithDrawingTool() throws {
+    try runPanelImmediateDoubleClickTest(tool: .arrow, runLoopBetweenClicks: true)
+    try runPanelImmediateDoubleClickTest(tool: .arrow, runLoopBetweenClicks: false)
+  }
+
+  @MainActor
+  private func runPanelImmediateDoubleClickTest(
+    tool: AnnotationToolType,
+    runLoopBetweenClicks: Bool
+  ) throws {
+    try skipIfRunningInCI(
+      "Exercises NSPanel event dispatch, which is unreliable on headless CI runners"
+    )
+    let suite = "InlineAreaAnnotateSessionTests.panelDoubleClick.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(true, forKey: PreferencesKeys.screenshotAutoDetectWindowUnderCursor)
+    defaults.set(false, forKey: PreferencesKeys.screenshotAutoDetectElementUnderCursor)
+    defaults.set(true, forKey: PreferencesKeys.annotateRememberLastTool)
+    defaults.set(tool.rawValue, forKey: PreferencesKeys.annotateLastUsedTool)
+
+    var completeCount = 0
+    let session = try makeSelectionSession(defaults: defaults) { _ in
+      completeCount += 1
+    }
+    let display = try XCTUnwrap(session.displays.first)
+    let candidate = WindowSelectionCandidate(
+      target: WindowCaptureTarget(
+        windowID: 55,
+        frame: CGRect(x: 100, y: 100, width: 400, height: 300),
+        displayID: display.displayID,
+        title: "Target",
+        bundleIdentifier: "com.example.target",
+        ownerPID: 123
+      ),
+      ownerName: "Target",
+      windowLayer: 0
+    )
+    session.applyWindowSelectionSnapshot(
+      WindowSelectionSnapshot(orderedCandidates: [candidate]),
+      screenPoint: CGPoint(x: 250, y: 250)
+    )
+
+    let panel = InlineAreaAnnotatePanel(display: display, session: session, pooled: true)
+    defer { panel.closeForTeardown() }
+    session.attach(window: panel)
+    panel.orderFrontRegardless()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+
+    let clickPoint = CGPoint(x: 250, y: 250)
+    let sendClick: (Int, TimeInterval) throws -> Void = { clickCount, timestamp in
+      let down = try XCTUnwrap(NSEvent.mouseEvent(
+        with: .leftMouseDown,
+        location: clickPoint,
+        modifierFlags: [],
+        timestamp: timestamp,
+        windowNumber: panel.windowNumber,
+        context: nil,
+        eventNumber: 0,
+        clickCount: clickCount,
+        pressure: 1.0
+      ))
+      let up = try XCTUnwrap(NSEvent.mouseEvent(
+        with: .leftMouseUp,
+        location: clickPoint,
+        modifierFlags: [],
+        timestamp: timestamp + 0.02,
+        windowNumber: panel.windowNumber,
+        context: nil,
+        eventNumber: 0,
+        clickCount: clickCount,
+        pressure: 0.0
+      ))
+      panel.sendEvent(down)
+      panel.sendEvent(up)
+      if runLoopBetweenClicks {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      }
+    }
+
+    try sendClick(1, 100.0)
+    XCTAssertEqual(session.phase, .annotating, "Click #1 must select the hovered window into annotating mode")
+    XCTAssertEqual(completeCount, 0)
+
+    try sendClick(2, 100.15)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    XCTAssertEqual(
+      completeCount,
+      1,
+      "Immediate double-click after selecting (tool=\(tool.rawValue), runLoop=\(runLoopBetweenClicks)) must confirm immediately"
+    )
+  }
+
+  @MainActor
   private func makeSelectionSession(
     defaults: UserDefaults? = nil,
     onStartScrollingCapture: ((CGRect) -> Void)? = nil,

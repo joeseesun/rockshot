@@ -1241,6 +1241,16 @@ final class AppStatusBarController: ObservableObject {
     viewModel?.captureTranslate()
   }
 
+  func triggerRefreshLastOCRRegion() {
+    logMenuAction("refreshLastOCRRegion")
+    viewModel?.refreshLastOCRRegion()
+  }
+
+  func triggerRefreshLastTranslateRegion() {
+    logMenuAction("refreshLastTranslateRegion")
+    viewModel?.refreshLastTranslateRegion()
+  }
+
   @objc private func captureSmartElementAction() {
     logMenuAction("captureSmartElement")
     SmartElementCaptureController.shared.startCapture()

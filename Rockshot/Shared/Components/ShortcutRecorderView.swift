@@ -161,34 +161,56 @@ struct ShortcutRecorderView: View {
     KeyboardShortcutManager.shared.beginTemporaryShortcutSuppression()
     didSuspendGlobalShortcuts = true
 
-    // Add local event monitor for key events
-    eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-      // Escape cancels recording
-      if event.keyCode == UInt16(kVK_Escape) {
-        stopRecording()
-        return nil
-      }
-
-      // Backspace/Delete clears only the shortcut value. The row toggle is independent.
-      if isClearShortcutEvent(event) {
-        if onShortcutChanged(nil) {
-          shortcut = nil
+    var doubleTapDetector = ModifierDoubleTapDetector()
+    // Add local event monitor for key and modifier double-tap events
+    eventMonitor = NSEvent.addLocalMonitorForEvents(
+      matching: [.keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown]
+    ) { event in
+      switch event.type {
+      case .flagsChanged:
+        if let mod = doubleTapDetector.process(.flagsChanged(event.modifierFlags, timestamp: event.timestamp)),
+           let carbonMod = ModifierDoubleTapDetector.carbonModifier(for: mod) {
+          let newShortcut = ShortcutConfig.modifierDoubleTap(carbonMod)
+          if onShortcutChanged(newShortcut) {
+            shortcut = newShortcut
+          }
+          stopRecording()
         }
-        stopRecording()
         return nil
-      }
-
-      // Try to create shortcut from event
-      if let newShortcut = ShortcutConfig(from: event) {
-        if onShortcutChanged(newShortcut) {
-          shortcut = newShortcut
+      case .leftMouseDown, .rightMouseDown:
+        _ = doubleTapDetector.process(.otherInput(timestamp: event.timestamp))
+        return event
+      case .keyDown:
+        _ = doubleTapDetector.process(.otherInput(timestamp: event.timestamp))
+        // Escape cancels recording
+        if event.keyCode == UInt16(kVK_Escape) {
+          stopRecording()
+          return nil
         }
-        stopRecording()
-        return nil
-      }
 
-      // Invalid shortcut (no modifier), keep recording
-      return nil
+        // Backspace/Delete clears only the shortcut value. The row toggle is independent.
+        if isClearShortcutEvent(event) {
+          if onShortcutChanged(nil) {
+            shortcut = nil
+          }
+          stopRecording()
+          return nil
+        }
+
+        // Try to create shortcut from event
+        if let newShortcut = ShortcutConfig(from: event) {
+          if onShortcutChanged(newShortcut) {
+            shortcut = newShortcut
+          }
+          stopRecording()
+          return nil
+        }
+
+        // Invalid shortcut (no modifier), keep recording
+        return nil
+      default:
+        return event
+      }
     }
   }
 

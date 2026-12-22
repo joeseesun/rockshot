@@ -456,13 +456,26 @@ struct ClipboardPanelView: View {
         Label(L10n.ClipboardLibrary.dropShelfShort, systemImage: "tray.and.arrow.down")
       }
       .disabled(count == 0)
+      if viewModel.canCompareSelectedImages {
+        Button { _ = viewModel.compareSelectedImages() } label: {
+          Label("找茬对比", systemImage: "square.split.2x1")
+        }
+      }
       if viewModel.canOpenSelectionInBento {
+        Button { _ = viewModel.batchOCRSelectedImages() } label: {
+          Label("合并识字", systemImage: "doc.text.viewfinder")
+        }
         Button { _ = viewModel.openSelectionInBento() } label: {
           Label("拼图对比", systemImage: "rectangle.grid.2x2")
         }
       } else if viewModel.bentoCandidateItems.count == 1, let singleImage = viewModel.bentoCandidateItems.first {
         Button { _ = viewModel.openInSlicer(singleImage) } label: {
           Label("智能切图", systemImage: "scissors")
+        }
+      }
+      if !viewModel.bentoCandidateItems.isEmpty {
+        Button { _ = viewModel.exportSelectedImagesAsPDF() } label: {
+          Label("导出 PDF", systemImage: "doc.richtext")
         }
       }
       Button(role: .destructive) { viewModel.requestDelete() } label: {

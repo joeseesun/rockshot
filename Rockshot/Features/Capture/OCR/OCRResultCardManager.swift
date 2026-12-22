@@ -119,6 +119,11 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
     let keepPinned = resnipSavedPin ?? (model?.isPinned == true)
     resnipSavedPin = nil
 
+    if keepPinned, isVisible, let existingModel = model {
+      self.anchorRect = anchorRect
+      return existingModel
+    }
+
     let newModel = OCRResultCardModel(
       phase: .recognizing,
       isPinned: keepPinned,
@@ -126,6 +131,90 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
     )
     show(model: newModel, anchorRect: anchorRect)
     return newModel
+  }
+
+  func presentBatchStream(
+    entries: [TextCaptureStreamEntry],
+    anchorRect: CGRect,
+    sourceAppName: String? = nil
+  ) {
+    guard !entries.isEmpty else { return }
+    TextCaptureContinuousSession.ocr.recordBatch(entries)
+    let keepPinned = resnipSavedPin ?? (model?.isPinned == true)
+    resnipSavedPin = nil
+    let targetModel: OCRResultCardModel
+    if let existingModel = model, isVisible {
+      targetModel = existingModel
+      self.anchorRect = anchorRect
+    } else {
+      targetModel = OCRResultCardModel(
+        phase: .ready,
+        isPinned: keepPinned,
+        sourceAppName: sourceAppName
+      )
+      show(model: targetModel, anchorRect: anchorRect)
+    }
+    let lastText = entries.last?.sourceText ?? ""
+    targetModel.completeRecognition(
+      text: lastText,
+      autoCopied: false,
+      structuredContent: OCRStructuredCache.shared.content(forClipboardText: lastText),
+      entities: [],
+      lines: []
+    )
+  }
+
+  func navigateHistory(delta: Int) {
+    let session = TextCaptureContinuousSession.ocr
+    let target = delta < 0 ? session.navigatePrevious() : session.navigateNext()
+    guard let target, let model else { return }
+    model.completeRecognition(
+      text: target.sourceText,
+      autoCopied: false,
+      structuredContent: OCRStructuredCache.shared.content(forClipboardText: target.sourceText),
+      entities: [],
+      lines: []
+    )
+  }
+
+  func toggleMergedStream() {
+    let session = TextCaptureContinuousSession.ocr
+    if session.isStreamExpanded {
+      session.collapseStream()
+    } else {
+      session.expandMergedStream()
+    }
+  }
+
+  func copyAllStreamText() {
+    let combined = TextCaptureContinuousSession.ocr.combinedSourceText()
+    guard !combined.isEmpty else { return }
+    ClipboardHelper.copyText(combined)
+    QuickAccessSound.complete.play()
+  }
+
+  func refreshLastRegion() {
+    AppStatusBarController.shared.triggerRefreshLastOCRRegion()
+  }
+
+  func clearStream() {
+    TextCaptureContinuousSession.ocr.clear()
+    dismiss()
+  }
+
+  func removeStreamEntry(id: UUID) {
+    let remaining = TextCaptureContinuousSession.ocr.removeEntry(id: id)
+    guard let remaining else {
+      dismiss()
+      return
+    }
+    model?.completeRecognition(
+      text: remaining.sourceText,
+      autoCopied: false,
+      structuredContent: OCRStructuredCache.shared.content(forClipboardText: remaining.sourceText),
+      entities: [],
+      lines: []
+    )
   }
 
   func attachImage(_ image: CGImage, to targetModel: OCRResultCardModel) {
@@ -190,6 +279,16 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
   /// Keep the window open if pinned or if the selection omits unsaved edits.
   @discardableResult
   func copyPrimaryAction() -> Bool {
+    let session = TextCaptureContinuousSession.ocr
+    if session.isStreamExpanded && session.entries.count >= 2 {
+      let combined = session.combinedSourceText()
+      guard !combined.isEmpty else { return false }
+      ClipboardHelper.copyText(combined)
+      QuickAccessSound.complete.play()
+      model?.markCopiedCurrentEdit(emitFeedback: true)
+      if model?.isPinned != true { dismiss() }
+      return true
+    }
     guard let model, model.phase == .ready else { return false }
     let text = model.effectiveText
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
@@ -205,6 +304,15 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
   /// Unlike the primary action, ⌘C keeps the selection and the panel open.
   @discardableResult
   func copyWithoutClosing() -> Bool {
+    let session = TextCaptureContinuousSession.ocr
+    if session.isStreamExpanded && session.entries.count >= 2 {
+      let combined = session.combinedSourceText()
+      guard !combined.isEmpty else { return false }
+      ClipboardHelper.copyText(combined)
+      QuickAccessSound.complete.play()
+      model?.markCopiedCurrentEdit(emitFeedback: true)
+      return true
+    }
     guard let model, model.phase == .ready else { return false }
     let text = model.effectiveText
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
@@ -406,6 +514,8 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
     newWindow.onTranslate = { [weak self] in self?.handoffToTranslation() ?? false }
     newWindow.onTogglePin = { [weak self] in self?.togglePin() }
     newWindow.onResnip = { [weak self] in self?.triggerResnip() }
+    newWindow.onRefreshLastRegion = { [weak self] in self?.refreshLastRegion() }
+    newWindow.onNavigateHistory = { [weak self] delta in self?.navigateHistory(delta: delta) }
     newWindow.onMergeLineBreaks = { [weak model] in _ = model?.mergeLineBreaks() }
 
     let frontmost = NSWorkspace.shared.frontmostApplication
@@ -476,6 +586,12 @@ final class OCRResultCardManager: NSObject, NSWindowDelegate {
       onClose: { [weak self] in self?.dismiss() },
       onTogglePin: { [weak self] in self?.togglePin() },
       onResnip: { [weak self] in self?.triggerResnip() },
+      onRefreshLastRegion: { [weak self] in self?.refreshLastRegion() },
+      onNavigateHistory: { [weak self] delta in self?.navigateHistory(delta: delta) },
+      onToggleMergedStream: { [weak self] in self?.toggleMergedStream() },
+      onCopyAllStream: { [weak self] in self?.copyAllStreamText() },
+      onClearStream: { [weak self] in self?.clearStream() },
+      onRemoveStreamEntry: { [weak self] id in self?.removeStreamEntry(id: id) },
       onCopyPrimary: { [weak self] in _ = self?.copyPrimaryAction() },
       onTranslate: { [weak self] in _ = self?.handoffToTranslation() },
       onOpenSettings: { [weak self] in self?.openSettings() }
@@ -536,6 +652,8 @@ final class OCRResultCardWindow: NSPanel {
   var onTranslate: (() -> Bool)?
   var onTogglePin: (() -> Void)?
   var onResnip: (() -> Void)?
+  var onRefreshLastRegion: (() -> Void)?
+  var onNavigateHistory: ((Int) -> Void)?
   var onMergeLineBreaks: (() -> Void)?
 
   override var canBecomeKey: Bool { true }
@@ -559,6 +677,11 @@ final class OCRResultCardWindow: NSPanel {
       return true
     }
 
+    if flags == [.command, .shift], char == "r" {
+      onRefreshLastRegion?()
+      return true
+    }
+
     guard flags == .command else { return super.performKeyEquivalent(with: event) }
 
     switch event.keyCode {
@@ -566,6 +689,12 @@ final class OCRResultCardWindow: NSPanel {
       if onCopyPrimary?() == true { return true }
     default:
       switch char {
+      case "[":
+        onNavigateHistory?(-1)
+        return true
+      case "]":
+        onNavigateHistory?(1)
+        return true
       case "c":
         if !hasTextSelection, onCopy?() == true { return true }
       case "t":
