@@ -5,6 +5,30 @@
     <link>https://github.com/joeseesun/rockshot/releases/latest/download/appcast.xml</link>
     <language>en</language>
     <item>
+      <title>Version 2.9.18</title>
+      <sparkle:version>281</sparkle:version>
+      <sparkle:shortVersionString>2.9.18</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Tue, 22 Dec 2026 16:22:17 +0000</pubDate>
+      <description><![CDATA[
+        <style>:root { color-scheme: light dark; } body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.5; padding: 8px 16px; } h3 { font-size: 14px; margin: 12px 0 6px; } ul { padding-left: 20px; margin: 4px 0; } li { margin: 3px 0; }</style>
+        <h3>统一超级钉图原地标注（三端同步） · 连续 OCR/翻译纸带流 · Wave 1 高频增强（v2.9.18）</h3><ul><li><strong>统一超级钉图原地标注（三端同步）</strong>：移除旧版独立极简画板，所有钉图按 <code>A</code> 或点铅笔统一复用主标注引擎与外挂 LiquidGlass 悬浮工具条/属性条（完整支持多行中文 IME 文字与样式、选择、矩形/椭圆/箭头/直线、画笔/荧光笔、真实马赛克/模糊、聚光灯、序号、撤销重做、<code>⌘E</code> 无损进完整编辑器）。标注非破坏性挂载在干净原图上，编辑期自动收起边框美化保证 1:1 对齐。Windows <code>v0.6.14</code> 与 Linux <code>v0.6.15</code> 同步上线。</li><li><strong>连续 OCR 与翻译体验升级</strong>：钉住 OCR/翻译结果窗后自动原地追加为手风琴纸带流；未钉住保留 5 分钟回溯栈（<code>⌘[</code>/<code>⌘]</code> 翻阅与合并）；支持 <code>⇧⌘R</code> 零拖拽原区刷新与 <code>Shift</code> 同屏连选批量。</li><li><strong>Wave 1 高频增强</strong>：选区 <code>B</code> 键边缘贴合、两图原地瞬切找茬对比（<code>Space</code> 零位移切换）、多图批量合并 OCR、安全可搜索 PDF 导出（打码区整行剔除底层文本流）、<code>⌥⇧⌘C</code> 无痕复制、双击修饰键全局快捷键（<code>⌘⌘/⌥⌥/⌃⌃/⇧⇧</code>）及自定义 HTTP 远端删除。</li></ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/joeseesun/rockshot/releases/download/v2.9.18/Rockshot-v2.9.18.dmg"
+        sparkle:edSignature="2ZACAfaRGuJ72+OtBqOOWka6JvSa+vzu0bTXHy/yrwh3LYwUh6dkk6olHeTNs3tottAgxRNxSBr0pjkdw2j6Bg=="
+        length="98772573"
+        type="application/octet-stream"/>
+      <sparkle:deltas>
+        <enclosure
+          url="https://github.com/joeseesun/rockshot/releases/download/v2.9.18/Rockshot-280-to-281.delta"
+          sparkle:deltaFrom="280"
+          length="6179714"
+          type="application/octet-stream"
+          sparkle:edSignature="sMivfyDDqWh9YZO+4BX5PYeXg8A8BU+z6zsmKDkPX7TSFAf/gCRtjhN+C0mvqc4vrDhyY1pKuqub0MKtnZCiAA=="/>
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Version 2.9.17</title>
       <sparkle:version>280</sparkle:version>
       <sparkle:shortVersionString>2.9.17</sparkle:shortVersionString>
